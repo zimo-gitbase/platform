@@ -1,0 +1,42 @@
+/* Google Material 风格主题：Google 蓝主色、圆角、柔和阴影、Roboto 字体栈（不加载外部字体文件） */
+:root {
+  --el-color-primary: #1a73e8;
+  --el-color-primary-light-3: #4f9cf5;
+  --el-color-primary-light-5: #84b9f8;
+  --el-color-primary-light-7: #b9d6fb;
+  --el-color-primary-light-9: #e8f0fe;
+  --el-color-primary-dark-2: #1967d2;
+  --el-color-success: #188038;
+  --el-color-warning: #f9ab00;
+  --el-color-danger: #d93025;
+  --el-border-radius-base: 8px;
+  --el-font-family: "Roboto", "Segoe UI", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ink: #202124;
+  --ink-sub: #5f6368;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #f8f9fa; color: var(--ink); font-family: var(--el-font-family);
+  -webkit-font-smoothing: antialiased; }
+a { color: #1a73e8; text-decoration: none; }
+a:hover { text-decoration: underline; }
+.page-title { font-size: 22px; font-weight: 500; letter-spacing: .1px; margin: 0 0 4px; color: var(--ink); }
+.page-sub { color: var(--ink-sub); font-size: 13.5px; margin-bottom: 16px; line-height: 1.6; }
+.el-card {
+  border: none !important; border-radius: 16px !important;
+  box-shadow: 0 1px 2px rgba(60,64,67,.18), 0 1px 3px 1px rgba(60,64,67,.09) !important;
+}
+.el-card h3 { font-weight: 500; font-size: 16.5px; margin: 6px 0 10px; }
+.el-card h4 { font-weight: 500; font-size: 14.5px; color: #3c4043; margin: 14px 0 6px; }
+.el-button { border-radius: 999px !important; font-weight: 500; letter-spacing: .2px; }
+.el-button--primary { box-shadow: 0 1px 2px rgba(26,115,232,.35); }
+.el-input__wrapper, .el-select__wrapper, .el-textarea__inner { border-radius: 8px !important; }
+.el-tag { border-radius: 999px !important; }
+.stat-card { text-align: center; }
+.stat-card .num { font-size: 32px; font-weight: 500; color: #1a73e8; line-height: 1.25; }
+.stat-card .label { color: var(--ink-sub); font-size: 13px; }
+.section { margin-top: 16px; }
+table.plain { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.plain th, table.plain td { border-bottom: 1px solid #e8eaed; padding: 8px; text-align: left; }
+table.plain th { color: var(--ink-sub); font-weight: 500; }
+.mono { font-family: "Roboto Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.err { color: #d93025; }

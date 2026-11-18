@@ -1,0 +1,5 @@
+# 生产依赖：MySQL 驱动与异步队列。macOS 安装 mysqlclient 前需先 brew install mysql pkg-config
+mysqlclient>=2.2
+celery>=5.3
+redis>=5.0
+gunicorn>=21.2

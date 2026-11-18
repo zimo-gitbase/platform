@@ -1,0 +1,50 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- Node ----
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# ---- 本地数据库（含 WAL / SHM，属运行时数据）----
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal
+
+# ---- 密钥与本地配置 ----
+.env
+.env.local
+.env.*.local
+.backend-port
+.api-port
+*.log
+
+# ---- 外部测试引擎二进制：单文件数十至上百 MB，可重装，不入库 ----
+#    体积：nuclei 131M / k6 60M / osv-scanner 53M / gitleaks 20M
+tools/*
+!tools/lighthouse/
+tools/lighthouse/*
+!tools/lighthouse/package.json
+!tools/lighthouse/package-lock.json
+k6-v0.54.0-macos-arm64/
+
+# ---- 运行时产物 ----
+media/
+runner/work/
+runner/reports/
+playwright-report/
+test-results/
+.pytest_cache/
+
+# ---- IDE / 系统 ----
+.idea/
+.vscode/
+*.iml
+.DS_Store

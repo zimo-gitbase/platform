@@ -1,0 +1,1 @@
+{"dependencies":{"@playwright/test":"^1.57.0"},"description":"全自动智能测试平台的 TypeScript 执行服务：通过 HTTP 接收 Playwright Test 用例并执行，返回结果、trace 与报告。","devDependencies":{"@types/node":"^24.0.0","typescript":"^5.9.0"},"main":"dist/server.js","name":"platform-runner","private":true,"scripts":{"build":"tsc","selftest":"node scripts/selftest.mjs","start":"node dist/server.js"},"version":"0.1.0"}

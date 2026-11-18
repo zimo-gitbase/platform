@@ -1,0 +1,65 @@
+"""按需求智能生成用例（规则模板策略，LLM 接入点预留）。
+
+策略：从需求标题与内容提取功能点，按四类模板生成用例并挂钩需求当前版本：
+正向主流程、空值/必填异常、权限越权、边界/异常输入。后续接入大模型时只需替换
+本模块的候选生成函数，挂钩与版本逻辑不变。用例来源统一标记 ai_generated 以示区分。
+"""
+from __future__ import annotations
+from django.db import transaction
+
+TEMPLATES = [
+    ("正向", "{title} - 正向主流程验证", "按需求描述的正常路径完整操作一遍", "结果与需求验收标准一致"),
+    ("异常", "{title} - 空值与必填校验", "关键输入留空或缺失必填项后提交", "系统给出明确校验提示且不产生脏数据"),
+    ("权限", "{title} - 未授权访问拦截", "以未登录或无权限角色访问该功能/接口", "被拒绝访问（401/403）且不泄露数据"),
+    ("边界", "{title} - 边界与异常输入", "输入超长、特殊字符、极值等边界数据", "系统稳定处理不崩溃，给出合理提示"),
+]
+
+def _llm_cases(req) -> list[dict] | None:
+    """大模型按需求内容生成贴合业务的用例；失败返回 None 走规则模板。"""
+    from apps.core import llm
+    if not llm.configured():
+        return None
+    version = req.versions.order_by("-version_no").first()
+    body = version.content if version else req.title
+    result = llm.chat_json(
+        "你是资深测试工程师。根据需求生成 4-6 条测试用例，覆盖正向、异常、权限、边界。"
+        "只输出 JSON 数组，每项 {\"title\": \"用例标题\", \"kind\": \"api 或 ui 或 app\", "
+        "\"step\": \"操作步骤\", \"expect\": \"预期结果\"}，不要输出其他文字。",
+        f"需求标题：{req.title}\n需求内容：\n{body[:6000]}")
+    if not isinstance(result, list) or not result:
+        return None
+    cases = []
+    for item in result:
+        if isinstance(item, dict) and item.get("title"):
+            cases.append({"title": str(item["title"])[:300],
+                          "kind": item.get("kind") if item.get("kind") in ("api", "ui", "app") else "api",
+                          "step": str(item.get("step", "")), "expect": str(item.get("expect", ""))})
+    return cases or None
+
+@transaction.atomic
+def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = None) -> list:
+    from apps.testcases.models import TestCase, TestCaseVersion
+    from apps.traceability.models import RequirementCaseLink
+    created = []
+    existing_titles = set(req.case_links.values_list("testcase__title", flat=True))
+    from apps.testcases.services import _next_code
+    llm_items = _llm_cases(req) if kinds is None else None
+    if llm_items:
+        plan = [(item["title"], item["kind"], item["step"], item["expect"]) for item in llm_items]
+    else:
+        selected = [tpl for tpl in TEMPLATES if kinds is None or tpl[0] in kinds]
+        plan = [(tpl[1].format(title=req.title)[:300], "api", tpl[2], tpl[3]) for tpl in selected]
+    for title, kind, step, expect in plan:
+        if title in existing_titles:
+            continue
+        case = TestCase.objects.create(project=req.project, code=_next_code(req.project),
+                                       title=title, kind=kind, maintainer=user,
+                                       iteration=req.iteration, current_version=1, status="draft")
+        TestCaseVersion.objects.create(
+            testcase=case, version_no=1,
+            preconditions=f"来源需求 {req.code} v{req.current_version}",
+            steps=[{"step": step, "expect": expect}], source="ai_generated", created_by=user)
+        RequirementCaseLink.objects.create(requirement=req, requirement_version=req.current_version,
+                                           testcase=case, testcase_version=1, created_by=user)
+        created.append(case)
+    return created

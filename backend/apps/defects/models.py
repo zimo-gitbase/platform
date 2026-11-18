@@ -1,0 +1,39 @@
+from django.db import models
+from django.conf import settings
+from apps.core.models import TimeStampedModel
+
+class Defect(TimeStampedModel):
+    """BUG 本体。提交外部缺陷系统按决策免审批，提交即同步并回写 external_id。"""
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="defects")
+    code = models.CharField(max_length=32)  # BUG-301
+    title = models.CharField(max_length=300)
+    severity = models.CharField(max_length=20, default="major")
+    status = models.CharField(max_length=20, choices=[("new","新建"),("assigned","已指派"),("fixing","修复中"),("fixed","已修复"),("verified","已验证"),("closed","已关闭"),("reopened","重新打开")], default="new")
+    reporter = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="reported_defects")
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_defects")
+    iteration_found = models.ForeignKey("projects.Iteration", null=True, blank=True, on_delete=models.SET_NULL, related_name="defects_found")
+    iteration_fixed = models.ForeignKey("projects.Iteration", null=True, blank=True, on_delete=models.SET_NULL, related_name="defects_fixed")
+    current_version = models.PositiveIntegerField(default=1)
+    external_system = models.CharField(max_length=50, blank=True)  # 来自 {{bug_system_api}} 配置
+    external_id = models.CharField(max_length=100, blank=True)
+    class Meta:
+        unique_together = ("project", "code")
+
+class DefectVersion(models.Model):
+    defect = models.ForeignKey(Defect, on_delete=models.CASCADE, related_name="versions")
+    version_no = models.PositiveIntegerField()
+    description = models.TextField()
+    reproduce_steps = models.JSONField(default=list)
+    status_snapshot = models.CharField(max_length=20)
+    change_note = models.CharField(max_length=500, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        unique_together = ("defect", "version_no")
+
+class AssignmentHistory(models.Model):
+    defect = models.ForeignKey(Defect, on_delete=models.CASCADE, related_name="assignment_history")
+    from_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    to_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)

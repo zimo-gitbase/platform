@@ -1,0 +1,240 @@
+from django.shortcuts import get_object_or_404
+from django.views.decorators.csrf import csrf_exempt
+from apps.core.api import ok, fail, parse_body, current_operator
+from .models import Project, ProjectMember, DiscoveredApi
+from . import discovery, security_scan
+
+@csrf_exempt
+def projects(request):
+    operator = current_operator(request)
+    if request.method == "POST":
+        data = parse_body(request)
+        if not data.get("name") or not data.get("key"):
+            return fail("name 与 key 必填")
+        project = Project.objects.create(name=data["name"], key=data["key"],
+                                         description=data.get("description", ""), owner=operator,
+                                         allowed_hosts=data.get("allowed_hosts", []))
+        ProjectMember.objects.create(project=project, user=operator, role="owner")
+        return ok({"id": project.id, "name": project.name, "key": project.key}, status=201)
+    rows = [{"id": p.id, "name": p.name, "key": p.key} for p in Project.objects.all().order_by("id")]
+    return ok({"projects": rows})
+
+def health(request):
+    from django.db import connection
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        db_ok = True
+    except Exception:
+        db_ok = False
+    return ok({"status": "ok" if db_ok else "degraded", "database": db_ok})
+
+@csrf_exempt
+def discover_interfaces(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    if request.method == "GET":
+        rows = [{"id": a.id, "method": a.method, "path": a.path, "summary": a.summary, "source": a.source}
+                for a in project.discovered_apis.all().order_by("path")]
+        return ok({"apis": rows})
+    data = parse_body(request)
+    saved = discovery.discover(project, openapi_text=data.get("openapi", ""),
+                               source_code=data.get("source_code", ""))
+    payload = {"discovered": len(saved),
+               "apis": [{"id": a.id, "method": a.method, "path": a.path} for a in saved]}
+    if (data.get("openapi") or "").strip():
+        from . import contract
+        info = contract.record_snapshot(project, data["openapi"], user=current_operator(request))
+        if info is not None:
+            payload["contract"] = info
+    return ok(payload, status=201)
+
+
+def api_contract_view(request, project_id: int):
+    """轻量契约层：OpenAPI 快照版本 + 最近一次破坏性变更与受影响用例。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import contract
+    return ok(contract.contract_overview(project))
+
+
+@csrf_exempt
+def env_recipes_view(request, project_id: int):
+    """临时环境配方：创建（校验 compose 并解析服务清单）与列表。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import envrecipes
+    from .models import EnvRecipe
+    if request.method == "POST":
+        data = parse_body(request)
+        name = (data.get("name") or "").strip()
+        compose_yaml = data.get("compose_yaml") or ""
+        if not name or not compose_yaml.strip():
+            raise ValueError("需要 name 与 compose_yaml")
+        services = envrecipes.parse_services(compose_yaml)
+        recipe = EnvRecipe.objects.create(project=project, name=name, compose_yaml=compose_yaml,
+                                          services=services, created_by=current_operator(request))
+        return ok(envrecipes.serialize(recipe), status=201)
+    recipes = EnvRecipe.objects.filter(project=project)[:30]
+    return ok({"recipes": [envrecipes.serialize(r) for r in recipes]})
+
+
+@csrf_exempt
+def env_recipe_action_view(request, recipe_id: int, action: str):
+    from . import envrecipes
+    from .models import EnvRecipe
+    recipe = get_object_or_404(EnvRecipe, id=recipe_id)
+    if action not in ("up", "down"):
+        raise ValueError("action 只能是 up / down")
+    if action == "up":
+        envrecipes.recipe_up(recipe)
+    else:
+        data = parse_body(request)
+        envrecipes.recipe_down(recipe, remove_volumes=bool(data.get("remove_volumes")))
+    return ok(envrecipes.serialize(recipe))
+
+
+@csrf_exempt
+def api_fuzz_view(request, project_id: int):
+    """接口属性化 Fuzz（Schemathesis）：基于最近契约快照对真实服务做属性化测试。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import fuzz
+    from .models import ApiFuzzRun
+    if request.method == "POST":
+        data = parse_body(request)
+        base_url = (data.get("base_url") or "").strip()
+        if not base_url:
+            raise ValueError("需要 base_url（被测服务地址）")
+        run = fuzz.run_fuzz(project, base_url=base_url,
+                            max_examples=int(data.get("max_examples") or 30),
+                            user=current_operator(request))
+        return ok(fuzz.serialize(run), status=201)
+    runs = ApiFuzzRun.objects.filter(project=project)[:20]
+    return ok({"runs": [fuzz.serialize(r) for r in runs]})
+
+@csrf_exempt
+def import_postman_view(request, project_id: int):
+    """导入 Postman 集合 -> 接口清单（之后可一键生成用例）。"""
+    import hashlib, json as _json
+    project = get_object_or_404(Project, id=project_id)
+    data = parse_body(request)
+    collection = data.get("collection")
+    if isinstance(collection, str):
+        try:
+            collection = _json.loads(collection)
+        except ValueError:
+            return fail("collection 不是合法 JSON")
+    if not isinstance(collection, dict):
+        return fail("collection 必填：Postman 集合 JSON")
+    saved = []
+    for row in discovery.parse_postman_collection(collection):
+        fp = hashlib.sha256(f"{row['method']} {row['path']}".encode()).hexdigest()[:32]
+        api, _created = DiscoveredApi.objects.update_or_create(
+            project=project, fingerprint=fp,
+            defaults={"method": row["method"], "path": row["path"],
+                      "summary": row["summary"][:300], "source": "postman"})
+        saved.append(api)
+    return ok({"discovered": len(saved),
+               "apis": [{"id": a.id, "method": a.method, "path": a.path} for a in saved]}, status=201)
+
+@csrf_exempt
+def generate_cases_from_apis(request, project_id: int):
+    """发现接口 -> 一键生成接口用例，并可同时生成代码。"""
+    project = get_object_or_404(Project, id=project_id)
+    operator = current_operator(request)
+    data = parse_body(request)
+    api_ids = data.get("api_ids") or list(project.discovered_apis.values_list("id", flat=True))
+    from apps.testcases.services import create_testcase
+    from apps.codegen.services import generate_for_testcase
+    created = []
+    for api in project.discovered_apis.filter(id__in=api_ids):
+        title = api.summary or f"{api.method} {api.path} 接口验证"
+        case = create_testcase(project, title, kind="api", user=operator,
+                               steps=[{"step": f"{api.method} {api.path}", "expect": "状态码 200"}])
+        artifact_id = None
+        if data.get("auto_code", True):
+            artifact = generate_for_testcase(case, user=operator, method=api.method, path=api.path,
+                                             language=data.get("language") or "py",
+                                             response_fields=api.response_fields or {})
+            artifact_id = artifact.id
+        created.append({"case_id": case.id, "code": case.code, "artifact_id": artifact_id})
+    return ok({"created": created}, status=201)
+
+@csrf_exempt
+def security_scan_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    data = parse_body(request)
+    base_url = data.get("base_url", "")
+    if not base_url:
+        return fail("base_url 必填")
+    result = security_scan.scan(project, base_url)
+    if not result["allowed"]:
+        return fail(result["error"], status=403)
+    return ok(result)
+
+def collect_environment_checks(base_url: str = "") -> list:
+    """环境自检的判定部分（与 environment_check 视图共用）：返回检查项列表，
+    每项 {name, ok, note?}。供一键全流程的 env_check 阶段复用。"""
+    import importlib.util
+    import requests as rq
+    checks = []
+    from django.db import connection
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        db_ok = True
+    except Exception:
+        db_ok = False
+    checks.append({"name": "平台数据库", "ok": db_ok})
+    checks.append({"name": "pytest 执行器", "ok": importlib.util.find_spec("pytest") is not None})
+    checks.append({"name": "playwright（UI 执行）", "ok": importlib.util.find_spec("playwright") is not None,
+                   "note": "未安装时 UI 用例会记为环境跳过，不误报 BUG"})
+    from apps.core import llm as _llm
+    llm_st = _llm.status()
+    checks.append({"name": "大模型（magpie）", "ok": llm_st["ok"] if llm_st["configured"] else True,
+                   "note": (llm_st["model"] or llm_st["note"]) if llm_st["configured"] else "未配置，语义功能走规则版"})
+    from apps.executions.provision import status as _prov_status
+    ps = _prov_status()
+    checks.append({"name": "UI 执行环境（Playwright+Chromium）",
+                   "ok": ps["playwright"] and ps["chromium"],
+                   "note": "缺失时点下方「自动补齐环境」安装"})
+    import shutil as _shutil
+    checks.append({"name": "Docker", "ok": bool(_shutil.which("docker")),
+                   "note": "已安装，可用 start-prod.sh 起 MySQL 生产形态" if _shutil.which("docker") else "未安装，生产形态不可用（开发模式不受影响）"})
+    from django.conf import settings as _s
+    db_engine = _s.DATABASES["default"]["ENGINE"]
+    checks.append({"name": "数据库模式", "ok": True,
+                   "note": "MySQL 生产模式" if "mysql" in db_engine else "SQLite 开发模式"})
+    try:
+        appium = rq.get("http://127.0.0.1:4723/status", timeout=3)
+        appium_ok = appium.status_code == 200
+    except rq.RequestException:
+        appium_ok = False
+    checks.append({"name": "Appium 服务", "ok": appium_ok,
+                   "note": "已启动，App 用例可真机执行" if appium_ok else "未启动（127.0.0.1:4723），App 用例会记为环境跳过"})
+    if base_url:
+        try:
+            resp = rq.get(base_url, timeout=8)
+            checks.append({"name": f"被测地址 {base_url}", "ok": resp.status_code < 500,
+                           "note": f"HTTP {resp.status_code}"})
+        except rq.RequestException as exc:
+            checks.append({"name": f"被测地址 {base_url}", "ok": False, "note": str(exc)[:200]})
+    return checks
+
+
+@csrf_exempt
+def environment_check(request, project_id: int):
+    """环境自检：平台 DB、被测地址可达性、执行器（pytest/playwright）可用性。"""
+    project = get_object_or_404(Project, id=project_id)
+    data = parse_body(request)
+    checks = collect_environment_checks(data.get("base_url", ""))
+    return ok({"project_id": project.id, "checks": checks,
+               "all_ok": all(c["ok"] for c in checks)})
+
+
+@csrf_exempt
+def provision_view(request, project_id: int):
+    """环境自动补齐：安装缺失的执行依赖与浏览器，返回每步日志。"""
+    get_object_or_404(Project, id=project_id)
+    data = parse_body(request)
+    from apps.executions.provision import provision
+    return ok(provision(dry_run=bool(data.get("dry_run"))))

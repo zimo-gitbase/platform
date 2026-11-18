@@ -1,0 +1,97 @@
+from django.db import models
+from django.conf import settings
+from apps.core.models import TimeStampedModel
+
+class Project(TimeStampedModel):
+    name = models.CharField(max_length=200)
+    key = models.CharField(max_length=32, unique=True)  # 如 PLAT
+    description = models.TextField(blank=True)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_projects")
+    allowed_hosts = models.JSONField(default=list, blank=True)  # 安全扫描白名单域名，空=仅允许本机/内网测试地址
+
+class Iteration(TimeStampedModel):
+    """迭代/版本：需求、用例、BUG、代码版本共同挂靠的迭代维度。"""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="iterations")
+    name = models.CharField(max_length=100)  # 如 Sprint 12 / v1.3.0
+    status = models.CharField(max_length=20, choices=[("planning","规划中"),("active","进行中"),("released","已发布"),("closed","已关闭")], default="planning")
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+
+class Baseline(TimeStampedModel):
+    """迭代基线：冻结一组版本号，执行与报告以此为准。"""
+    iteration = models.OneToOneField(Iteration, on_delete=models.CASCADE, related_name="baseline")
+    snapshot = models.JSONField(default=dict)  # {requirement_id: version_no, testcase_id: version_no, code_id: version_no}
+
+class ProjectMember(models.Model):
+    ROLE_CHOICES = [("owner","Owner"),("admin","管理员"),("tester","测试"),("developer","开发"),("viewer","只读")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="project_memberships")
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    class Meta:
+        unique_together = ("project", "user")
+
+
+class DiscoveredApi(TimeStampedModel):
+    """接口自动发现结果：来自 OpenAPI 导入或源码路由解析。"""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="discovered_apis")
+    method = models.CharField(max_length=10)
+    path = models.CharField(max_length=500)
+    summary = models.CharField(max_length=300, blank=True)
+    response_fields = models.JSONField(default=dict, blank=True)  # OpenAPI 成功响应字段 {名: 类型}，供结构断言与契约 diff
+    source = models.CharField(max_length=20, choices=[("openapi", "OpenAPI"), ("source", "源码解析"), ("manual", "手工")], default="openapi")
+    fingerprint = models.CharField(max_length=64)
+    class Meta:
+        unique_together = ("project", "fingerprint")
+
+
+class ApiSpecSnapshot(TimeStampedModel):
+    """轻量契约层：每次导入 OpenAPI 时把接口+响应字段存一份版本快照，
+    与上一版 diff 出破坏性变更（删接口/删字段/改类型），供影响分析。
+    不做 Pact 式消费方契约（单 Owner 场景采用税不成立，见接口调研）。"""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="spec_snapshots")
+    version_no = models.PositiveIntegerField()
+    spec_hash = models.CharField(max_length=64)
+    endpoints = models.JSONField(default=list)  # [{method, path, response_fields:{名:类型}}]
+    raw_spec = models.TextField(blank=True, default="")  # 原始 OpenAPI 文本（供 Schemathesis 等按原文 fuzz；旧快照为空）
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    class Meta:
+        unique_together = ("project", "version_no")
+
+
+class ApiFuzzRun(TimeStampedModel):
+    """接口属性化 Fuzz 运行（接口域 B）：用最近一份契约快照驱动 Schemathesis
+    对真实服务做属性化测试（自动生成边界/异常输入，校验状态码与响应结构）。
+    只对白名单目标；失败里只有 5xx 崩溃类自动建缺陷，其余作为报告项分诊。"""
+    STATUS = [("running", "执行中"), ("passed", "通过"), ("failed", "有失败"),
+              ("skipped", "已跳过"), ("error", "执行错误")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="api_fuzz_runs")
+    spec_version = models.PositiveIntegerField(default=0)
+    base_url = models.CharField(max_length=600)
+    max_examples = models.PositiveIntegerField(default=30)
+    status = models.CharField(max_length=20, choices=STATUS, default="running")
+    failures = models.JSONField(default=list)   # [{endpoint, check, message}]
+    summary = models.JSONField(default=dict)    # {tests, failures}
+    note = models.TextField(blank=True)
+    defect_codes = models.JSONField(default=list)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class EnvRecipe(TimeStampedModel):
+    """临时环境配方（系统域 S1）：一份 docker-compose 描述一个可一键拉起/销毁的
+    临时被测环境（如 被测系统 + 数据库 + Toxiproxy 网关）。compose 以项目命名空间
+    隔离（platform-recipe-<id>），销毁默认保留数据卷以免误删。与 Testcontainers 的
+    关系：配方是声明式整环境，适合计划级回归；单测级容器仍走代码内 Testcontainers。"""
+    STATUS = [("idle", "未启动"), ("running", "运行中"), ("error", "出错"), ("unavailable", "环境不可用")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="env_recipes")
+    name = models.CharField(max_length=120)
+    compose_yaml = models.TextField()
+    services = models.JSONField(default=list)   # 解析出的服务名清单
+    status = models.CharField(max_length=20, choices=STATUS, default="idle")
+    last_note = models.TextField(blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-created_at"]

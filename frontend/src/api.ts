@@ -1,0 +1,139 @@
+// 平台 API 客户端：所有页面共用，接口契约见 backend/config/urls.py
+const base = ''
+export function getToken() { return localStorage.getItem('platform_token') || '' }
+
+export async function fetchPageShot(pid: number, pageId: number): Promise<string> {
+  const resp = await fetch(`/api/projects/${pid}/elements/pages/${pageId}/screenshot`, {
+    headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!resp.ok) throw new Error('该视图还没有截图')
+  return URL.createObjectURL(await resp.blob())
+}
+export async function downloadTrace(resultId: number): Promise<void> {
+  const resp = await fetch(`/api/executions/results/${resultId}/trace`, {
+    headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!resp.ok) throw new Error('该执行没有可下载的 trace（仅 TS 执行生成，且执行服务需在运行）')
+  const url = URL.createObjectURL(await resp.blob())
+  const a = document.createElement('a')
+  a.href = url; a.download = `trace-result-${resultId}.zip`; a.click()
+  URL.revokeObjectURL(url)
+}
+export async function fetchPipelineReport(runId: number, format: 'html' | 'md'): Promise<{ blob: Blob, filename: string }> {
+  const resp = await fetch(`/api/pipeline-runs/${runId}/report?format=${format}`, {
+    headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!resp.ok) throw new Error('报告获取失败')
+  const blob = await resp.blob()
+  return { blob, filename: format === 'md' ? `pipeline-report-${runId}.md` : `pipeline-report-${runId}.html` }
+}
+export function saveSession(token: string, username: string) {
+  localStorage.setItem('platform_token', token)
+  localStorage.setItem('platform_username', username)
+}
+export function clearSession() {
+  localStorage.removeItem('platform_token')
+  localStorage.removeItem('platform_username')
+}
+async function req(path: string, options: RequestInit = {}) {
+  let res: Response
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', ...((options.headers || {}) as any) }
+    const token = getToken()
+    if (token) headers['Authorization'] = 'Bearer ' + token
+    res = await fetch(base + path, { ...options, headers })
+  } catch (e) {
+    throw new Error('无法连接后端（127.0.0.1:8000），请先在 platform 目录运行 sh start-dev.sh 启动后端，再刷新页面')
+  }
+  const data = await res.json().catch(() => ({}))
+  if (res.status === 401 && !path.startsWith('/api/auth/')) {
+    clearSession()
+    if (location.pathname !== '/login') location.href = '/login'
+    throw new Error('登录已失效，请重新登录')
+  }
+  if (!res.ok) throw new Error((data as any).error || `请求失败 ${res.status}`)
+  return data
+}
+async function reqForm(path: string, form: FormData) {
+  const headers: Record<string, string> = {}
+  const token = getToken()
+  if (token) headers['Authorization'] = 'Bearer ' + token
+  const res = await fetch(base + path, { method: 'POST', body: form, headers })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error((data as any).error || `请求失败 ${res.status}`)
+  return data
+}
+export const api = {
+  projects: () => req('/api/projects/'),
+  createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
+  importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),
+  requirement: (id: number) => req(`/api/requirements/${id}/`),
+  upgradeRequirement: (id: number, content: string, note: string) => req(`/api/requirements/${id}/upgrade`, { method: 'POST', body: JSON.stringify({ content, change_note: note }) }),
+  createTestcase: (pid: number, body: object) => req(`/api/projects/${pid}/testcases/`, { method: 'POST', body: JSON.stringify(body) }),
+  testcase: (id: number) => req(`/api/testcases/${id}/`),
+  generateCode: (caseId: number, body: object) => req(`/api/testcases/${caseId}/generate-code`, { method: 'POST', body: JSON.stringify(body) }),
+  runTestcase: (caseId: number, baseUrl: string) => req(`/api/testcases/${caseId}/run`, { method: 'POST', body: JSON.stringify({ base_url: baseUrl }) }),
+  code: (artifactId: number) => req(`/api/code/${artifactId}/`),
+  saveCode: (artifactId: number, content: string, note: string) => req(`/api/code/${artifactId}/save`, { method: 'POST', body: JSON.stringify({ content, change_note: note }) }),
+  restoreCode: (artifactId: number, versionNo: number) => req(`/api/code/${artifactId}/restore`, { method: 'POST', body: JSON.stringify({ version_no: versionNo }) }),
+  debugCode: (artifactId: number) => req(`/api/code/${artifactId}/debug`, { method: 'POST', body: '{}' }),
+  matrix: (pid: number) => req(`/api/projects/${pid}/traceability`),
+  defect: (id: number) => req(`/api/defects/${id}/`),
+  assignDefect: (id: number, assignee: string) => req(`/api/defects/${id}/assign`, { method: 'POST', body: JSON.stringify({ assignee }) }),
+  elements: (pid: number) => req(`/api/projects/${pid}/elements/`),
+  crawlElements: (pid: number, body: any) => req(`/api/projects/${pid}/elements/crawl`, { method: 'POST', body: JSON.stringify(body) }),
+  deleteElementPage: (pid: number, pageId: number) => req(`/api/projects/${pid}/elements/pages/${pageId}/delete`, { method: 'POST', body: '{}' }),
+  deleteNavigationElements: (pid: number) => req(`/api/projects/${pid}/elements/navigation/delete-all`, { method: 'POST', body: '{}' }),
+  deleteAllElements: (pid: number) => req(`/api/projects/${pid}/elements/delete-all`, { method: 'POST', body: '{}' }),
+  crawlJob: (pid: number, jid: number) => req(`/api/projects/${pid}/elements/crawl/${jid}`),
+  crawlCancel: (pid: number, jid: number) => req(`/api/projects/${pid}/elements/crawl/${jid}/cancel`, { method: 'POST', body: '{}' }),
+  discover: (pid: number, body: any) => req(`/api/projects/${pid}/discover/`, { method: 'POST', body: JSON.stringify(body) }),
+  listDiscovered: (pid: number) => req(`/api/projects/${pid}/discover/`),
+  apiContract: (pid: number) => req(`/api/projects/${pid}/api-contract`),
+  listPerfRuns: (pid: number) => req(`/api/projects/${pid}/perf-runs`),
+  createPerfRun: (pid: number, body: any) => req(`/api/projects/${pid}/perf-runs`, { method: 'POST', body: JSON.stringify(body) }),
+  listSecurityRuns: (pid: number) => req(`/api/projects/${pid}/security-runs`),
+  createSecurityRun: (pid: number, body: any) => req(`/api/projects/${pid}/security-runs`, { method: 'POST', body: JSON.stringify(body) }),
+  getSecurityBaselines: (pid: number) => req(`/api/projects/${pid}/security-baseline`),
+  setSecurityBaseline: (pid: number, body: any) => req(`/api/projects/${pid}/security-baseline`, { method: 'POST', body: JSON.stringify(body) }),
+  analyzeSecurityRun: (runId: number) => req(`/api/security-runs/${runId}/ai-analyze`, { method: 'POST' }),
+  assistantChat: (body: any) => req('/api/assistant/chat', { method: 'POST', body: JSON.stringify(body) }),
+  listApiFuzz: (pid: number) => req(`/api/projects/${pid}/api-fuzz`),
+  createApiFuzz: (pid: number, body: any) => req(`/api/projects/${pid}/api-fuzz`, { method: 'POST', body: JSON.stringify(body) }),
+  listEnvRecipes: (pid: number) => req(`/api/projects/${pid}/env-recipes`),
+  createEnvRecipe: (pid: number, body: any) => req(`/api/projects/${pid}/env-recipes`, { method: 'POST', body: JSON.stringify(body) }),
+  envRecipeAction: (rid: number, action: string, body: any = {}) => req(`/api/env-recipes/${rid}/${action}`, { method: 'POST', body: JSON.stringify(body) }),
+  listChaosRuns: (pid: number) => req(`/api/projects/${pid}/chaos-runs`),
+  createChaosRun: (pid: number, body: any) => req(`/api/projects/${pid}/chaos-runs`, { method: 'POST', body: JSON.stringify(body) }),
+  generateCasesFromApis: (pid: number, body: any) => req(`/api/projects/${pid}/discover/generate-cases`, { method: 'POST', body: JSON.stringify(body) }),
+  genCasesFromRequirement: (rid: number) => req(`/api/requirements/${rid}/generate-cases`, { method: 'POST', body: '{}' }),
+  createPlan: (pid: number, body: any) => req(`/api/projects/${pid}/plans/`, { method: 'POST', body: JSON.stringify(body) }),
+  listPlans: (pid: number) => req(`/api/projects/${pid}/plans/`),
+  setPlanSchedule: (planId: number, body: any) => req(`/api/plans/${planId}/schedule`, { method: 'POST', body: JSON.stringify(body) }),
+  authMe: () => req('/api/auth/me'),
+  authSetup: (username: string, pwd: string) => req('/api/auth/setup', { method: 'POST', body: JSON.stringify({ username, password: pwd }) }),
+  authLogin: (username: string, pwd: string) => req('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password: pwd }) }),
+  authLogout: () => req('/api/auth/logout', { method: 'POST', body: '{}' }),
+  authUsers: () => req('/api/auth/users'),
+  createUser: (body: any) => req('/api/auth/users', { method: 'POST', body: JSON.stringify(body) }),
+  elements: (pid: number) => req(`/api/projects/${pid}/elements/`),
+  generateCaseFromElements: (pid: number, body: any) => req(`/api/projects/${pid}/elements/generate-case`, { method: 'POST', body: JSON.stringify(body) }),
+  importPostman: (pid: number, collection: string) => req(`/api/projects/${pid}/discover/postman`, { method: 'POST', body: JSON.stringify({ collection }) }),
+  testdataList: (pid: number) => req(`/api/projects/${pid}/testdata/`),
+  testdataGenerate: (pid: number, body: any) => req(`/api/projects/${pid}/testdata/`, { method: 'POST', body: JSON.stringify(body) }),
+  testdataDetail: (id: number) => req(`/api/testdata/${id}/`),
+  testdataCleanup: (pid: number, body: any) => req(`/api/projects/${pid}/testdata/cleanup`, { method: 'POST', body: JSON.stringify(body) }),
+  importRequirementsFile: (pid: number, file: File) => { const f = new FormData(); f.append('file', file); return reqForm(`/api/projects/${pid}/requirements/import`, f) },
+  runPlan: (planId: number, body: any) => req(`/api/plans/${planId}/run`, { method: 'POST', body: JSON.stringify(body) }),
+  securityScan: (pid: number, body: any) => req(`/api/projects/${pid}/security/scan`, { method: 'POST', body: JSON.stringify(body) }),
+  provisionEnv: (pid: number) => req(`/api/projects/${pid}/environments/provision`, { method: 'POST', body: '{}' }),
+  envCheck: (pid: number, body: any) => req(`/api/projects/${pid}/environments/check`, { method: 'POST', body: JSON.stringify(body) }),
+  submitExternal: (did: number) => req(`/api/defects/${did}/submit-external`, { method: 'POST', body: '{}' }),
+  report: (pid: number) => req(`/api/projects/${pid}/report/`),
+  health: () => req('/api/health/'),
+  listRequirements: (pid: number) => req(`/api/projects/${pid}/requirements/`),
+  listTestcases: (pid: number) => req(`/api/projects/${pid}/testcases/`),
+  listDefects: (pid: number) => req(`/api/projects/${pid}/defects/`),
+  listPipelineRuns: (pid: number) => req(`/api/projects/${pid}/pipeline-runs`),
+  createPipelineRun: (pid: number, body: any) => req(`/api/projects/${pid}/pipeline-runs`, { method: 'POST', body: JSON.stringify(body) }),
+  pipelineRun: (id: number) => req(`/api/pipeline-runs/${id}`),
+  createSupervisorBrief: (pid: number, body: any) => req(`/api/projects/${pid}/supervisor/brief`, { method: 'POST', body: JSON.stringify(body) }),
+  listSupervisorBriefs: (pid: number) => req(`/api/projects/${pid}/supervisor/briefs`),
+}
