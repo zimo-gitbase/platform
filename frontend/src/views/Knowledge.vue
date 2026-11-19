@@ -1,0 +1,232 @@
+<template>
+  <div>
+    <PageHeader crumb="概览 · 项目知识" title="项目知识库"
+      sub="平台对这个项目的“世界模型”：需求、接口、数据表、代码地图、页面元素、历史执行与缺陷。AI 设计用例、做归因、答问题都先查它。">
+      <span class="chip" v-if="snap && snap.version">v{{ snap.version }} · {{ fmtTime(snap.built_at) }}</span>
+      <el-button type="primary" :loading="rebuilding" @click="openRebuild">
+        <el-icon><Refresh /></el-icon>{{ snap?.version ? '重建知识库' : '构建知识库' }}
+      </el-button>
+    </PageHeader>
+
+    <div v-if="!snap || !snap.version" class="panel emptybuild">
+      <div class="eb-art"><el-icon :size="30"><Notebook /></el-icon></div>
+      <h2>还没有项目知识</h2>
+      <p>知识库会扫描需求条目、已发现接口、代码目录里的数据模型与框架、元素库页面、历史执行与缺陷。扫描只读，不改被测项目。</p>
+      <el-button type="primary" size="large" @click="openRebuild">立即构建</el-button>
+    </div>
+
+    <template v-else>
+      <div class="grid grid-4" style="margin-bottom:18px">
+        <div class="stat"><div class="stat-label">需求</div><div class="stat-num">{{ snap.stats.requirements || 0 }}</div><div class="stat-foot">已纳入知识图谱</div></div>
+        <div class="stat"><div class="stat-label">接口</div><div class="stat-num">{{ snap.stats.apis || 0 }}</div><div class="stat-foot">OpenAPI / 源码扫描</div></div>
+        <div class="stat"><div class="stat-label">数据表</div><div class="stat-num">{{ snap.stats.tables || 0 }}</div><div class="stat-foot">来源：{{ schemaFrom }}</div></div>
+        <div class="stat"><div class="stat-label">页面元素</div><div class="stat-num">{{ snap.stats.elements || 0 }}</div><div class="stat-foot">{{ snap.stats.pages || 0 }} 个视图</div></div>
+      </div>
+
+      <div v-if="snap.stale" class="callout warn" style="margin-bottom:18px">
+        <el-icon class="ico"><WarningFilled /></el-icon>
+        <span>知识库已过期：{{ staleText }} 与构建时不一致，AI 会基于旧快照回答。建议重建后再用。</span>
+        <el-button size="small" style="margin-left:auto" @click="openRebuild">重建</el-button>
+      </div>
+      <div v-if="truncatedText" class="callout plain" style="margin-bottom:18px">
+        <el-icon class="ico"><InfoFilled /></el-icon>
+        <span>{{ truncatedText }}（快照有上限，未纳入全部条数，搜索可能漏）</span>
+      </div>
+
+      <div class="panel searchpanel">
+        <el-input v-model="q" placeholder="在知识库里搜：实体、接口、表名、需求编号…" clearable
+                  @keyup.enter="doSearch" @clear="hits = []">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <div class="row" style="margin-top:10px" v-if="!hits.length">
+          <span class="dim" style="font-size:12px">试试：</span>
+          <span v-for="s in suggestions" :key="s" class="chip" style="cursor:pointer" @click="q = s; doSearch()">{{ s }}</span>
+        </div>
+        <div v-if="hits.length" class="hits">
+          <div v-for="(h, i) in hits" :key="i" class="hit">
+            <div class="hitpath mono">{{ h.path }}</div>
+            <div class="hitbody"><b v-if="h.label">{{ h.label }}</b><span>{{ h.snippet }}</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:18px">
+        <el-tabs v-model="tab">
+          <el-tab-pane :label="'接口 ' + (sections.apis?.length || 0)" name="apis">
+            <el-table :data="sections.apis || []" size="small" max-height="520">
+              <el-table-column prop="method" label="方法" width="80" />
+              <el-table-column prop="path" label="路径" min-width="220"><template #default="s"><span class="mono">{{ s.row.path }}</span></template></el-table-column>
+              <el-table-column prop="summary" label="说明" min-width="180" />
+              <el-table-column label="框架 / 位置" min-width="240">
+                <template #default="s">
+                  <span class="chip" v-if="s.row.framework">{{ s.row.framework }}</span>
+                  <span class="loc mono">{{ s.row.location || '—' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="必填参数" min-width="140"><template #default="s">{{ (s.row.required || []).join('、') || '—' }}</template></el-table-column>
+            </el-table>
+          </el-tab-pane>
+
+          <el-tab-pane :label="'数据模型 ' + (sections.data_model?.length || 0)" name="schema">
+            <div v-if="sections.data_model?.length" class="tables">
+              <div v-for="t in sections.data_model" :key="t.name" class="tablecard">
+                <div class="tc-head"><b>{{ t.name }}</b><span class="dim mono">{{ t.source }}</span></div>
+                <div class="cols">
+                  <span v-for="c in t.columns" :key="c.name" class="colchip">{{ c.name }}<i>{{ c.type }}</i></span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="empty">
+              <div class="t">没有识别到数据模型</div>
+              <div class="d">重建时填代码目录（含 schema.prisma / *.sql / models.py），或填 SQLite 文件路径直接读真实表结构。</div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="'需求 ' + (sections.requirements?.length || 0)" name="reqs">
+            <el-table :data="sections.requirements || []" size="small" max-height="520">
+              <el-table-column label="编号" width="110"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+              <el-table-column prop="title" label="需求" min-width="320" />
+              <el-table-column label="覆盖" width="90"><template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? '已覆盖' : '未覆盖' }}</el-tag></template></el-table-column>
+              <el-table-column prop="case_count" label="用例" width="70" align="center" />
+              <el-table-column prop="defect_count" label="BUG" width="70" align="center" />
+            </el-table>
+          </el-tab-pane>
+
+          <el-tab-pane :label="'代码地图'" name="code">
+            <div class="codemap">
+              <div class="cmrow"><span>扫描目录</span><b class="mono">{{ sections.code_map?.root || '—' }}</b></div>
+              <div class="cmrow"><span>文件数</span><b>{{ sections.code_map?.files || 0 }}</b></div>
+              <div class="cmrow"><span>框架</span><b>{{ fmtMap(sections.code_map?.frameworks) }}</b></div>
+              <div class="cmrow"><span>语言</span><b>{{ fmtMap(sections.code_map?.languages) }}</b></div>
+              <div class="cmrow"><span>接口位置</span><b class="mono small">{{ (sections.code_map?.entrypoints || []).slice(0, 8).join(' · ') || '—' }}</b></div>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane :label="'元素 / 历史'" name="history">
+            <div class="grid grid-2">
+              <div>
+                <div class="sb-h">页面（{{ sections.elements?.page_count || 0 }}）</div>
+                <div v-for="p in sections.elements?.pages || []" :key="p.id" class="pagerow">
+                  <span class="mono">{{ p.name || p.url }}</span><span class="dim">{{ p.element_count }} 元素</span>
+                </div>
+                <div v-if="!sections.elements?.pages?.length" class="dim" style="font-size:12.5px">元素库为空：先到「元素库」抓取页面。</div>
+              </div>
+              <div>
+                <div class="sb-h">历史</div>
+                <div class="cmrow"><span>用例</span><b>{{ sections.history?.testcases || 0 }}</b></div>
+                <div class="cmrow"><span>执行</span><b>{{ sections.history?.executions || 0 }} · 通过率 {{ Math.round((sections.history?.pass_rate || 0) * 100) }}%</b></div>
+                <div class="cmrow"><span>缺陷</span><b>{{ sections.history?.defects?.total || 0 }}（未关闭 {{ sections.history?.defects?.open || 0 }}）</b></div>
+                <div class="cmrow"><span>严重度</span><b>{{ fmtMap(sections.history?.defects?.by_severity) }}</b></div>
+              </div>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </template>
+
+    <el-dialog v-model="dlg" title="构建项目知识库" width="620px">
+      <p class="panel-note" style="margin-bottom:14px">
+        只读扫描：读取需求条目、已发现接口、代码目录里的 schema/框架、元素库、历史执行与缺陷。代码目录不会被执行。
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="被测项目代码目录（可选，用于数据模型与代码地图）">
+          <el-input v-model="codePath" placeholder="/Users/mac/projects/bili-music" @keyup.enter="rebuild" />
+        </el-form-item>
+        <el-form-item label="SQLite 文件路径（可选，直接读真实表结构，优先于代码解析）">
+          <el-input v-model="dbPath" placeholder="/path/to/app.sqlite3" />
+        </el-form-item>
+      </el-form>
+      <div v-if="lastSource.code_path" class="callout plain" style="font-size:12px">
+        上次扫描：{{ lastSource.code_path }} · {{ lastSource.duration_ms || 0 }}ms
+      </div>
+      <template #footer>
+        <el-button @click="dlg = false">取消</el-button>
+        <el-button type="primary" :loading="rebuilding" @click="rebuild">开始构建</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { api } from '../api'
+import PageHeader from '../components/PageHeader.vue'
+import { Search, Refresh, Notebook, WarningFilled, InfoFilled } from '@element-plus/icons-vue'
+
+const route = useRoute()
+const pid = Number(route.params.projectId)
+const snap = ref<any>(null)
+const sections = ref<any>({})
+const hits = ref<any[]>([])
+const q = ref('')
+const tab = ref('apis')
+const dlg = ref(false)
+const rebuilding = ref(false)
+const codePath = ref('')
+const dbPath = ref('')
+const lastSource = computed(() => snap.value?.sources || {})
+const schemaFrom = computed(() => ({ sqlite: '真实 SQLite', code: '代码解析', none: '未识别' } as any)[lastSource.value.schema_from] || '未识别')
+const suggestions = ['账号', '订单', 'theme', 'REQ-001', 'api/']
+const LABELS: any = { requirements: '需求', apis: '接口', testcases: '用例', defects: '缺陷' }
+const staleText = computed(() => (snap.value?.stale_keys || []).map((k: string) => LABELS[k] || k).join('、'))
+const truncatedText = computed(() => {
+  const t = lastSource.value.truncated || {}
+  const parts = Object.entries(t).filter(([, v]) => Number(v) > 0).map(([k, v]) => `${LABELS[k] || k} 还有 ${v} 条未纳入`)
+  return parts.join('；')
+})
+
+function fmtTime(s: string) { return s ? s.replace('T', ' ').slice(0, 19) : '' }
+function fmtMap(m: any) { return m && Object.keys(m).length ? Object.entries(m).map(([k, v]) => `${k}×${v}`).join('、') : '—' }
+
+async function load() {
+  const r = await api.knowledge(pid, 'full=1')
+  if (r && r.status !== 'empty' && r.version) {
+    snap.value = r
+    sections.value = r.sections || {}
+    if (r.sources?.code_path) codePath.value = r.sources.code_path
+  } else { snap.value = null }
+}
+function openRebuild() { dlg.value = true }
+async function rebuild() {
+  rebuilding.value = true
+  try {
+    const r = await api.rebuildKnowledge(pid, { code_path: codePath.value.trim(), db_path: dbPath.value.trim() })
+    snap.value = r; sections.value = r.sections || {}; dlg.value = false
+  } catch (e: any) { alert(e.message) }
+  finally { rebuilding.value = false }
+}
+async function doSearch() {
+  if (!q.value.trim()) { hits.value = []; return }
+  const r = await api.knowledgeSearch(pid, q.value.trim())
+  hits.value = r.hits || []
+}
+onMounted(load)
+</script>
+
+<style scoped>
+.emptybuild { text-align: center; padding: 48px 24px; }
+.eb-art { width: 62px; height: 62px; border-radius: 16px; margin: 0 auto 14px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.emptybuild h2 { font-size: 21px; margin: 0 0 8px; letter-spacing: -.02em; }
+.emptybuild p { color: var(--ink-2); font-size: 13.5px; max-width: 560px; margin: 0 auto 20px; line-height: 1.7; }
+.searchpanel { padding: 16px 18px; }
+.hits { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; max-height: 280px; overflow: auto; }
+.hit { padding: 9px 12px; border-radius: 10px; background: var(--surface-2); }
+.hitpath { font-size: 11px; color: var(--brand-ink); }
+.hitbody { display: flex; gap: 10px; font-size: 12.5px; color: var(--ink-2); margin-top: 3px; }
+.hitbody b { color: var(--ink); flex-shrink: 0; }
+.tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-height: 540px; overflow: auto; }
+.tablecard { border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px; }
+.tc-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; margin-bottom: 8px; }
+.tc-head .mono { font-size: 10.5px; }
+.cols { display: flex; flex-wrap: wrap; gap: 5px; }
+.colchip { display: inline-flex; gap: 5px; align-items: baseline; font-size: 11.5px; padding: 2px 7px; border-radius: 6px; background: var(--fill-2); color: var(--ink-2); }
+.colchip i { font-style: normal; color: var(--ink-3); font-size: 10px; }
+.codemap { display: flex; flex-direction: column; gap: 2px; max-width: 760px; }
+.cmrow { display: flex; gap: 16px; padding: 8px 2px; font-size: 13px; box-shadow: inset 0 -1px 0 var(--line-soft); }
+.cmrow span { width: 90px; color: var(--ink-3); flex-shrink: 0; }
+.cmrow b { font-weight: 550; color: var(--ink); }
+.small { font-size: 11.5px; color: var(--ink-2) !important; }
+.sb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); margin-bottom: 8px; }
+.pagerow { display: flex; justify-content: space-between; padding: 6px 0; font-size: 12.5px; box-shadow: inset 0 -1px 0 var(--line-soft); }
+</style>

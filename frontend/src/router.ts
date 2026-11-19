@@ -15,6 +15,7 @@ import Login from './views/Login.vue'
 import Elements from './views/Elements.vue'
 import TestData from './views/TestData.vue'
 import Pipeline from './views/Pipeline.vue'
+import Knowledge from './views/Knowledge.vue'
 import { api, getToken } from './api'
 
 const router = createRouter({
@@ -36,6 +37,7 @@ const router = createRouter({
     { path: '/perf/:projectId', component: Perf },
     { path: '/chaos/:projectId', component: Chaos },
     { path: '/pipeline/:projectId', component: Pipeline },
+    { path: '/knowledge/:projectId', component: Knowledge },
   ]
 })
 

@@ -1,0 +1,118 @@
+"""项目知识库（阶段 1）：构建、检索、schema 提取、接口。"""
+import json
+import os
+import tempfile
+
+from django.test import TestCase, Client, override_settings
+from django.contrib.auth import get_user_model
+
+from apps.projects.models import Project, DiscoveredApi
+from apps.projects import knowledge
+from apps.requirements_mgmt.models import Requirement, RequirementVersion
+from apps.testcases.models import TestCase as CaseModel, TestCaseVersion
+from apps.traceability.models import RequirementCaseLink, CaseDefectLink
+from apps.defects.models import Defect
+
+
+class KnowledgeBuildTest(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("kb", password="x")
+        self.project = Project.objects.create(name="知识项目", key="KB", owner=self.user)
+        self.req = Requirement.objects.create(project=self.project, code="REQ-001", title="登录",
+                                              current_version=1, status="active")
+        RequirementVersion.objects.create(requirement=self.req, version_no=1,
+                                          content="用户可用账号密码登录", source="manual")
+        self.case = CaseModel.objects.create(project=self.project, code="TC-001", title="登录 · 正常流程 · 成功",
+                                            kind="api", current_version=1, status="active")
+        TestCaseVersion.objects.create(testcase=self.case, version_no=1,
+                                       steps=[{"action": "登录", "expected": "成功"}])
+        RequirementCaseLink.objects.create(requirement=self.req, requirement_version=1,
+                                           testcase=self.case, testcase_version=1)
+        self.defect = Defect.objects.create(project=self.project, code="BUG-001", title="登录失败",
+                                            severity="major", status="new", current_version=1)
+        CaseDefectLink.objects.create(testcase=self.case, testcase_version=1, defect=self.defect)
+        DiscoveredApi.objects.create(project=self.project, method="POST", path="/api/login",
+                                     summary="登录", source="openapi", fingerprint="f" * 32,
+                                     request_params={"parameters": [{"name": "username", "in": "body"}],
+                                                     "body": {"required": ["username"]}})
+
+    def test_build_sections_and_stats(self):
+        snap = knowledge.build(self.project, code_path="")
+        self.assertEqual(snap.status, "ready")
+        self.assertEqual(snap.version, 1)
+        self.assertEqual(snap.stats["requirements"], 1)
+        self.assertEqual(snap.stats["apis"], 1)
+        self.assertEqual(snap.stats["testcases"], 1)
+        sec = snap.sections
+        self.assertTrue(sec["requirements"][0]["covered"])
+        self.assertEqual(sec["requirements"][0]["case_count"], 1)
+        self.assertEqual(sec["apis"][0]["required"], ["username"])
+        self.assertEqual(sec["history"]["defects"]["total"], 1)
+
+    def test_rebuild_increments_version(self):
+        knowledge.build(self.project)
+        snap2 = knowledge.build(self.project)
+        self.assertEqual(snap2.version, 2)
+        self.assertEqual(knowledge.latest(self.project).version, 2)
+
+    def test_search(self):
+        snap = knowledge.build(self.project)
+        hits = knowledge.search(snap, "登录")
+        self.assertTrue(hits)
+        self.assertTrue(any("requirements" in h["path"] or "history" in h["path"] for h in hits))
+        self.assertEqual(knowledge.search(snap, ""), [])
+
+    def test_extract_data_model_from_code(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "schema.prisma"), "w") as fh:
+                fh.write('model User {\n  id Int @id\n  email String\n}\n')
+            os.makedirs(os.path.join(root, "migrations"))
+            with open(os.path.join(root, "migrations", "001.sql"), "w") as fh:
+                fh.write("CREATE TABLE orders (id INTEGER PRIMARY KEY, amount NUMERIC, user_id BIGINT);\n"
+                         "create table if not exists public.profiles (id uuid primary key, email text);\n")
+            with open(os.path.join(root, "models.py"), "w") as fh:
+                fh.write("class Song(models.Model):\n    title = models.CharField(max_length=100)\n")
+            tables = knowledge.extract_data_model(root)
+        names = {t["name"] for t in tables}
+        self.assertIn("User", names)
+        self.assertIn("orders", names)
+        self.assertIn("public.profiles", names)
+        self.assertIn("Song", names)
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_stale_flag_after_changes(self):
+        knowledge.build(self.project)
+        Requirement.objects.create(project=self.project, code="REQ-002", title="新需求",
+                                   current_version=1, status="active")
+        client = Client()
+        with self.settings(PLATFORM_AUTH_REQUIRED=False):
+            r = client.get(f"/api/projects/{self.project.id}/knowledge")
+        self.assertTrue(r.json()["stale"])
+        self.assertIn("requirements", r.json()["stale_keys"])
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_rebuild_rejects_bad_paths(self):
+        client = Client()
+        r = client.post(f"/api/projects/{self.project.id}/knowledge/rebuild",
+                        data=json.dumps({"code_path": "/no/such/dir"}), content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        r = client.post(f"/api/projects/{self.project.id}/knowledge/rebuild",
+                        data=json.dumps({"db_path": "/no/such.db"}), content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_api_endpoints(self):
+        client = Client()
+        r = client.get(f"/api/projects/{self.project.id}/knowledge")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "empty")
+        r = client.post(f"/api/projects/{self.project.id}/knowledge/rebuild",
+                        data=json.dumps({}), content_type="application/json")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["stats"]["requirements"], 1)
+        r = client.get(f"/api/projects/{self.project.id}/knowledge?full=1")
+        self.assertEqual(r.json()["sections"]["apis"][0]["path"], "/api/login")
+        r = client.get(f"/api/projects/{self.project.id}/knowledge/search?q=登录")
+        self.assertGreaterEqual(len(r.json()["hits"]), 1)
+        r = client.get(f"/api/projects/{self.project.id}/knowledge/versions")
+        self.assertEqual(len(r.json()["versions"]), 1)

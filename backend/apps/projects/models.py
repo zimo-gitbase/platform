@@ -99,3 +99,19 @@ class EnvRecipe(TimeStampedModel):
 
     class Meta:
         ordering = ["-created_at"]
+
+
+class ProjectKnowledge(TimeStampedModel):
+    """项目世界模型快照：需求/接口/数据模型/代码地图/元素/历史，供 AI 与生成器检索。"""
+    STATUS = [("ready", "可用"), ("failed", "失败")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="knowledge_snapshots")
+    version = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=10, choices=STATUS, default="ready")
+    stats = models.JSONField(default=dict, blank=True)
+    sections = models.JSONField(default=dict, blank=True)
+    sources = models.JSONField(default=dict, blank=True)   # code_path/db_path/耗时等
+    error = models.TextField(blank=True, default="")
+    built_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-version"]

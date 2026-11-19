@@ -283,3 +283,64 @@ def provision_view(request, project_id: int):
     data = parse_body(request)
     from apps.executions.provision import provision
     return ok(provision(dry_run=bool(data.get("dry_run"))))
+
+
+@csrf_exempt
+def knowledge_view(request, project_id: int):
+    """GET：最近一次项目世界模型；POST：重建（code_path/db_path 可选）。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import knowledge
+    if request.method == "POST":
+        import os as _os
+        data = parse_body(request)
+        code_path = (data.get("code_path") or "").strip()
+        db_path = (data.get("db_path") or "").strip()
+        if code_path and not _os.path.isdir(code_path):
+            return fail(f"代码目录不存在或不是目录：{code_path}", status=400)
+        if db_path and not _os.path.isfile(db_path):
+            return fail(f"SQLite 文件不存在：{db_path}", status=400)
+        snap = knowledge.build(project, code_path=code_path, db_path=db_path,
+                               user=current_operator(request))
+        from apps.core.audit import log_audit
+        log_audit(current_operator(request), "project.knowledge_rebuild", "project", project.id,
+                  {"project_id": project.id, "version": snap.version, **snap.stats})
+        return ok(knowledge.serialize(snap), status=201)
+    snap = knowledge.latest(project)
+    if snap is None:
+        return ok({"status": "empty", "stats": {}, "sections": {}})
+    section = request.GET.get("section", "")
+    full = request.GET.get("full") == "1"
+    data = knowledge.serialize(snap, include_sections=full or bool(section), section=section)
+    # 新鲜度：知识库是快照，需求/接口/用例/缺陷变了要显式提示"已过期"
+    from apps.requirements_mgmt.models import Requirement
+    from apps.testcases.models import TestCase
+    from apps.defects.models import Defect
+    live = {
+        "requirements": Requirement.objects.filter(project=project).count(),
+        "apis": project.discovered_apis.count(),
+        "testcases": TestCase.objects.filter(project=project).count(),
+        "defects": Defect.objects.filter(project=project).count(),
+    }
+    stale_keys = [k for k, v in live.items() if (snap.stats or {}).get(k) != v]
+    data["live"] = live
+    data["stale"] = bool(stale_keys)
+    data["stale_keys"] = stale_keys
+    return ok(data)
+
+
+def knowledge_search_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from . import knowledge
+    snap = knowledge.latest(project)
+    if snap is None:
+        return ok({"hits": [], "note": "尚未构建项目知识库"})
+    q = request.GET.get("q", "")
+    return ok({"query": q, "hits": knowledge.search(snap, q)})
+
+
+def knowledge_versions_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .models import ProjectKnowledge
+    rows = ProjectKnowledge.objects.filter(project=project)[:20]
+    return ok({"versions": [{"id": s.id, "version": s.version, "built_at": s.created_at.isoformat(),
+                             "stats": s.stats, "sources": s.sources} for s in rows]})

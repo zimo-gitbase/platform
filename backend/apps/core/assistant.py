@@ -132,6 +132,30 @@ def build_context(project) -> tuple[str, list[str]]:
         lines.append("【最近性能检查】" + "；".join(
             f"{r.kind} {r.target_url} → {r.status}" for r in perf_runs))
 
+    # 项目世界模型（阶段 1）：让助手知道项目的"结构"，而不是只有统计数字
+    try:
+        from apps.projects.models import ProjectKnowledge
+        snap = ProjectKnowledge.objects.filter(project=project).first()
+        if snap:
+            stats = snap.stats or {}
+            lines.append(f"【项目知识库 v{snap.version}】需求 {stats.get('requirements', 0)}｜接口 {stats.get('apis', 0)}"
+                         f"｜数据表 {stats.get('tables', 0)}｜页面 {stats.get('pages', 0)}｜元素 {stats.get('elements', 0)}")
+            tables = (snap.sections or {}).get("data_model") or []
+            if tables:
+                lines.append("【数据模型（前 12 张表）】")
+                for t in tables[:12]:
+                    cols = "、".join(c.get("name", "") for c in (t.get("columns") or [])[:8])
+                    lines.append(f"- {t.get('name')}（{cols}）｜来源 {t.get('source', '')}")
+            apis = (snap.sections or {}).get("apis") or []
+            if apis:
+                lines.append("【接口样例（前 10 个）】" + "；".join(
+                    f"{a.get('method')} {a.get('path')}" for a in apis[:10]))
+            cm = (snap.sections or {}).get("code_map") or {}
+            if cm.get("frameworks"):
+                lines.append("【代码地图】框架 " + "、".join(f"{k}×{v}" for k, v in cm["frameworks"].items()))
+    except Exception:
+        pass
+
     text = "\n".join(lines)
     if len(text) > MAX_CONTEXT_CHARS:
         text = text[:MAX_CONTEXT_CHARS] + "\n（证据包过长已截断）"
