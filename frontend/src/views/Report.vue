@@ -76,7 +76,7 @@
             <div class="trendnum" :class="{ zero: !d.total }">{{ d.total || '' }}</div>
             <div class="trendbarbox">
               <div class="trendbar" :class="{ empty: d.pass_rate === null, low: d.pass_rate !== null && d.pass_rate < 0.7 }"
-                   :style="{ height: d.pass_rate === null ? '2px' : Math.max(2, (d.pass_rate ?? 0) * 100) + '%' }"></div>
+                   :style="{ transform: 'scaleY(' + (d.pass_rate === null ? 0.02 : Math.max(0.02, d.pass_rate)) + ')' }"></div>
             </div>
             <div class="trendlabel">{{ d.date.slice(5) }}</div>
             <div class="trendrate" :class="{ zero: d.pass_rate === null }">{{ d.pass_rate === null ? '—' : Math.round(d.pass_rate * 100) + '%' }}</div>
@@ -202,13 +202,15 @@ onMounted(async () => { r.value = await api.report(Number(route.params.projectId
 .trendcol { flex: 1; text-align: center; min-width: 0; }
 .trendnum { font-size: 11px; color: var(--ink-2); height: 15px; font-variant-numeric: tabular-nums; }
 .trendnum.zero { color: transparent; }
-.trendbarbox { height: 118px; display: flex; align-items: flex-end; border-bottom: .5px solid var(--line); }
+.trendbarbox { position: relative; height: 118px; border-bottom: 1px solid var(--line-soft); }
 .trendbar {
-  width: 58%; margin: 0 auto; background: var(--brand); border-radius: 4px 4px 0 0;
-  min-height: 2px; transition: height .6s var(--ease-out);
+  position: absolute; bottom: 0; left: 21%; width: 58%; height: 100%;
+  background: var(--brand); border-radius: 5px 5px 0 0;
+  transform-origin: bottom center; transform: scaleY(.02);
+  transition: transform .6s var(--ease-out);
 }
 .trendbar.low { background: var(--danger); }
-.trendbar.empty { background: rgba(120,120,128,.22); }
+.trendbar.empty { background: rgba(120,120,128,.25); border-radius: 99px; }
 .trendlabel { font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
 .trendrate { font-size: 10.5px; color: var(--ok-ink); font-weight: 600; }
 .trendrate.zero { color: var(--ink-4); font-weight: 400; }

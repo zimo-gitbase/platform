@@ -23,7 +23,7 @@
             <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
           </el-option>
         </el-select>
-        <button v-if="!store.projects.length" class="newproj" @click="$router.push('/')">先去工作台建一个项目</button>
+        <div v-if="!store.projects.length" class="newproj hint">还没有项目，右侧工作台可创建</div>
       </div>
       <el-tooltip v-else :content="projectLabel || '未选择项目'" placement="right">
         <div class="raildot" :class="{ on: !!store.currentId }">{{ (store.currentProject?.key || '·').slice(0, 1) }}</div>
@@ -38,7 +38,7 @@
           <div v-else class="navgroup-rail"></div>
           <el-tooltip v-for="it in g.items" :key="it.path" :content="it.label" placement="right" :disabled="!collapsed">
             <router-link :to="it.path" class="navitem" :class="{ active: isActive(it.path) }">
-              <el-icon class="ni"><component :is="it.icon" /></el-icon>
+              <span class="tile" :class="'t-' + it.tint"><el-icon class="ni"><component :is="it.icon" /></el-icon></span>
               <span v-if="!collapsed" class="nl">{{ it.label }}</span>
               <span v-if="!collapsed && it.badge" class="nbadge">{{ it.badge }}</span>
             </router-link>
@@ -143,31 +143,31 @@ const PID = computed(() => store.currentId || 0)
 const navGroups = computed(() => [
   {
     step: '1', title: '概览',
-    items: [{ label: '工作台', icon: Monitor, path: '/' }],
+    items: [{ label: '工作台', icon: Monitor, path: '/', tint: 'indigo' }],
   },
   {
     step: '2', title: '准备资产',
     items: [
-      { label: '接口发现', icon: Connection, path: `/discovery/${PID.value}` },
-      { label: '元素库', icon: Grid, path: `/elements/${PID.value}` },
-      { label: '数据工厂', icon: Coin, path: `/testdata/${PID.value}` },
-      { label: '测试计划', icon: Tickets, path: `/plans/${PID.value}` },
+      { label: '接口发现', icon: Connection, path: `/discovery/${PID.value}`, tint: 'cyan' },
+      { label: '元素库', icon: Grid, path: `/elements/${PID.value}`, tint: 'violet' },
+      { label: '数据工厂', icon: Coin, path: `/testdata/${PID.value}`, tint: 'amber' },
+      { label: '测试计划', icon: Tickets, path: `/plans/${PID.value}`, tint: 'sky' },
     ],
   },
   {
     step: '3', title: '执行与验证',
     items: [
-      { label: '全流程测试', icon: Promotion, path: `/pipeline/${PID.value}` },
-      { label: '安全扫描', icon: Lock, path: `/security/${PID.value}` },
-      { label: '性能检查', icon: TrendCharts, path: `/perf/${PID.value}` },
-      { label: '故障演练', icon: Warning, path: `/chaos/${PID.value}` },
+      { label: '全流程测试', icon: Promotion, path: `/pipeline/${PID.value}`, tint: 'indigo' },
+      { label: '安全扫描', icon: Lock, path: `/security/${PID.value}`, tint: 'rose' },
+      { label: '性能检查', icon: TrendCharts, path: `/perf/${PID.value}`, tint: 'amber' },
+      { label: '故障演练', icon: Warning, path: `/chaos/${PID.value}`, tint: 'orange' },
     ],
   },
   {
     step: '4', title: '质量结论',
     items: [
-      { label: '追溯矩阵', icon: Share, path: `/matrix/${PID.value}` },
-      { label: '测试报告', icon: DataAnalysis, path: `/report/${PID.value}` },
+      { label: '追溯矩阵', icon: Share, path: `/matrix/${PID.value}`, tint: 'teal' },
+      { label: '测试报告', icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
     ],
   },
 ])
@@ -213,14 +213,14 @@ onMounted(async () => {
 
 /* ---------------- 侧边栏：macOS 源列表（半透明材质 + 白色选中块） ---------------- */
 .side {
-  width: 248px; flex-shrink: 0;
-  background: rgba(246, 246, 248, .78);
-  backdrop-filter: saturate(180%) blur(30px);
-  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  width: 252px; flex-shrink: 0;
+  background:
+    radial-gradient(420px 220px at 20% 0%, rgba(91, 91, 246, .10), transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #fbfbff 100%);
   display: flex; flex-direction: column;
   padding: 18px 12px 16px;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
-  border-right: .5px solid var(--line);
+  border-right: 1px solid var(--line-soft);
   transition: width .3s var(--ease), padding .3s var(--ease);
   z-index: 30;
 }
@@ -228,9 +228,9 @@ onMounted(async () => {
 .brandrow { display: flex; align-items: center; gap: 9px; padding: 0 6px; min-height: 32px; }
 .logo {
   width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
-  background: linear-gradient(180deg, #339cff, #007aff);
+  background: linear-gradient(135deg, #6d6bff, #a855f7);
   color: #fff; display: grid; place-items: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, .16), inset 0 .5px 0 rgba(255, 255, 255, .45);
+  box-shadow: 0 4px 12px -4px rgba(109, 107, 255, .7), inset 0 1px 0 rgba(255, 255, 255, .35);
 }
 .brandtext { min-width: 0; flex: 1; }
 .brand { font-size: 14.5px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; white-space: nowrap; }
@@ -257,7 +257,7 @@ onMounted(async () => {
   margin-top: 8px; width: 100%; border: none; background: var(--brand-soft); color: var(--brand-ink);
   border-radius: 8px; padding: 7px; font-size: 12px; cursor: pointer; transition: background .15s var(--ease);
 }
-.newproj:hover { background: rgba(0, 122, 255, .16); }
+.newproj.hint { cursor: default; text-align: center; font-size: 11.5px; color: var(--ink-3); background: var(--fill-2); }
 .raildot {
   margin: 16px auto 4px; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
   background: #fff; color: var(--ink-3); font-weight: 600;
@@ -277,19 +277,38 @@ onMounted(async () => {
 }
 .navgroup-rail { height: .5px; background: var(--line); margin: 10px 8px; }
 .navitem {
-  display: flex; align-items: center; gap: 9px;
-  padding: 6px 8px; border-radius: 7px; color: var(--ink); min-height: 30px;
-  font-size: 13.5px; font-weight: 400; text-decoration: none;
-  transition: background .15s var(--ease), box-shadow .15s var(--ease), color .15s var(--ease);
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 8px; border-radius: 10px; color: var(--ink-2); min-height: 34px;
+  font-size: 13.5px; font-weight: 500; text-decoration: none;
+  transition: background .16s var(--ease), color .16s var(--ease), transform .16s var(--ease);
 }
-.navitem .ni { font-size: 15px; color: var(--ink-3); transition: color .15s var(--ease); }
-.navitem:hover { background: rgba(0, 0, 0, .045); }
-.navitem:hover .ni { color: var(--ink-2); }
+.tile {
+  width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
+  display: grid; place-items: center;
+  transition: transform .16s var(--ease), box-shadow .16s var(--ease);
+}
+.navitem .ni { font-size: 14px; transition: color .16s var(--ease); }
+.navitem:hover { background: var(--fill-2); color: var(--ink); }
+.navitem:hover .tile { transform: scale(1.06); }
 .navitem.active {
-  background: #fff; color: var(--ink); font-weight: 590;
-  box-shadow: 0 0 0 .5px rgba(60,60,67,.10), 0 .5px 2px rgba(0,0,0,.10);
+  background: linear-gradient(90deg, rgba(91, 91, 246, .12), rgba(139, 92, 246, .07));
+  color: var(--brand-ink); font-weight: 650;
 }
-.navitem.active .ni { color: var(--brand); }
+.navitem.active .tile {
+  background: linear-gradient(135deg, #6d6bff, #a855f7);
+  color: #fff; box-shadow: 0 4px 10px -4px rgba(109, 107, 255, .8);
+}
+.navitem.active .ni { color: #fff; }
+
+.t-indigo { background: rgba(91, 91, 246, .12); color: #5b5bf6; }
+.t-cyan { background: rgba(6, 182, 212, .13); color: #0891b2; }
+.t-violet { background: rgba(139, 92, 246, .13); color: #7c3aed; }
+.t-amber { background: rgba(245, 158, 11, .15); color: #b45309; }
+.t-sky { background: rgba(14, 165, 233, .13); color: #0284c7; }
+.t-rose { background: rgba(244, 63, 94, .12); color: #e11d48; }
+.t-orange { background: rgba(249, 115, 22, .13); color: #c2410c; }
+.t-teal { background: rgba(18, 198, 165, .14); color: #0f766e; }
+.t-green { background: rgba(16, 185, 129, .13); color: #047857; }
 .navitem.active::before { display: none; }
 .navitem .nl { white-space: nowrap; }
 .nbadge {
@@ -301,9 +320,9 @@ onMounted(async () => {
 .navhint { font-size: 12px; color: var(--ink-3); line-height: 1.55; padding: 8px 10px; }
 
 .flowcard {
-  margin-top: 14px; padding: 12px; border-radius: 10px;
-  background: rgba(255, 255, 255, .55);
-  box-shadow: 0 0 0 .5px rgba(60, 60, 67, .07);
+  margin-top: 14px; padding: 12px; border-radius: 12px;
+  background: linear-gradient(160deg, rgba(91, 91, 246, .09), rgba(18, 198, 165, .06));
+  border: 1px solid rgba(91, 91, 246, .10);
 }
 .flowtitle { font-size: 10.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .01em; margin-bottom: 7px; }
 .flowstep { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -312,17 +331,17 @@ onMounted(async () => {
   width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(120,120,128,.14); color: var(--ink-3); font-size: 9.5px; font-weight: 700;
 }
-.flowstep li.done .fnum { background: var(--brand); color: #fff; }
+.flowstep li.done .fnum { background: linear-gradient(135deg, #6d6bff, #a855f7); color: #fff; box-shadow: 0 3px 8px -3px rgba(109,107,255,.7); }
 
 /* ---------------- 主区域 ---------------- */
 .mainwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .appbar {
   height: 52px; display: flex; align-items: center; justify-content: space-between;
   padding: 0 26px; gap: 16px; position: sticky; top: 0; z-index: 20;
-  background: rgba(255, 255, 255, .72);
+  background: rgba(255, 255, 255, .78);
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border-bottom: .5px solid var(--line);
+  border-bottom: 1px solid var(--line-soft);
 }
 .appbar .left { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
 .crumbhome {
@@ -346,10 +365,11 @@ onMounted(async () => {
 .ai-btn {
   display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px;
   border-radius: 99px; border: none; cursor: pointer; font-size: 12.5px; font-weight: 590;
-  color: var(--ai-ink); background: var(--ai-soft);
-  transition: background .16s var(--ease), transform .12s var(--ease);
+  color: #fff; background: linear-gradient(135deg, #a855f7, #7c3aed);
+  box-shadow: 0 4px 12px -4px rgba(168, 85, 247, .75);
+  transition: filter .16s var(--ease), transform .12s var(--ease);
 }
-.ai-btn:hover { background: rgba(175, 82, 222, .19); }
+.ai-btn:hover { filter: brightness(1.06); }
 .ai-btn:active { transform: scale(.96); }
 .userbtn {
   display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 7px 0 3px;
@@ -359,7 +379,7 @@ onMounted(async () => {
 .userbtn:hover { background: rgba(0,0,0,.05); }
 .avatar {
   width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
-  background: linear-gradient(180deg, #5ac8fa, #007aff); color: #fff;
+  background: linear-gradient(135deg, #6d6bff, #12c6a5); color: #fff;
   font-size: 12px; font-weight: 600;
   box-shadow: inset 0 .5px 0 rgba(255,255,255,.4);
 }
@@ -368,10 +388,10 @@ onMounted(async () => {
 .ddrole { font-size: 12px; color: var(--ink-3); }
 
 .main {
-  flex: 1; padding: 26px 30px 60px; min-width: 0;
+  flex: 1; padding: 28px 36px 64px; min-width: 0;
   position: relative;
 }
-.main > * { max-width: 1320px; margin-left: 0; margin-right: auto; }
+.main > * { width: 100%; }
 @media (max-width: 1100px) {
   .side { width: 72px; padding: 18px 12px; }
   .side .brandtext, .side .projectbox, .side .navgroup span, .side .flowcard, .side .navitem .nl { display: none; }

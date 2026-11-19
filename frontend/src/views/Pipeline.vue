@@ -23,6 +23,7 @@
       </div>
 
       <div class="settings">
+        <div class="scol">
         <section class="sgroup">
           <div class="sg-title">目标</div>
           <div class="srow">
@@ -41,11 +42,11 @@
 
         <section class="sgroup">
           <div class="sg-title">准备阶段</div>
-          <div v-for="t in prepareToggles" :key="t.key" class="srow">
+          <div v-for="t in prepareToggles" :key="t.key" class="srow switch">
             <div class="slabel">{{ t.label }}</div>
             <div class="sctrl"><el-switch :model-value="cfg[t.key]" @change="toggleCfg(t.key)" /></div>
           </div>
-          <div class="srow">
+          <div class="srow switch">
             <div class="slabel">执行测试计划</div>
             <div class="sctrl"><el-switch :model-value="cfg.execute_plan" @change="toggleCfg('execute_plan')" /></div>
           </div>
@@ -59,13 +60,15 @@
           </div>
         </section>
 
+        </div>
+        <div class="scol">
         <section class="sgroup">
           <div class="sg-title">扩展检查</div>
-          <div class="srow">
+          <div class="srow switch">
             <div class="slabel">接口 Fuzz</div>
             <div class="sctrl">
               <span class="sunit">每接口样例</span>
-              <el-input-number v-model="cfg.fuzz_examples" :min="1" :max="200" controls-position="right" style="width:110px" :disabled="!cfg.fuzz" />
+              <el-input-number v-model="cfg.fuzz_examples" :min="1" :max="200" controls-position="right" style="width:92px" :disabled="!cfg.fuzz" />
               <el-switch :model-value="cfg.fuzz" @change="toggleCfg('fuzz')" />
             </div>
           </div>
@@ -81,20 +84,25 @@
           <div class="srow">
             <div class="slabel">性能检查</div>
             <div class="sctrl">
-              <el-input v-model="cfg.perf_target" placeholder="k6 目标 URL（留空跳过）" style="width:280px" />
-              <el-input-number v-model="perf.vus" :min="1" :max="200" controls-position="right" style="width:100px" />
+              <el-input v-model="cfg.perf_target" placeholder="k6 目标 URL（留空跳过）" />
+            </div>
+          </div>
+          <div class="srow sub">
+            <div class="slabel">压测参数</div>
+            <div class="sctrl">
+              <el-input-number v-model="perf.vus" :min="1" :max="200" controls-position="right" style="width:92px" />
               <span class="sunit">VU</span>
-              <el-input-number v-model="perf.duration_s" :min="5" :max="300" controls-position="right" style="width:100px" />
+              <el-input-number v-model="perf.duration_s" :min="5" :max="300" controls-position="right" style="width:92px" />
               <span class="sunit">秒</span>
-              <el-input-number v-model="perf.p95_ms" :min="1" :max="60000" controls-position="right" style="width:110px" />
+              <el-input-number v-model="perf.p95_ms" :min="1" :max="60000" controls-position="right" style="width:104px" />
               <span class="sunit">p95 ms</span>
             </div>
           </div>
           <div class="srow">
             <div class="slabel">故障演练</div>
             <div class="sctrl">
-              <el-input v-model="cfg.chaos_target" placeholder="目标 URL（留空跳过）" style="width:280px" />
-              <el-select v-model="cfg.chaos_toxic" style="width:150px">
+              <el-input v-model="cfg.chaos_target" placeholder="目标 URL（留空跳过）" style="max-width:300px" />
+              <el-select v-model="cfg.chaos_toxic" style="width:130px">
                 <el-option label="延迟注入" value="latency" />
                 <el-option label="带宽限制" value="bandwidth" />
                 <el-option label="超时断连" value="timeout" />
@@ -103,6 +111,7 @@
             </div>
           </div>
         </section>
+        </div>
       </div>
 
       <div class="cfgfoot">
@@ -381,8 +390,10 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 
 .config { margin-bottom: 18px; }
 .step-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
-.settings { margin-top: 4px; }
-.sgroup + .sgroup { margin-top: 8px; padding-top: 18px; border-top: .5px solid var(--line-soft); }
+.settings { margin-top: 4px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 56px; align-items: start; }
+@media (max-width: 1100px) { .settings { grid-template-columns: minmax(0, 1fr); } }
+.scol { min-width: 0; }
+.sgroup + .sgroup { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
 .sg-title {
   font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .01em;
   margin: 0 0 6px 2px;
@@ -391,10 +402,11 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
   display: flex; align-items: center; gap: 18px; min-height: 42px; padding: 5px 2px;
 }
 .srow + .srow { border-top: .5px solid var(--line-soft); }
-.srow.sub .slabel { padding-left: 16px; color: var(--ink-2); }
-.slabel { width: 168px; flex-shrink: 0; font-size: 13.5px; color: var(--ink); }
-.sctrl { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; text-align: right; }
-.sctrl :deep(.el-input) { width: 440px; max-width: 100%; }
+.srow.sub .slabel { padding-left: 14px; color: var(--ink-3); font-size: 12.5px; }
+.slabel { width: 140px; flex-shrink: 0; font-size: 13.5px; color: var(--ink); }
+.sctrl { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
+.srow.switch .sctrl { justify-content: flex-end; }
+.sctrl :deep(.el-input) { width: 100%; max-width: 520px; }
 .sunit { font-size: 12px; color: var(--ink-3); }
 .engchip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;

@@ -16,6 +16,7 @@ export const usePlatformStore = defineStore('platform', {
     async loadProjects() {
       const r = await api.projects()
       this.projects = r.projects
+      if (!this.projects.length) { this.currentId = null; localStorage.removeItem('platform_current_project') }
       if (!this.currentId && this.projects.length) this.select(this.projects[0].id)
       if (this.currentId && !this.projects.find((p: any) => p.id === this.currentId) && this.projects.length) {
         this.select(this.projects[0].id)

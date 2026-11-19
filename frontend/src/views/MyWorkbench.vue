@@ -7,16 +7,49 @@
       <el-button type="primary" @click="projDlg = true"><el-icon><Plus /></el-icon>新建项目</el-button>
     </PageHeader>
 
-    <!-- 没有项目：先教一次，不留白屏 -->
-    <div v-if="!store.projects.length" class="panel onboard">
-      <div class="ob-art"><el-icon :size="30"><FolderOpened /></el-icon></div>
-      <h2>还没有项目</h2>
-      <p>项目是平台的数据边界：需求、用例、BUG、执行结果都挂在项目下。建一个项目，然后按右侧三步走。</p>
-      <el-button type="primary" size="large" @click="projDlg = true">创建第一个项目</el-button>
-      <div class="ob-steps">
-        <div class="obs"><i>1</i><b>建项目</b><span>填项目名与标识前缀</span></div>
-        <div class="obs"><i>2</i><b>导需求</b><span>Word / PDF / Markdown 自动拆分</span></div>
-        <div class="obs"><i>3</i><b>生成用例</b><span>需求或用例一键出代码</span></div>
+    <!-- 没有项目：整幅引导（左文案 + 右产品预览），不再留一片空白 -->
+    <div v-if="!store.projects.length" class="hero">
+      <div class="hero-copy">
+        <span class="eyebrow"><i></i>开始使用</span>
+        <h2>还没有项目</h2>
+        <p>项目是平台的数据边界：需求、用例、BUG、执行结果都挂在项目下。建一个项目，三步就能跑起来。</p>
+        <div class="hero-actions">
+          <el-button type="primary" size="large" @click="projDlg = true">
+            <el-icon><Plus /></el-icon>创建第一个项目
+          </el-button>
+        </div>
+        <ol class="hero-steps">
+          <li><span class="n">1</span><div><b>建项目</b><em>填项目名与标识前缀，如 ORD</em></div></li>
+          <li><span class="n">2</span><div><b>导需求</b><em>Word / PDF / Markdown 自动拆成条目</em></div></li>
+          <li><span class="n">3</span><div><b>生成用例</b><em>需求或用例一键出代码，过静态门禁后落版</em></div></li>
+        </ol>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="glow"></div>
+        <div class="mock">
+          <div class="mock-bar"><i></i><i></i><i></i><span>质量看板</span></div>
+          <div class="mock-body">
+            <div class="mock-kpis">
+              <div class="mk">
+                <b>98.2<span>%</span></b><small>执行通过率</small>
+                <div class="spark"><i v-for="(h, i) in [42, 58, 50, 72, 64, 84, 78, 96]" :key="i" :style="{ height: h + '%' }"></i></div>
+              </div>
+              <div class="mk alt">
+                <b>5</b><small>安全引擎</small>
+                <div class="mk-tags"><span>ZAP</span><span>Semgrep</span><span>+3</span></div>
+              </div>
+            </div>
+            <div class="mock-rows">
+              <div class="mr"><span class="dot ok"></span>登录主流程<em>通过</em></div>
+              <div class="mr"><span class="dot ok"></span>订单创建校验<em>通过</em></div>
+              <div class="mr"><span class="dot bad"></span>退款边界<em>已建 BUG</em></div>
+            </div>
+            <div class="mock-bars"><i v-for="(h, i) in [34, 52, 44, 66, 58, 78, 70, 88, 62, 74]" :key="i" :style="{ height: h + '%' }"></i></div>
+          </div>
+        </div>
+        <div class="float-card c1"><span class="fc-dot"></span>回归通过 24/25</div>
+        <div class="float-card c2"><b>3</b> 条待处理缺陷</div>
       </div>
     </div>
 
@@ -50,7 +83,7 @@
           <div class="stat-label">执行通过率</div>
           <div class="stat-num" :class="passClass">{{ Math.round(report.executions.pass_rate * 100) }}%</div>
           <div class="stat-foot">共执行 {{ report.counts.executions }} 次</div>
-          <el-progress class="stat-spark" :percentage="Math.round(report.executions.pass_rate * 100)" :stroke-width="5" :show-text="false" :color="passColor" />
+          <el-progress class="stat-spark" :percentage="Math.round(report.executions.pass_rate * 100)" :stroke-width="6" :show-text="false" :color="passColor" />
         </div>
         <div class="stat" :class="{ danger: openDefects > 0 }">
           <div class="stat-label">未关闭 BUG</div>
@@ -364,8 +397,9 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 }
 .pavatar {
   width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-  background: linear-gradient(180deg, #339cff, #007aff); color: #fff;
-  font-size: 17px; font-weight: 600;
+  background: linear-gradient(135deg, #6d6bff, #a855f7); color: #fff;
+  font-size: 17px; font-weight: 700;
+  box-shadow: 0 6px 16px -6px rgba(109, 107, 255, .75);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .16), inset 0 .5px 0 rgba(255, 255, 255, .45);
 }
 .pmeta { flex: 1; min-width: 0; }
@@ -431,27 +465,93 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 .projkey { font-size: 11.5px; color: var(--ink-3); }
 
 /* 空项目引导 */
-.onboard {
-  text-align: center; padding: 46px 32px; display: flex; flex-direction: column; align-items: center;
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 56px; align-items: center;
+  padding: 52px 56px; border-radius: 24px;
+  background:
+    radial-gradient(700px 340px at 0% 0%, rgba(91, 91, 246, .10), transparent 62%),
+    radial-gradient(600px 320px at 100% 100%, rgba(18, 198, 165, .10), transparent 60%),
+    var(--surface);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
-.ob-art {
-  width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center;
-  background: var(--brand-soft); color: var(--brand); margin-bottom: 18px;
+@media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 34px 26px; gap: 30px; } .hero-art { display: none; } }
+.hero-copy { max-width: 520px; }
+.eyebrow {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--brand-ink);
+  background: var(--brand-soft); padding: 4px 11px 4px 9px; border-radius: 99px;
 }
-.onboard h2 { font-size: 20px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 8px; }
-.onboard p { color: var(--ink-2); font-size: 13.5px; line-height: 1.75; max-width: 520px; margin: 0 0 22px; }
-.ob-steps { display: flex; gap: 14px; margin-top: 34px; flex-wrap: wrap; justify-content: center; }
-.obs {
-  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 22px;
-  border-radius: 12px; background: var(--surface-2); min-width: 168px;
+.eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 3px rgba(91,91,246,.16); }
+.hero-copy h2 {
+  font-size: 40px; font-weight: 700; letter-spacing: -.04em; line-height: 1.1;
+  margin: 18px 0 12px;
 }
-.obs i {
-  width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--brand-ink);
-  font-style: normal; font-size: 11px; font-weight: 700; display: grid; place-items: center;
-  box-shadow: var(--shadow-xs); margin-bottom: 4px;
+.hero-copy p { font-size: 14.5px; line-height: 1.65; color: var(--ink-2); margin: 0 0 26px; }
+.hero-actions { display: flex; gap: 10px; }
+.hero-steps { list-style: none; margin: 34px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.hero-steps li { display: flex; align-items: flex-start; gap: 12px; }
+.hero-steps .n {
+  width: 26px; height: 26px; border-radius: 9px; flex-shrink: 0; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; color: var(--brand-ink);
+  background: linear-gradient(160deg, rgba(91,91,246,.16), rgba(139,92,246,.10));
+  border: 1px solid rgba(91, 91, 246, .12);
 }
-.obs b { font-size: 13px; }
-.obs span { font-size: 11.5px; color: var(--ink-3); }
+.hero-steps b { display: block; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.hero-steps em { font-style: normal; font-size: 12.5px; color: var(--ink-3); line-height: 1.5; }
+
+.hero-art { position: relative; min-width: 0; }
+.glow {
+  position: absolute; inset: -30px -10px auto auto; width: 320px; height: 320px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 92, 246, .22), transparent 65%); filter: blur(8px);
+}
+.mock {
+  position: relative; border-radius: 18px; overflow: hidden; transform: rotate(-1.2deg);
+  background: #fff; border: 1px solid var(--line);
+  box-shadow: 0 30px 70px -40px rgba(16, 18, 40, .55), 0 2px 8px rgba(16, 18, 40, .05);
+}
+.mock-bar {
+  display: flex; align-items: center; gap: 6px; padding: 11px 14px;
+  background: linear-gradient(180deg, #fbfbfe, #f5f6fb); border-bottom: 1px solid var(--line-soft);
+}
+.mock-bar i { width: 9px; height: 9px; border-radius: 50%; background: #dfe2ec; }
+.mock-bar i:first-child { background: #ff9c96; }
+.mock-bar i:nth-child(2) { background: #ffd08a; }
+.mock-bar i:nth-child(3) { background: #9fe3c0; }
+.mock-bar span { margin-left: 8px; font-size: 11px; color: var(--ink-3); font-weight: 600; }
+.mock-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.mock-kpis { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; }
+.mk { background: #f8f9fd; border-radius: 12px; padding: 12px 14px; }
+.mk.alt { background: linear-gradient(160deg, rgba(91,91,246,.10), rgba(139,92,246,.06)); }
+.mk b { font-size: 26px; font-weight: 700; letter-spacing: -.03em; display: block; }
+.mk b span { font-size: 14px; font-weight: 600; color: var(--ink-3); }
+.mk small { font-size: 11px; color: var(--ink-3); }
+.spark { display: flex; align-items: flex-end; gap: 3px; height: 34px; margin-top: 8px; }
+.spark i { flex: 1; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #8b8bff, #5b5bf6); opacity: .85; }
+.mk-tags { display: flex; gap: 4px; margin-top: 10px; flex-wrap: wrap; }
+.mk-tags span { font-size: 10px; font-weight: 600; color: #5b5bf6; background: rgba(91,91,246,.10); padding: 2px 6px; border-radius: 5px; }
+.mock-rows { display: flex; flex-direction: column; gap: 2px; }
+.mr { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); padding: 7px 4px; }
+.mr + .mr { border-top: 1px solid var(--line-soft); }
+.mr em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--ink-3); }
+.dot { width: 7px; height: 7px; border-radius: 50%; }
+.dot.ok { background: #12c6a5; }
+.dot.bad { background: var(--danger); }
+.mock-bars { display: flex; align-items: flex-end; gap: 5px; height: 56px; padding-top: 6px; }
+.mock-bars i { flex: 1; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, rgba(91,91,246,.55), rgba(91,91,246,.18)); }
+.float-card {
+  position: absolute; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  padding: 9px 13px; font-size: 12px; font-weight: 550; color: var(--ink-2);
+  box-shadow: 0 12px 30px -16px rgba(16, 18, 40, .45);
+  display: flex; align-items: center; gap: 7px;
+}
+.float-card.c1 { left: -18px; bottom: 40px; animation: floaty 6s ease-in-out infinite alternate; }
+.float-card.c2 { right: -10px; top: 34px; animation: floaty 7s ease-in-out infinite alternate-reverse; }
+.float-card b { color: var(--ink); font-size: 14px; }
+.fc-dot { width: 8px; height: 8px; border-radius: 50%; background: #12c6a5; box-shadow: 0 0 0 3px rgba(18,198,165,.16); }
+@keyframes floaty { from { transform: translateY(0); } to { transform: translateY(-8px); } }
 
 /* 文件上传区 */
 .filezone {
