@@ -14,7 +14,7 @@ TEMPLATES = [
     ("边界", "{title} - 边界与异常输入", "输入超长、特殊字符、极值等边界数据", "系统稳定处理不崩溃，给出合理提示"),
 ]
 
-def _llm_cases(req) -> list[dict] | None:
+def _llm_cases(req, kb_text: str = "") -> list[dict] | None:
     """大模型按需求内容生成贴合业务的用例；失败返回 None 走规则模板。"""
     from apps.core import llm
     if not llm.configured():
@@ -27,7 +27,7 @@ def _llm_cases(req) -> list[dict] | None:
         "例如‘同步码 · 输入 11 位超长码 · 拒绝绑定并提示长度限制’。"
         "只输出 JSON 数组，每项 {\"title\": \"三段式标题\", \"kind\": \"api 或 ui 或 app\", "
         "\"step\": \"操作步骤\", \"expect\": \"预期结果\"}，不要输出其他文字。",
-        f"需求标题：{req.title}\n需求内容：\n{body[:6000]}")
+        (f"{kb_text}\n\n" if kb_text else "") + f"需求标题：{req.title}\n需求内容：\n{body[:6000]}")
     if not isinstance(result, list) or not result:
         return None
     cases = []
@@ -45,7 +45,9 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
     created = []
     existing_titles = set(req.case_links.values_list("testcase__title", flat=True))
     from apps.testcases.services import _next_code
-    llm_items = _llm_cases(req) if kinds is None else None
+    from apps.projects import knowledge as _kb
+    kb_text, kb_refs = _kb.retrieve(req.project, f"{req.title}\n")
+    llm_items = _llm_cases(req, kb_text) if kinds is None else None
     if llm_items:
         plan = [(item["title"], item["kind"], item["step"], item["expect"]) for item in llm_items]
     else:
@@ -65,7 +67,8 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
         TestCaseVersion.objects.create(
             testcase=case, version_no=1,
             preconditions=norm["preconditions"],
-            steps=norm["steps"], source="ai_generated", created_by=user)
+            steps=norm["steps"], source="ai_generated", created_by=user,
+            test_data={"knowledge_refs": kb_refs} if kb_refs else {})
         RequirementCaseLink.objects.create(requirement=req, requirement_version=req.current_version,
                                            testcase=case, testcase_version=1, created_by=user)
         created.append(case)

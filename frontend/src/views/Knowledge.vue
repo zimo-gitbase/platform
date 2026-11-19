@@ -89,6 +89,7 @@
               <el-table-column label="覆盖" width="90"><template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? '已覆盖' : '未覆盖' }}</el-tag></template></el-table-column>
               <el-table-column prop="case_count" label="用例" width="70" align="center" />
               <el-table-column prop="defect_count" label="BUG" width="70" align="center" />
+              <el-table-column label="内容" width="86"><template #default="s"><el-tag v-if="s.row.truncated" size="small" type="warning">已截断</el-tag><span v-else class="dim">完整</span></template></el-table-column>
             </el-table>
           </el-tab-pane>
 
@@ -132,8 +133,14 @@
         <el-form-item label="被测项目代码目录（可选，用于数据模型与代码地图）">
           <el-input v-model="codePath" placeholder="/Users/mac/projects/bili-music" @keyup.enter="rebuild" />
         </el-form-item>
-        <el-form-item label="SQLite 文件路径（可选，直接读真实表结构，优先于代码解析）">
-          <el-input v-model="dbPath" placeholder="/path/to/app.sqlite3" />
+        <el-form-item label="数据库连接（可选，优先于代码解析：sqlite:///路径 或 postgres://user:pass@host:5432/db 或 mysql://…）">
+          <el-input v-model="dbPath" placeholder="sqlite:///path/app.sqlite3" />
+        </el-form-item>
+        <el-form-item label="更新方式">
+          <el-radio-group v-model="incremental">
+            <el-radio-button :value="false">全量重建</el-radio-button>
+            <el-radio-button :value="true">增量（只重建变化的部分）</el-radio-button>
+          </el-radio-group>
         </el-form-item>
       </el-form>
       <div v-if="lastSource.code_path" class="callout plain" style="font-size:12px">
@@ -165,6 +172,7 @@ const dlg = ref(false)
 const rebuilding = ref(false)
 const codePath = ref('')
 const dbPath = ref('')
+const incremental = ref(false)
 const lastSource = computed(() => snap.value?.sources || {})
 const schemaFrom = computed(() => ({ sqlite: '真实 SQLite', code: '代码解析', none: '未识别' } as any)[lastSource.value.schema_from] || '未识别')
 const suggestions = ['账号', '订单', 'theme', 'REQ-001', 'api/']
@@ -185,13 +193,18 @@ async function load() {
     snap.value = r
     sections.value = r.sections || {}
     if (r.sources?.code_path) codePath.value = r.sources.code_path
+    if (r.sources?.db_path) dbPath.value = r.sources.db_path
   } else { snap.value = null }
 }
 function openRebuild() { dlg.value = true }
 async function rebuild() {
   rebuilding.value = true
   try {
-    const r = await api.rebuildKnowledge(pid, { code_path: codePath.value.trim(), db_path: dbPath.value.trim() })
+    const r = await api.rebuildKnowledge(pid, {
+      code_path: codePath.value.trim(),
+      db_url: dbPath.value.trim(),
+      incremental: incremental.value,
+    })
     snap.value = r; sections.value = r.sections || {}; dlg.value = false
   } catch (e: any) { alert(e.message) }
   finally { rebuilding.value = false }

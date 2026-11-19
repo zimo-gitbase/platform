@@ -80,8 +80,17 @@ def _fallback_cases(requirement) -> list[dict]:
 
 def generate_cases_for_requirement(requirement, *, create: bool = True, limit: int = 8, user=None) -> dict:
     text = _requirement_text(requirement)
-    user_prompt = (f"需求编号：{requirement.code}\n标题：{requirement.title}\n"
-                   f"内容：\n{text[:6000]}")
+    from apps.projects import knowledge as _kb
+    kb_text, kb_refs = _kb.retrieve(requirement.project, f"{requirement.title}\n{text}")
+    kb_version = ""
+    try:
+        snap = _kb.latest(requirement.project)
+        kb_version = str(snap.version) if snap else ""
+    except Exception:
+        pass
+    user_prompt = (f"{kb_text}\n\n需求编号：{requirement.code}\n标题：{requirement.title}\n"
+                   f"内容：\n{text[:6000]}") if kb_text else (
+                   f"需求编号：{requirement.code}\n标题：{requirement.title}\n内容：\n{text[:6000]}")
     data = _chat_json(CASE_SYSTEM, user_prompt)
     source = "llm"
     cases = []
@@ -103,12 +112,18 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
                                    kind=kind, user=user, steps=steps,
                                    preconditions=(c.get("preconditions") or "")[:500],
                                    requirement=requirement, origin=("llm" if source == "llm" else "rule"))
+            if kb_refs:
+                version = case.versions.order_by("-version_no").first()
+                if version:
+                    version.test_data = {"knowledge_refs": kb_refs, "knowledge_version": kb_version}
+                    version.save(update_fields=["test_data"])
             created.append({"id": case.id, "code": case.code, "title": case.title,
                             "kind": kind, "priority": c.get("priority", ""),
-                            "tags": c.get("tags") or []})
+                            "tags": c.get("tags") or [], "knowledge_refs": kb_refs})
     return {"requirement": {"id": requirement.id, "code": requirement.code},
             "cases": created if create else cases,
             "source": source, "model": llm.resolve_model() if llm.configured() else "",
+            "knowledge_refs": kb_refs, "knowledge_version": kb_version,
             "count": len(created) if create else len(cases)}
 
 
@@ -143,6 +158,10 @@ def triage_defect(defect, *, use_llm: bool = True) -> dict:
         parts.append(f"触发用例：{link.testcase.code}《{link.testcase.title}》")
     for link in defect.requirement_links.select_related("requirement")[:5]:
         parts.append(f"关联需求：{link.requirement.code} {link.requirement.title}")
+    from apps.projects import knowledge as _kb
+    kb_text, kb_refs = _kb.retrieve(defect.project, " ".join(parts))
+    if kb_text:
+        parts.append(kb_text)
     hint = _extract_file_hint(json.dumps(evidence, ensure_ascii=False))
     context = ""
     if hint:
@@ -165,6 +184,7 @@ def triage_defect(defect, *, use_llm: bool = True) -> dict:
             "patch": "",
         }
     result["source"] = source
+    result["knowledge_refs"] = kb_refs
     result["model"] = llm.resolve_model() if (use_llm and llm.configured()) else ""
     result["generated_at"] = timezone.now().isoformat()
     if hint:

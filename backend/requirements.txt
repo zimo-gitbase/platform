@@ -1,3 +1,7 @@
 Django>=4.2,<5.0
 requests>=2.32
 pytest>=8.0
+
+# 项目知识库：真实数据库 schema 读取（可选）
+pg8000==1.31.6
+pymysql==1.2.4

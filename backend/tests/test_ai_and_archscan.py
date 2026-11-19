@@ -225,6 +225,29 @@ class AiActionsTest(TestCase):
         self.assertEqual(out["source"], "rule")
         self.assertGreaterEqual(out["count"], 4)
 
+    def test_ai_cases_use_project_knowledge(self):
+        from apps.projects.models import DiscoveredApi
+        from apps.projects import knowledge
+        DiscoveredApi.objects.create(project=self.project, method="POST", path="/api/login",
+                                     summary="登录", source="openapi", fingerprint="k" * 32)
+        knowledge.build(self.project)
+        captured = {}
+        from apps.core import llm
+        original = llm.chat_json
+        def fake(system, user, timeout=120):
+            captured["user"] = user
+            return {"cases": [{"title": "登录 · 正常登录 · 返回 token", "kind": "api", "priority": "P0",
+                               "steps": [{"action": "POST /api/login", "expected": "200 且返回 token"}]}]}
+        llm.chat_json = fake
+        self.addCleanup(setattr, llm, "chat_json", original)
+        out = ai_actions.generate_cases_for_requirement(self.req, create=True, user=self.user)
+        self.assertEqual(out["source"], "llm")
+        self.assertIn("项目知识库", captured["user"])
+        self.assertIn("/api/login", captured["user"])
+        self.assertTrue(out["knowledge_refs"])
+        version = self.req.case_links.first().testcase.versions.first()
+        self.assertIn("knowledge_refs", version.test_data)
+
     def test_triage_caches_result(self):
         self._mock_llm({"severity": "critical", "priority": "P0", "category": "product",
                         "root_cause": "空值未校验", "impact": "登录", "reproduce": "curl",

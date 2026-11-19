@@ -20,6 +20,12 @@
         <div class="sb-h">前置条件</div>
         <p>{{ c.preconditions || '—' }}</p>
       </div>
+      <div class="specblock" v-if="knowledgeRefs.length">
+        <div class="sb-h">生成依据（项目知识库）</div>
+        <div class="row">
+          <span v-for="r in knowledgeRefs" :key="r" class="chip">{{ r }}</span>
+        </div>
+      </div>
       <div class="specblock">
         <div class="sb-h">测试步骤</div>
         <ol class="steps" v-if="c.steps?.length">
@@ -132,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
@@ -140,6 +146,7 @@ import PageHeader from '../components/PageHeader.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
 
 const c = ref<any>(null)
+const knowledgeRefs = computed(() => (c.value?.test_data?.knowledge_refs || []) as string[])
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
 } const path = ref('/api/health/'); const method = ref('GET')

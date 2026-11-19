@@ -80,6 +80,67 @@ class KnowledgeBuildTest(TestCase):
         self.assertIn("Song", names)
 
     @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_incremental_no_change_keeps_version(self):
+        first = knowledge.build(self.project)
+        again = knowledge.build(self.project, incremental=True)
+        self.assertEqual(again.version, first.version)
+        self.assertIn("checked_at", again.sources)
+
+    def test_incremental_rebuilds_changed_section(self):
+        first = knowledge.build(self.project)
+        RequirementVersion.objects.create(requirement=self.req, version_no=2,
+                                          content="登录改为手机号+验证码", source="manual")
+        self.req.current_version = 2
+        self.req.save(update_fields=["current_version", "updated_at"])
+        second = knowledge.build(self.project, incremental=True)
+        self.assertEqual(second.version, first.version + 1)
+        self.assertIn("登录改为手机号+验证码", second.sections["requirements"][0]["content"])
+        self.assertTrue(second.sources.get("incremental"))
+
+    def test_content_edit_marks_stale(self):
+        knowledge.build(self.project)
+        RequirementVersion.objects.create(requirement=self.req, version_no=2,
+                                          content="内容改了但条数没变", source="manual")
+        self.req.current_version = 2
+        self.req.save(update_fields=["current_version", "updated_at"])
+        client = Client()
+        with self.settings(PLATFORM_AUTH_REQUIRED=False):
+            r = client.get(f"/api/projects/{self.project.id}/knowledge")
+        self.assertTrue(r.json()["stale"])
+        self.assertIn("requirements", r.json()["stale_keys"])
+
+    def test_retrieve_returns_related_facts(self):
+        knowledge.build(self.project)
+        text, refs = knowledge.retrieve(self.project, "登录 账号")
+        self.assertIn("项目知识库", text)
+        self.assertTrue(any(r.startswith("api:") for r in refs))
+        self.assertTrue(any(r.startswith("case:") for r in refs))
+        empty_text, empty_refs = knowledge.retrieve(self.project, "")
+        self.assertEqual((empty_text, empty_refs), ("", []))
+
+    def test_retrieve_falls_back_to_project_tables(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "app.sqlite3")
+            con = sqlite3.connect(path)
+            con.execute("create table users (id integer primary key, email text)")
+            con.commit(); con.close()
+            knowledge.build(self.project, db_path=f"sqlite:///{path}")
+        text, refs = knowledge.retrieve(self.project, "登录")
+        self.assertIn("项目数据表概览", text)
+        self.assertTrue(any(r == "table:users" for r in refs))
+
+    def test_build_from_sqlite_dsn(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "app.sqlite3")
+            con = sqlite3.connect(path)
+            con.execute("create table users (id integer primary key, email text)")
+            con.commit(); con.close()
+            snap = knowledge.build(self.project, db_path=f"sqlite:///{path}")
+        self.assertEqual(snap.sections["data_model"][0]["name"], "users")
+        self.assertEqual(snap.sources["schema_from"], "sqlite")
+
     def test_stale_flag_after_changes(self):
         knowledge.build(self.project)
         Requirement.objects.create(project=self.project, code="REQ-002", title="新需求",
