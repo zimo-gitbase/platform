@@ -69,7 +69,7 @@ def trace_for_testcase(case) -> dict:
     version = case.versions.order_by("-version_no").first()
     return {"id": case.id, "project_id": case.project_id, "code": case.code, "title": case.title, "kind": case.kind,
             "status": case.status, "current_version": case.current_version,
-            "priority": case.priority, "tags": case.tags or [],
+            "priority": case.priority, "tags": case.tags or [], "origin": case.origin,
             "author": case.maintainer.username if case.maintainer else "",
             "created_at": case.created_at.isoformat() if case.created_at else None,
             "preconditions": version.preconditions if version else "",

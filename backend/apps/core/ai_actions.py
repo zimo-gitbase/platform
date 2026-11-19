@@ -102,7 +102,7 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
             case = create_testcase(requirement.project, (c.get("title") or "AI 用例")[:120],
                                    kind=kind, user=user, steps=steps,
                                    preconditions=(c.get("preconditions") or "")[:500],
-                                   requirement=requirement)
+                                   requirement=requirement, origin=("llm" if source == "llm" else "rule"))
             created.append({"id": case.id, "code": case.code, "title": case.title,
                             "kind": kind, "priority": c.get("priority", ""),
                             "tags": c.get("tags") or []})

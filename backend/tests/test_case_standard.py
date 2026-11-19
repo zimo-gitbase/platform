@@ -32,6 +32,9 @@ class CaseStandardTest(TestCase):
         self.assertTrue(version.steps)
         self.assertTrue(version.steps[0]["action"] and version.steps[0]["expected"])
         self.assertIn(case.priority, ("P0", "P1", "P2", "P3"))
+        self.assertEqual(case.origin, "manual")
+        other = create_testcase(self.project, "接口发现用例 · 正常请求 · 2xx", kind="api", origin="discovery")
+        self.assertEqual(other.origin, "discovery")
 
     def test_compliant_title_is_kept(self):
         title = "同步码 · 输入超长码 · 拒绝绑定并提示长度限制"
@@ -43,7 +46,7 @@ class CaseStandardTest(TestCase):
                                steps=[{"action": "GET /api/search?q=x", "expected": "返回列表"}],
                                priority="P1", tags=["冒烟"])
         data = trace_for_testcase(case)
-        for key in ("priority", "author", "preconditions", "steps", "tags"):
+        for key in ("priority", "author", "preconditions", "steps", "tags", "origin"):
             self.assertIn(key, data)
         self.assertEqual(data["priority"], "P1")
         self.assertEqual(data["steps"][0]["action"], "GET /api/search?q=x")

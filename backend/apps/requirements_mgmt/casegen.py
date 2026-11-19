@@ -60,7 +60,8 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
         case = TestCase.objects.create(project=req.project, code=_next_code(req.project),
                                        title=norm["title"], kind=kind, maintainer=user,
                                        iteration=req.iteration, current_version=1, status="draft",
-                                       priority=norm["priority"], tags=["规则生成"])
+                                       priority=norm["priority"], tags=["规则生成"],
+                                       origin="llm" if llm_items else "rule")
         TestCaseVersion.objects.create(
             testcase=case, version_no=1,
             preconditions=norm["preconditions"],

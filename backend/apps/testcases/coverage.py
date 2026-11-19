@@ -82,7 +82,7 @@ def run_job(job_id: int) -> None:
             else:
                 for spec in _rule_specs(requirement, job.per_requirement):
                     create_testcase(project, spec["title"][:120], kind="api", user=job.created_by,
-                                    steps=spec["steps"], requirement=requirement)
+                                    steps=spec["steps"], requirement=requirement, origin="rule")
                     created_total += 1
         except Exception as exc:  # 单个需求失败不拖垮整批
             job.error = (job.error + f"\n{requirement.code}: {exc}")[-2000:]

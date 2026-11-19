@@ -13,6 +13,7 @@
         <span class="sm"><i>状态</i><b>{{ statusLabel(c.status) }}</b></span>
         <span class="sm"><i>版本</i><b>v{{ c.current_version }}</b></span>
         <span class="sm"><i>作者</i><b>{{ c.author || '—' }}</b></span>
+        <span class="sm"><i>来源</i><b>{{ originLabel(c.origin) }}</b></span>
         <span class="sm" v-if="c.tags?.length"><i>标签</i><b>{{ c.tags.join(' / ') }}</b></span>
       </div>
       <div class="specblock">
@@ -138,7 +139,10 @@ import { statusType, statusLabel } from '../status'
 import PageHeader from '../components/PageHeader.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
 
-const c = ref<any>(null); const path = ref('/api/health/'); const method = ref('GET')
+const c = ref<any>(null)
+function originLabel(o: string) {
+  return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
+} const path = ref('/api/health/'); const method = ref('GET')
 const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
 const genBusy = ref(false); const runBusy = ref(false)

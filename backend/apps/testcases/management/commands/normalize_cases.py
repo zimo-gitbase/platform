@@ -11,6 +11,20 @@ from apps.testcases.models import TestCase, TestCaseVersion
 from apps.testcases import standard
 
 
+def _infer_origin(case) -> str:
+    tags = set(case.tags or [])
+    title = case.title or ""
+    if "接口发现" in tags:
+        return "discovery"
+    if "验收用例" in title or title.startswith("REQ-"):
+        return "rule"
+    if title.startswith("接口 ") and "/" in title:
+        return "discovery"
+    if title.startswith("页面 ") or title.startswith("流程 "):
+        return "llm"
+    return "unknown"
+
+
 def _code_info(case) -> tuple[str, str]:
     """返回 (method, path)，取自最近一版生成代码；读不到返回 ("", "")。"""
     artifact = case.code_artifacts.first()
@@ -66,14 +80,22 @@ class Command(BaseCommand):
                     {"action": f"以 base_url + {path} 发起 {method} 请求", "expected": "请求完成并返回响应"},
                     {"action": "校验状态码与响应结构", "expected": "状态码符合契约、JSON 字段与类型正确"},
                 ]
-            norm = standard.normalize_case(case.title, case.kind, steps=steps,
+            # 历史规则补齐用例的标题形如「… · 验收用例」，会被规范化成四段，这里先还原成对象名
+            if "· 验收用例" in case.title:
+                subject = case.title.split("· 验收用例")[0].strip()
+                title_for_norm = subject
+            else:
+                title_for_norm = case.title
+            norm = standard.normalize_case(title_for_norm, case.kind, steps=steps,
                                            preconditions=preconds, priority=case.priority,
                                            subject=subject)
             title_changed = norm["title"] != case.title
+            origin_guess = _infer_origin(case) if case.origin in ("manual", "unknown", "") else case.origin
+            origin_changed = origin_guess != case.origin
             steps_changed = norm["steps"] != (version.steps if version else [])
             pre_changed = norm["preconditions"] != preconds
             priority_changed = norm["priority"] != case.priority
-            if not (title_changed or steps_changed or pre_changed or priority_changed):
+            if not (title_changed or steps_changed or pre_changed or priority_changed or origin_changed):
                 continue
             if title_changed:
                 changed_title += 1
@@ -87,6 +109,8 @@ class Command(BaseCommand):
                     case.title = norm["title"]; fields.append("title")
                 if priority_changed:
                     case.priority = norm["priority"]; fields.append("priority")
+                if origin_changed:
+                    case.origin = origin_guess; fields.append("origin")
                 if fields:
                     case.save(update_fields=fields)
                 if steps_changed or pre_changed:

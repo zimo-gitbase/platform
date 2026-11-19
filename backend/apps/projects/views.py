@@ -188,7 +188,7 @@ def generate_cases_from_apis(request, project_id: int):
         title = compose_title(subject, scenario, expect_text)
         case = create_testcase(project, title, kind="api", user=operator,
                                steps=[{"action": f"{api.method} {api.path} 发起请求", "expected": expect_text}],
-                               tags=["接口发现"], priority="P1")
+                               tags=["接口发现"], priority="P1", origin="discovery")
         artifact_id = None
         if data.get("auto_code", True):
             artifact = generate_for_testcase(case, user=operator,
