@@ -194,6 +194,214 @@ def introspect_sqlite(db_path: str) -> list[dict]:
         return []
 
 
+# ---------------------------------------------------------------- 调用链
+PY_DEF = re.compile(r"^[ \t]*(?:async\s+)?def\s+(\w+)\s*\(", re.M)
+JS_FUNC = re.compile(r"(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+(\w+)|(?:export\s+)?(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:function|\()", re.M)
+SQL_TABLE = re.compile(r"(?:from|into|update|join)\s+[`\"']?([a-zA-Z_][\w.]*)[`\"']?", re.I)
+SUPABASE_FROM = re.compile(r"\.from\(\s*[`\"']([a-zA-Z_][\w]*)[`\"']\s*\)")
+SKIP_TABLES = {"node", "http", "https", "fs", "path", "url", "crypto", "os", "events", "stream", "util"}
+MODEL_CALL = re.compile(r"\b([A-Z][A-Za-z0-9_]+)\.objects\b|\bmodels\.([A-Z][A-Za-z0-9_]+)\b|\b([A-Z][A-Za-z0-9_]+)\.query\b")
+
+
+def _tables_in(text: str, known_tables: dict) -> set[str]:
+    """从一段代码里找表：SQL 语句里的表名 + Supabase `.from('x')` + ORM 模型名。"""
+    found: set[str] = set()
+    for line in (text or "").splitlines():
+        if re.search(r"\b(select|insert|update|delete)\b", line, re.I):
+            for t in SQL_TABLE.findall(line):
+                name = t.split(".")[-1]
+                if name.lower() in SKIP_TABLES or len(name) < 2:
+                    continue
+                found.add(known_tables.get(name, t))
+        for t in SUPABASE_FROM.findall(line):
+            if t.lower() not in SKIP_TABLES:
+                found.add(known_tables.get(t, t))
+    for m in MODEL_CALL.finditer(text or ""):
+        model = m.group(1) or m.group(2) or m.group(3)
+        for short, full in known_tables.items():
+            if short.lower() == (model or "").lower():
+                found.add(full)
+    return found
+
+
+def _read_file(path: str) -> str:
+    try:
+        if os.path.getsize(path) > 512 * 1024:
+            return ""
+        return open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+
+
+def _enclosing_function(lines: list[str], line_no: int) -> tuple[str, int, int]:
+    """向上找最近的 def/function，返回 (name, start_idx, end_idx)。"""
+    for i in range(min(line_no - 1, len(lines) - 1), -1, -1):
+        m = PY_DEF.match(lines[i])
+        if m:
+            indent = len(lines[i]) - len(lines[i].lstrip())
+            end = i + 1
+            while end < len(lines):
+                ln = lines[end]
+                if ln.strip() and (len(ln) - len(ln.lstrip())) <= indent and (
+                        ln.lstrip().startswith("def ") or ln.lstrip().startswith("class ")):
+                    break
+                end += 1
+            return m.group(1), i, end
+    return "", 0, 0
+
+
+def _js_block_body(lines: list[str], start_idx: int) -> str:
+    """从路由所在行开始，按花括号配对截取处理块（最多 200 行）。"""
+    chunk = "\n".join(lines[start_idx:start_idx + 200])
+    start = chunk.find("{")
+    if start < 0:
+        return "\n".join(lines[start_idx:start_idx + 40])
+    depth = 0
+    for i, ch in enumerate(chunk[start:], start=start):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return chunk[:i + 1]
+    return chunk
+
+
+def _js_function_span(text: str, name: str) -> tuple[int, int]:
+    lines = text.splitlines()
+    for i, ln in enumerate(lines):
+        if re.search(rf"function\s+{re.escape(name)}\b", ln) or \
+                re.search(rf"(?:const|let|var)\s+{re.escape(name)}\s*=", ln):
+            depth = ln.count("{") - ln.count("}")
+            end = i + 1
+            while end < len(lines) and depth > 0:
+                depth += lines[end].count("{") - lines[end].count("}")
+                end += 1
+            return i, end if end > i + 1 else min(len(lines), i + 40)
+    return 0, 0
+
+
+def extract_call_graph(root: str, apis: list[dict], tables: list[dict]) -> dict:
+    """路由 → 处理函数 → 被调函数 → 涉及表（启发式，带置信度）。
+
+    只做可达静态推断：同文件/同仓库的 def/function 调用，深度 2；SQL 字符串里的表名直接采用。
+    """
+    if not root or not os.path.isdir(root):
+        return {"chains": [], "stats": {"chains": 0}}
+    known_tables = {str(t.get("name", "")).split(".")[-1]: t.get("name") for t in tables}
+    func_index: dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".")]
+        for name in filenames:
+            if not name.endswith((".py", ".js", ".mjs", ".ts")):
+                continue
+            path = os.path.join(dirpath, name)
+            text = _read_file(path)
+            for m in PY_DEF.finditer(text):
+                func_index.setdefault(m.group(1), path)
+            for m in JS_FUNC.finditer(text):
+                fn = m.group(1) or m.group(2) or m.group(3)
+                if fn:
+                    func_index.setdefault(fn, path)
+
+    def _resolve_file(fn: str) -> str:
+        if fn in func_index:
+            return func_index[fn]
+        for rel in (f"api/{fn}.js", f"api/{fn}.mjs", f"lib/{fn}.js", f"lib/{fn}.mjs"):
+            path = os.path.join(root, rel)
+            if os.path.isfile(path):
+                return path
+        return ""
+
+    chains = []
+    for api in apis[:60]:
+        loc = api.get("location") or ""
+        if ":" not in loc:
+            continue
+        rel, _, line_s = loc.rpartition(":")
+        try:
+            line_no = int(line_s.split("-")[0])
+        except ValueError:
+            continue
+        path = os.path.join(root, rel)
+        text = _read_file(path)
+        if not text:
+            continue
+        lines = text.splitlines()
+        handler = ""
+        calls: list[str] = []
+        involved: set[str] = set()
+
+        if path.endswith(".py"):
+            handler, start, end = _enclosing_function(lines, line_no)
+            if not handler or handler == "urlpatterns":
+                route_line = lines[line_no - 1] if line_no - 1 < len(lines) else ""
+                m = re.search(r"path\([^,]+,\s*([A-Za-z_]\w*)", route_line)
+                if m and m.group(1) in func_index:
+                    handler = m.group(1)
+                    fpath = func_index[handler]
+                    text2 = _read_file(fpath)
+                    if text2:
+                        lines2 = text2.splitlines()
+                        # 在目标文件里重新定位函数体
+                        for i, ln in enumerate(lines2):
+                            if re.match(rf"\s*(?:async\s+)?def\s+{re.escape(handler)}\b", ln):
+                                handler, start, end = _enclosing_function(lines2, i + 1)
+                                body = "\n".join(lines2[start:end])
+                                path = fpath
+                                break
+                        else:
+                            body = ""
+                    else:
+                        body = ""
+                else:
+                    body = "\n".join(lines[start:end]) if handler else ""
+            else:
+                body = "\n".join(lines[start:end])
+            involved |= _tables_in(body, known_tables)
+            for m in re.finditer(r"\b([a-z_]\w*)\s*\(", body):
+                fn = m.group(1)
+                if fn != handler and fn not in calls and fn not in ("print", "len", "str") and _resolve_file(fn):
+                    calls.append(fn)
+        else:
+            # JS：路由行里取 handler 名
+            route_line = lines[line_no - 1] if line_no - 1 < len(lines) else ""
+            m = re.search(r",\s*([A-Za-z_$][\w$]*)\s*\)?\s*;?\s*$", route_line.strip())
+            if m:
+                handler = m.group(1)
+            if handler:
+                start, end = _js_function_span(text, handler)
+                body = "\n".join(lines[start:end]) if end else ""
+            else:
+                # 原生 http：路径判断后的花括号块就是处理逻辑
+                body = _js_block_body(lines, max(0, line_no - 1))
+            if body:
+                involved |= _tables_in(body, known_tables)
+                for m in re.finditer(r"\b([A-Za-z_$][\w$]*)\s*\(", body):
+                    fn = m.group(1)
+                    if fn != handler and fn not in calls and _resolve_file(fn):
+                        calls.append(fn)
+        # 深度 2：被调函数里的表
+        for fn in calls[:6]:
+            fp = _resolve_file(fn)
+            if not fp:
+                continue
+            ftext = _read_file(fp)
+            involved |= _tables_in(ftext, known_tables)
+
+        chains.append({
+            "endpoint": f"{api.get('method')} {api.get('path')}",
+            "handler": handler or "未识别（内联处理）",
+            "file": rel,
+            "line": line_no,
+            "tables": sorted(involved)[:12],
+            "calls": calls[:8],
+            "confidence": 0.8 if handler else 0.4,
+        })
+    return {"chains": chains, "stats": {"chains": len(chains),
+                                       "with_tables": sum(1 for c in chains if c["tables"])}}
+
+
 # ---------------------------------------------------------------- 组装
 def _json_excerpt(text: str, limit: int = 1200) -> str:
     text = (text or "").strip()
@@ -336,6 +544,19 @@ def build(project, *, code_path: str = "", db_path: str = "", user=None, increme
         "requirement_case_links": RequirementCaseLink.objects.filter(requirement__project=project).count(),
         "case_defect_links": CaseDefectLink.objects.filter(defect__project=project).count(),
     }
+
+    # 调用链（路由 → 处理 → 被调函数 → 表）
+    if code_path and os.path.isdir(code_path):
+        sections["call_graph"] = extract_call_graph(code_path, sections["apis"], sections["data_model"])
+    else:
+        sections["call_graph"] = {"chains": [], "stats": {"chains": 0}}
+
+    if sections.get("data_model") and sections.get("call_graph"):
+        refs = {t for c in sections["call_graph"]["chains"] for t in (c.get("tables") or [])}
+        if not refs:
+            sources.setdefault("warnings", []).append(
+                f"数据模型来自 SQL/代码（{len(sections['data_model'])} 张表），但调用链未发现对任何表的引用："
+                "可能该 schema 未被当前代码使用，或通过外部服务访问")
 
     # 角色 / 术语
     owner = getattr(project, "owner", None)
@@ -573,6 +794,32 @@ def serialize(snap, *, include_sections: bool = True, section: str = "") -> dict
     elif include_sections:
         data["sections"] = snap.sections or {}
     return data
+
+
+def ensure_fresh(project, *, max_age_seconds: int = 60):
+    """按需自动刷新：知识过期且距上次构建超过 max_age 秒时，做一次增量重建。
+
+    返回最新快照；没有快照或关闭自动刷新时原样返回。
+    """
+    import os
+    if os.environ.get("PLATFORM_KB_AUTOREFRESH", "1") == "0":
+        return latest(project)
+    snap = latest(project)
+    if snap is None:
+        return None
+    try:
+        stored = (snap.sources or {}).get("fingerprints") or {}
+        live = fingerprints(project)
+        if all(stored.get(k) == v for k, v in live.items()):
+            return snap
+        age = (timezone.now() - snap.created_at).total_seconds()
+        if age < max_age_seconds:
+            return snap
+        src = snap.sources or {}
+        return build(project, code_path=src.get("code_path", ""), db_path=src.get("db_path", ""),
+                     incremental=True)
+    except Exception:
+        return snap
 
 
 def latest(project):

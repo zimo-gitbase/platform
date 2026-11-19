@@ -161,6 +161,67 @@ class KnowledgeBuildTest(TestCase):
                         data=json.dumps({"db_path": "/no/such.db"}), content_type="application/json")
         self.assertEqual(r.status_code, 400)
 
+    def test_call_graph_python_and_node(self):
+        with tempfile.TemporaryDirectory() as root:
+            open(os.path.join(root, "models.py"), "w").write(
+                "class Order(models.Model):\n    amount = models.IntegerField()\n")
+            open(os.path.join(root, "views.py"), "w").write(
+                "from .models import Order\n\n"
+                "def create_order(req):\n    return Order.objects.create(amount=1)\n\n"
+                "def order_view(req):\n    return create_order(req)\n")
+            tables = knowledge.extract_data_model(root)
+            graph = knowledge.extract_call_graph(
+                root, [{"method": "POST", "path": "/orders", "location": "views.py:7"}], tables)
+            chain = graph["chains"][0]
+            self.assertEqual(chain["handler"], "order_view")
+            self.assertIn("create_order", chain["calls"])
+            self.assertIn("Order", chain["tables"])
+
+            open(os.path.join(root, "server.js"), "w").write(
+                "app.get('/api/users', listUsers)\n"
+                "function listUsers(req,res){ return db.query('select * from users') }\n")
+            graph = knowledge.extract_call_graph(
+                root, [{"method": "GET", "path": "/api/users", "location": "server.js:1"}], tables)
+            self.assertEqual(graph["chains"][0]["handler"], "listUsers")
+            self.assertIn("users", graph["chains"][0]["tables"])
+
+    def test_ensure_fresh_updates_stale_snapshot(self):
+        first = knowledge.build(self.project)
+        CaseModel.objects.create(project=self.project, code="TC-999", title="新用例",
+                                     kind="api", current_version=1, status="active")
+        from apps.projects.models import ProjectKnowledge as KModel
+        snap = KModel.objects.get(id=first.id)
+        snap.created_at = snap.created_at - __import__("datetime").timedelta(seconds=3600)
+        snap.save(update_fields=["created_at"])
+        fresh = knowledge.ensure_fresh(self.project, max_age_seconds=10)
+        self.assertGreater(fresh.version, first.version)
+
+    def test_assistant_declares_incomplete_knowledge(self):
+        knowledge.build(self.project)   # 无 code/db：数据模型为空
+        from apps.core import assistant
+        context, _ = assistant.build_context(self.project)
+        self.assertIn("知识完整性", context)
+        self.assertIn("数据模型为空", context)
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_api_generation_uses_knowledge(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "app.sqlite3")
+            con = sqlite3.connect(path)
+            con.execute("create table users (id integer primary key, email text)")
+            con.commit(); con.close()
+            knowledge.build(self.project, db_path=f"sqlite:///{path}")
+        client = Client()
+        api = DiscoveredApi.objects.first()   # /api/login
+        r = client.post(f"/api/projects/{self.project.id}/discover/generate-cases",
+                        data=json.dumps({"api_ids": [api.id], "auto_code": False}),
+                        content_type="application/json")
+        self.assertEqual(r.status_code, 201)
+        case = CaseModel.objects.get(id=r.json()["created"][0]["case_id"])
+        version = case.versions.first()
+        self.assertTrue((version.test_data or {}).get("knowledge_refs"))
+
     @override_settings(PLATFORM_AUTH_REQUIRED=False)
     def test_api_endpoints(self):
         client = Client()

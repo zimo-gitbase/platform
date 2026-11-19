@@ -177,6 +177,7 @@ def generate_cases_from_apis(request, project_id: int):
     from apps.testcases.services import create_testcase
     from apps.codegen.services import generate_for_testcase
     created = []
+    from apps.projects import knowledge as _kb
     for api in project.discovered_apis.filter(id__in=api_ids):
         from apps.testcases.standard import compose_title
         strict = api.source == "openapi"
@@ -186,9 +187,25 @@ def generate_cases_from_apis(request, project_id: int):
             scenario = "正常请求"
         expect_text = "返回 2xx 且结构符合契约" if strict else "服务端未 5xx（契约待补）"
         title = compose_title(subject, scenario, expect_text)
+        kb_text, kb_refs = "", []
+        try:
+            kb_text, kb_refs = _kb.retrieve(project, f"{api.summary or ''} {api.path}")
+        except Exception:
+            pass
+        steps = [{"action": f"{api.method} {api.path} 发起请求", "expected": expect_text}]
+        tables = [r.split(":", 1)[1] for r in kb_refs if r.startswith("table:")]
+        if tables:
+            steps.append({"action": f"检查相关数据表（{'、'.join(tables[:3])}）的记录与字段变化",
+                          "expected": "写入/更新符合业务规则，失败时无脏数据"})
         case = create_testcase(project, title, kind="api", user=operator,
-                               steps=[{"action": f"{api.method} {api.path} 发起请求", "expected": expect_text}],
-                               tags=["接口发现"], priority="P1", origin="discovery")
+                               steps=steps,
+                               tags=["接口发现"] + [f"表:{t.split('.')[-1]}" for t in tables[:3]],
+                               priority="P1", origin="discovery")
+        if kb_refs:
+            version = case.versions.order_by("-version_no").first()
+            if version:
+                version.test_data = {"knowledge_refs": kb_refs}
+                version.save(update_fields=["test_data"])
         artifact_id = None
         if data.get("auto_code", True):
             artifact = generate_for_testcase(case, user=operator,

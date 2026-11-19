@@ -94,6 +94,9 @@
           </el-tab-pane>
 
           <el-tab-pane :label="'代码地图'" name="code">
+            <div v-for="w in snap.sources?.warnings || []" :key="w" class="callout warn" style="margin-bottom:12px">
+              <el-icon class="ico"><WarningFilled /></el-icon><span>{{ w }}</span>
+            </div>
             <div class="codemap">
               <div class="cmrow"><span>扫描目录</span><b class="mono">{{ sections.code_map?.root || '—' }}</b></div>
               <div class="cmrow"><span>文件数</span><b>{{ sections.code_map?.files || 0 }}</b></div>
@@ -101,6 +104,20 @@
               <div class="cmrow"><span>语言</span><b>{{ fmtMap(sections.code_map?.languages) }}</b></div>
               <div class="cmrow"><span>接口位置</span><b class="mono small">{{ (sections.code_map?.entrypoints || []).slice(0, 8).join(' · ') || '—' }}</b></div>
             </div>
+            <div class="sb-h" style="margin-top:16px">调用链（路由 → 处理 → 表）</div>
+            <div v-if="sections.call_graph?.chains?.length" class="chains">
+              <div v-for="c in sections.call_graph.chains" :key="c.endpoint" class="chain">
+                <span class="mono cep">{{ c.endpoint }}</span>
+                <span class="carrow">→</span>
+                <span class="chandler" :class="{ dim: c.handler.includes('未识别') }">{{ c.handler }}</span>
+                <span class="carrow">→</span>
+                <span class="ctables">
+                  <span v-for="t in c.tables" :key="t" class="chip">{{ t }}</span>
+                  <span v-if="!c.tables.length" class="dim">未识别表</span>
+                </span>
+              </div>
+            </div>
+            <div v-else class="dim" style="font-size:12.5px">重建时填代码目录后会生成调用链（静态启发式）。</div>
           </el-tab-pane>
 
           <el-tab-pane :label="'元素 / 历史'" name="history">
@@ -240,6 +257,11 @@ onMounted(load)
 .cmrow span { width: 90px; color: var(--ink-3); flex-shrink: 0; }
 .cmrow b { font-weight: 550; color: var(--ink); }
 .small { font-size: 11.5px; color: var(--ink-2) !important; }
+.chains { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
+.chain { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 7px 10px; border-radius: 9px; background: var(--surface-2); flex-wrap: wrap; }
+.cep { color: var(--brand-ink); }
+.carrow { color: var(--ink-3); }
+.chandler { color: var(--ink); font-weight: 550; }
 .sb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); margin-bottom: 8px; }
 .pagerow { display: flex; justify-content: space-between; padding: 6px 0; font-size: 12.5px; box-shadow: inset 0 -1px 0 var(--line-soft); }
 </style>
