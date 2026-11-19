@@ -11,3 +11,12 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component as any)
 }
 app.use(createPinia()).use(ElementPlus).use(router).mount('#app')
+// 首屏启动占位：路由守卫（鉴权探测）跑完后移除，避免白屏
+function dismissSplash() {
+  const splash = document.getElementById('boot-splash')
+  if (!splash) return
+  splash.style.opacity = '0'
+  window.setTimeout(() => splash.remove(), 240)
+}
+router.isReady().finally(dismissSplash)
+window.setTimeout(dismissSplash, 8000) // 后端长时间无响应也不让占位卡住

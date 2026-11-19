@@ -184,8 +184,8 @@ onMounted(load)
   transition: all .18s var(--ease);
 }
 .toxic .el-icon { font-size: 18px; color: var(--ink-3); }
-.toxic:hover { background: #eef2f8; }
-.toxic.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px #bcd3f8; }
+.toxic:hover { background: var(--fill-2); }
+.toxic.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px rgba(0,122,255,.22); }
 .toxic.on .el-icon { color: var(--brand); }
 .params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
 .params .el-input-number { width: 120px; }
@@ -198,10 +198,10 @@ onMounted(load)
 .cval span { font-size: 12px; color: var(--ink-3); margin-left: 3px; font-weight: 500; }
 .clabel { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 .clabel i { font-style: normal; margin-left: 6px; color: var(--ink-2); }
-.ctrack { height: 7px; border-radius: 99px; background: #e9ecf1; margin-top: 9px; overflow: hidden; }
+.ctrack { height: 7px; border-radius: 99px; background: var(--fill); margin-top: 9px; overflow: hidden; }
 .cfill { height: 100%; border-radius: 99px; transition: width .6s var(--ease-out); }
-.cfill.base { background: linear-gradient(90deg, #9dc2f7, var(--brand)); }
-.cfill.fault { background: linear-gradient(90deg, #f3b5ae, var(--danger)); }
+.cfill.base { background: var(--brand); }
+.cfill.fault { background: var(--danger); }
 .carrow { text-align: center; color: var(--ink-4); font-size: 14px; }
 .hist { display: flex; flex-direction: column; }
 .hrow { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; }

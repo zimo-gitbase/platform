@@ -112,7 +112,7 @@ async function ask(q?: string) {
 .ai-id { display: flex; align-items: center; gap: 10px; }
 .ai-orb {
   width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff;
-  background: linear-gradient(160deg, #9a7ff8, var(--ai));
+  background: var(--ai);
   box-shadow: 0 2px 4px rgba(113,80,232,.3), inset 0 1px 0 rgba(255,255,255,.35);
 }
 .ai-name { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
@@ -150,7 +150,7 @@ async function ask(q?: string) {
   padding: 11px 14px; font-size: 13.5px; animation: fadeUp .3s var(--ease-out) both;
 }
 .msg.assistant .bubble { background: var(--surface-2); color: var(--ink); }
-.msg.user .bubble { background: var(--brand-soft); color: #10427f; }
+.msg.user .bubble { background: var(--brand-soft); color: var(--brand-ink); }
 .typing { display: flex; gap: 4px; align-items: center; padding: 14px; }
 .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); animation: bounce 1.2s infinite; }
 .typing i:nth-child(2) { animation-delay: .15s; }
@@ -169,7 +169,7 @@ async function ask(q?: string) {
 }
 .send {
   width: 34px; height: 34px; border-radius: 10px; border: none; cursor: pointer; flex-shrink: 0;
-  background: linear-gradient(180deg, #8a6bf5, var(--ai)); color: #fff; display: grid; place-items: center;
+  background: var(--ai); color: #fff; display: grid; place-items: center;
   box-shadow: 0 2px 4px rgba(113,80,232,.3); transition: all .18s var(--ease);
 }
 .send:hover:not(:disabled) { transform: translateY(-1px); }

@@ -39,7 +39,7 @@
           <div class="stat-label">需求总数</div>
           <div class="stat-num">{{ report.counts.requirements }}</div>
           <div class="stat-foot">覆盖率 {{ Math.round(report.coverage.rate * 100) }}% · {{ report.coverage.covered }}/{{ report.coverage.requirements }} 已覆盖</div>
-          <el-progress class="stat-spark" :percentage="Math.round(report.coverage.rate * 100)" :stroke-width="5" :show-text="false" color="#1a73e8" />
+          <el-progress class="stat-spark" :percentage="Math.round(report.coverage.rate * 100)" :stroke-width="5" :show-text="false" color="var(--brand)" />
         </div>
         <div class="stat">
           <div class="stat-label">测试用例</div>
@@ -277,7 +277,7 @@ const passClass = computed(() => {
   const r = report.value.executions.pass_rate
   return r >= 0.9 ? '' : r >= 0.7 ? 'warn' : 'danger'
 })
-const passColor = computed(() => passClass.value === 'danger' ? '#d93025' : passClass.value === 'warn' ? '#e8930c' : '#1e8e3e')
+const passColor = computed(() => passClass.value === 'danger' ? 'var(--danger)' : passClass.value === 'warn' ? 'var(--warn)' : 'var(--ok)')
 
 // 下一步建议：只根据已有数据推导，不新增任何功能
 const nextStep = computed(() => {
@@ -364,8 +364,9 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 }
 .pavatar {
   width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-  background: linear-gradient(160deg, #eaf1fe, #d7e5fb); color: var(--brand-ink);
-  font-size: 18px; font-weight: 700; box-shadow: inset 0 1px 0 #fff;
+  background: linear-gradient(180deg, #339cff, #007aff); color: #fff;
+  font-size: 17px; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .16), inset 0 .5px 0 rgba(255, 255, 255, .45);
 }
 .pmeta { flex: 1; min-width: 0; }
 .pname { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
@@ -379,16 +380,16 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 /* 下一步 */
 .card-lite {
   display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--r-lg);
-  background: linear-gradient(100deg, #eef4ff, #f7faff 62%, #fff);
-  box-shadow: inset 0 0 0 1px rgba(26,115,232,.12), var(--shadow-xs);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 .5px rgba(0,122,255,.14);
 }
 .next-ico {
   width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center;
   background: #fff; color: var(--brand); box-shadow: var(--shadow-xs);
 }
 .next-body { flex: 1; min-width: 0; }
-.next-title { font-size: 14px; font-weight: 650; color: #123c74; letter-spacing: -.01em; }
-.next-desc { font-size: 12.5px; color: #4a6691; margin-top: 2px; line-height: 1.6; }
+.next-title { font-size: 14px; font-weight: 650; color: var(--ink); letter-spacing: -.01em; }
+.next-desc { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; line-height: 1.6; }
 
 /* 快速入口 */
 .quick { display: flex; flex-direction: column; gap: 6px; }
@@ -418,7 +419,7 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 .rdot.skipped { background: var(--ink-4); }
 .rmain { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .rcode { color: var(--ink-3); flex-shrink: 0; }
-.rtitle { color: #333a46; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.rtitle { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 
 /* 项目表 */
 .projcell { display: flex; align-items: center; gap: 10px; }

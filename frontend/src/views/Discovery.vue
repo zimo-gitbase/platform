@@ -302,9 +302,9 @@ onMounted(() => { load(); loadFuzz(); loadRecipes() })
   padding: 2px 0; border-radius: 5px; background: var(--surface-2); color: var(--ink-2);
 }
 .method.get { background: var(--brand-soft); color: var(--brand-ink); }
-.method.post { background: var(--ok-soft); color: #14682f; }
-.method.put { background: var(--warn-soft); color: #8a5200; }
-.method.delete { background: var(--danger-soft); color: #a3211a; }
+.method.post { background: var(--ok-soft); color: var(--ok-ink); }
+.method.put { background: var(--warn-soft); color: var(--warn-ink); }
+.method.delete { background: var(--danger-soft); color: var(--danger-ink); }
 .apipath { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apisum { color: var(--ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apisrc { font-size: 11px; color: var(--ink-3); text-align: right; }

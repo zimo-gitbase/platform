@@ -3,16 +3,18 @@
     <div class="hero-side">
       <div class="hero-inner">
         <div class="hero-brand">
-          <div class="logo"><el-icon :size="20"><CircleCheckFilled /></el-icon></div>
+          <div class="logo"><el-icon :size="17"><CircleCheckFilled /></el-icon></div>
           <span>智能测试平台</span>
         </div>
         <h1 class="hero-title">从需求到结论，<br />一条流水线跑完。</h1>
         <p class="hero-sub">解析 → 用例 → 生成 → 执行 → 缺陷 → 报告，全程可追溯。</p>
-        <div class="hero-flow">
-          <span v-for="(s, i) in flow" :key="s" class="fstep">
-            <i>{{ i + 1 }}</i>{{ s }}
-          </span>
-        </div>
+
+        <ul class="features">
+          <li v-for="f in features" :key="f">
+            <span class="tick"><el-icon :size="10"><Check /></el-icon></span>{{ f }}
+          </li>
+        </ul>
+
         <div class="hero-facts">
           <div class="fact"><b>3</b><span>向追溯</span></div>
           <div class="fact"><b>5</b><span>安全引擎</span></div>
@@ -25,11 +27,8 @@
     <div class="form-side">
       <div class="form-card">
         <div class="fc-head">
-          <div class="fc-logo"><el-icon :size="18"><CircleCheckFilled /></el-icon></div>
-          <div>
-            <h2>{{ setupMode ? '创建 Owner 账号' : '登录' }}</h2>
-            <p class="fc-sub">{{ setupMode ? '系统还没有账号，第一个账号自动成为 Owner。' : '使用你的平台账号继续。' }}</p>
-          </div>
+          <h2>{{ setupMode ? '创建 Owner 账号' : '登录' }}</h2>
+          <p class="fc-sub">{{ setupMode ? '系统还没有账号，第一个账号自动成为 Owner。' : '使用你的平台账号继续。' }}</p>
         </div>
 
         <el-form label-position="top" @submit.prevent>
@@ -46,7 +45,9 @@
           </button>
         </el-form>
 
-        <div v-if="err" class="callout danger"><el-icon class="ico"><WarningFilled /></el-icon>{{ err }}</div>
+        <div v-if="err" class="callout danger" style="margin-top:14px">
+          <el-icon class="ico"><WarningFilled /></el-icon>{{ err }}
+        </div>
         <p class="fc-foot">登录状态保存在本机浏览器；接口令牌只以 SHA-256 形式存于服务端。</p>
       </div>
     </div>
@@ -57,12 +58,12 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, saveSession } from '../api'
-import { CircleCheckFilled, WarningFilled } from '@element-plus/icons-vue'
+import { CircleCheckFilled, WarningFilled, Check } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const username = ref(''); const password = ref('')
 const setupMode = ref(false); const busy = ref(false); const err = ref('')
-const flow = ['解析需求', '发现接口', '生成用例', '执行回归', '出报告']
+const features = ['需求文档自动拆成可追溯条目', '用例一键生成，静态门禁后落版', '执行失败自动建 BUG，按指纹去重']
 onMounted(async () => {
   try {
     const me = await api.authMe()
@@ -83,67 +84,77 @@ async function submit() {
 </script>
 
 <style scoped>
-.loginwrap { min-height: 100vh; display: flex; background: var(--surface); }
+.loginwrap {
+  min-height: 100vh; display: flex; align-items: stretch;
+  background: #f5f5f7;
+}
 .hero-side {
-  flex: 1 1 540px; position: relative; overflow: hidden; display: flex; align-items: center;
-  background: linear-gradient(150deg, #0d1b33 0%, #12315e 42%, #1a4f9c 100%);
-  color: #fff; padding: 56px;
+  flex: 1 1 58%; position: relative; overflow: hidden;
+  display: flex; align-items: center; padding: 64px 72px;
 }
 .hero-glow {
-  position: absolute; width: 720px; height: 720px; right: -220px; bottom: -320px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(90,160,255,.45), transparent 62%); filter: blur(10px);
-  animation: floatGlow 12s ease-in-out infinite alternate;
+  position: absolute; width: 620px; height: 620px; right: -160px; top: -220px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 122, 255, .16), transparent 65%);
+  filter: blur(20px); pointer-events: none;
 }
-@keyframes floatGlow { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(-40px,-30px,0) scale(1.08); } }
-.hero-inner { position: relative; z-index: 1; max-width: 460px; animation: fadeUp .6s var(--ease-out) both; }
-.hero-brand { display: flex; align-items: center; gap: 11px; font-size: 15px; font-weight: 600; letter-spacing: .02em; opacity: .92; }
+.hero-glow::after {
+  content: ''; position: absolute; left: -420px; top: 520px; width: 520px; height: 520px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(175, 82, 222, .10), transparent 65%);
+}
+.hero-inner { position: relative; z-index: 1; max-width: 520px; animation: fadeUp .5s var(--ease-out) both; }
+.hero-brand {
+  display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600;
+  color: var(--ink-2); letter-spacing: -.01em;
+}
 .logo {
-  width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center;
-  background: rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.3);
-  backdrop-filter: blur(4px);
+  width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+  background: linear-gradient(180deg, #339cff, #007aff); color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .17), inset 0 .5px 0 rgba(255, 255, 255, .45);
 }
-.hero-title { color: #fff; font-size: 42px; line-height: 1.24; letter-spacing: -.03em; font-weight: 650; margin: 40px 0 16px; }
-.hero-sub { color: rgba(255,255,255,.74); font-size: 14.5px; line-height: 1.75; color: rgba(255,255,255,.72); margin: 0; }
-.hero-flow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 32px; }
-.fstep {
-  display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: rgba(255,255,255,.9);
-  padding: 6px 12px 6px 7px; border-radius: 99px; background: rgba(255,255,255,.08);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.1);
+.hero-title {
+  font-size: 46px; line-height: 1.1; letter-spacing: -.035em; font-weight: 700;
+  color: var(--ink); margin: 34px 0 14px;
 }
-.fstep i {
-  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal;
-  font-size: 10px; font-weight: 700; background: rgba(255,255,255,.16); color: #fff;
+.hero-sub { font-size: 16px; line-height: 1.5; color: var(--ink-2); margin: 0; letter-spacing: -.01em; }
+.features { list-style: none; margin: 30px 0 0; padding: 0; display: flex; flex-direction: column; gap: 11px; }
+.features li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); }
+.tick {
+  width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand); color: #fff; flex-shrink: 0;
 }
-.hero-facts { display: flex; gap: 36px; margin-top: 44px; padding-top: 28px; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
-.fact b { display: block; font-size: 26px; font-weight: 650; letter-spacing: -.02em; }
-.fact span { font-size: 12px; color: rgba(255,255,255,.6); }
+.hero-facts {
+  display: flex; gap: 44px; margin-top: 44px; padding-top: 28px;
+  border-top: .5px solid var(--line);
+}
+.fact b { display: block; font-size: 27px; font-weight: 700; letter-spacing: -.03em; color: var(--ink); }
+.fact span { font-size: 12px; color: var(--ink-3); }
 
-.form-side { flex: 1 1 420px; min-width: 400px; display: flex; align-items: center; justify-content: center; padding: 40px 32px; background: var(--surface); }
-.form-card { width: 380px; max-width: 100%; animation: fadeUp .5s var(--ease-out) .06s both; }
-.fc-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 26px; }
-.fc-logo {
-  width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex-shrink: 0;
-  background: linear-gradient(160deg, #4a96f4, var(--brand)); color: #fff;
-  box-shadow: 0 2px 4px rgba(26,115,232,.3), inset 0 1px 0 rgba(255,255,255,.35);
+.form-side {
+  flex: 1 1 42%; display: flex; align-items: center; justify-content: center;
+  padding: 48px 40px; background: var(--surface);
+  border-left: .5px solid var(--line-soft);
 }
-.fc-head h2 { font-size: 21px; font-weight: 650; letter-spacing: -.02em; margin: 0; }
-.fc-sub { font-size: 13px; color: var(--ink-2); margin: 4px 0 0; line-height: 1.6; }
+.form-card { width: 372px; max-width: 100%; animation: fadeUp .45s var(--ease-out) .05s both; }
+.fc-head { margin-bottom: 26px; }
+.fc-head h2 { font-size: 27px; font-weight: 700; letter-spacing: -.03em; margin: 0; }
+.fc-sub { font-size: 13.5px; color: var(--ink-2); margin: 6px 0 0; line-height: 1.5; }
 .submit {
-  width: 100%; height: 44px; margin-top: 6px; border: none; border-radius: 11px; cursor: pointer;
-  font-size: 14.5px; font-weight: 600; color: #fff; font-family: inherit;
-  background: linear-gradient(180deg, #3a8bf0, var(--brand));
-  box-shadow: 0 2px 4px rgba(26,115,232,.25), 0 12px 24px -12px rgba(26,115,232,.75);
-  transition: transform .14s var(--ease), box-shadow .2s var(--ease);
+  width: 100%; height: 46px; margin-top: 6px; border: none; border-radius: 12px; cursor: pointer;
+  font-size: 15.5px; font-weight: 590; color: #fff; font-family: inherit;
+  background: var(--brand);
+  transition: background .16s var(--ease), transform .12s var(--ease);
   display: grid; place-items: center;
 }
-.submit:hover:not(:disabled) { background: linear-gradient(180deg, #4a96f4, #1871e0); }
-.submit:active:not(:disabled) { transform: translateY(1px); box-shadow: 0 1px 2px rgba(26,115,232,.3); }
-.submit:disabled { opacity: .8; cursor: progress; }
-.spin { width: 17px; height: 17px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; animation: spin .7s linear infinite; }
-.callout { margin-top: 14px; }
-.fc-foot { margin-top: 22px; font-size: 11.5px; color: var(--ink-3); line-height: 1.7; }
-@media (max-width: 860px) {
+.submit:hover:not(:disabled) { background: var(--brand-hover); }
+.submit:active:not(:disabled) { background: var(--brand-press); transform: scale(.99); }
+.submit:disabled { opacity: .6; cursor: default; }
+.spin {
+  width: 17px; height: 17px; border-radius: 50%; border: 2px solid rgba(255,255,255,.4);
+  border-top-color: #fff; animation: spin .7s linear infinite;
+}
+.fc-foot { margin-top: 22px; font-size: 11.5px; color: var(--ink-3); line-height: 1.55; }
+@media (max-width: 960px) {
   .hero-side { display: none; }
-  .form-side { flex: 1; }
+  .form-side { flex: 1; border-left: none; }
 }
 </style>

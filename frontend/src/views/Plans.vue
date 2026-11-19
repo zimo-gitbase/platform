@@ -255,8 +255,8 @@ onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.
 .sbox.mute b { color: var(--ink-3); }
 .pchip {
   display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 5px; margin: 1px 4px 1px 0;
-  background: #f0f2f5; color: var(--ink-2);
+  background: var(--fill-2); color: var(--ink-2);
 }
-.pchip.passed { background: var(--ok-soft); color: #14682f; }
-.pchip.failed { background: var(--danger-soft); color: #a3211a; }
+.pchip.passed { background: var(--ok-soft); color: var(--ok-ink); }
+.pchip.failed { background: var(--danger-soft); color: var(--danger-ink); }
 </style>

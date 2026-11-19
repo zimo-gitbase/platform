@@ -128,12 +128,15 @@
               <el-button size="small" type="danger" plain @click="removePage"><el-icon><Delete /></el-icon>删除此页</el-button>
             </div>
 
-            <div v-if="stateGroup.length > 1" class="state-tabs">
-              <span class="dim">同页状态：</span>
-              <el-button v-for="t in stateGroup" :key="t.id" size="small"
-                         :type="t.id === currentPageId ? 'primary' : 'default'"
-                         @click="selectPage(t.id)">{{ t.id === stateGroup[0].id ? '本页' : stateLabel(t) }}</el-button>
-              <span class="dim">弹窗打开时底层页面会被盖住，在这里切换查看本页与每个弹窗各自的截图。</span>
+            <div v-if="stateGroup.length > 1" class="stateblock">
+              <div class="state-tabs">
+                <span class="st-label">同页状态</span>
+                <button v-for="t in stateGroup" :key="t.id" class="st-btn"
+                        :class="{ on: t.id === currentPageId }" @click="selectPage(t.id)">
+                  {{ t.id === stateGroup[0].id ? '本页' : stateLabel(t) }}
+                </button>
+              </div>
+              <p class="state-note">弹窗打开时底层页面会被盖住，在这里切换查看本页与每个弹窗各自的截图。</p>
             </div>
 
             <div v-if="currentPage.has_shot" class="shot-panel">
@@ -550,7 +553,7 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
   color: var(--ink-2); font-family: "SF Mono", ui-monospace, monospace;
 }
 .crawl-log .dim { color: var(--ink-3); }
-.crawl-log .ok { color: #14682f; }
+.crawl-log .ok { color: var(--ok-ink); }
 .crawl-log .err { color: var(--danger); }
 
 .library { padding: 0; overflow: hidden; }
@@ -578,11 +581,23 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
 .gfield.narrow { flex: 0 0 170px; }
 .gfield label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-3); margin-bottom: 5px; }
 .gswitch { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); padding-bottom: 6px; }
-.state-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; font-size: 12px; }
+.stateblock { margin: 0 0 14px; }
+.state-tabs {
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+}
+.st-label { font-size: 11.5px; color: var(--ink-3); flex-shrink: 0; margin-right: 2px; }
+.st-btn {
+  flex-shrink: 0; height: 26px; padding: 0 11px; border: none; border-radius: 99px;
+  background: var(--fill-2); color: var(--ink-2); font-family: inherit; font-size: 12px;
+  font-weight: 500; cursor: pointer; transition: all .16s var(--ease); white-space: nowrap;
+}
+.st-btn:hover { background: var(--fill); color: var(--ink); }
+.st-btn.on { background: var(--brand); color: #fff; font-weight: 590; }
+.state-note { font-size: 11.5px; color: var(--ink-3); line-height: 1.5; margin: 6px 2px 0; }
 .shot-panel { margin: 0 0 14px; }
 .shot-wrap {
   position: relative; width: 100%; max-height: 44vh; overflow: auto; border-radius: 12px;
-  background: #eef1f5; box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--fill-2); box-shadow: inset 0 0 0 1px var(--line);
 }
 .shot-img { display: block; width: 100%; }
 .marker {
@@ -604,7 +619,7 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
   font-size: 12px; font-weight: 650; color: var(--ink-2); letter-spacing: .02em;
   padding: 0 2px 6px;
 }
-:deep(.row-active td) { background: #fdecea !important; }
+:deep(.row-active td) { background: rgba(255,59,48,.06) !important; }
 :deep(.row-covered td) { opacity: .45; }
 @media (max-width: 1100px) {
   .lib-layout { flex-direction: column; }

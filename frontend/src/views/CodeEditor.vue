@@ -1,6 +1,6 @@
 <template>
   <div v-if="code">
-    <PageHeader :title="code.file_path" crumb="用例 · 代码版本" back="/">
+    <PageHeader title="测试代码" :sub="code.file_path" crumb="用例 · 代码版本" back="/">
       <span class="chip">v{{ code.current_version }}</span>
       <el-tag size="large" :type="statusType(code.status)">{{ statusLabel(code.status) }}</el-tag>
     </PageHeader>

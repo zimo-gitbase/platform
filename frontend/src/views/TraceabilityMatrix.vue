@@ -128,6 +128,6 @@ onMounted(async () => { data.value = await api.matrix(Number(route.params.projec
 .reqlink { display: inline-flex; align-items: baseline; gap: 8px; color: var(--ink); font-weight: 550; }
 .reqlink:hover { color: var(--brand-ink); }
 .rcode { color: var(--ink-3); font-weight: 400; }
-.chip.bug { background: var(--danger-soft); color: #a3211a; }
-.chip.bug:hover { background: #fbe0de; color: #8d1f19; }
+.chip.bug { background: var(--danger-soft); color: var(--danger-ink); }
+.chip.bug:hover { background: rgba(255,59,48,.16); color: var(--danger-ink); }
 </style>

@@ -22,82 +22,89 @@
         <span class="step-hint"><el-icon><InfoFilled /></el-icon>配好目标后点右下角开始</span>
       </div>
 
-      <div class="cfggrid">
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><Aim /></el-icon>目标</div>
-          <div class="field"><label>被测地址</label><el-input v-model="cfg.base_url" placeholder="接口 / UI 执行与 Fuzz 的 base_url" /></div>
-          <div class="field"><label>网页地址</label><el-input v-model="cfg.web_url" placeholder="ZAP / Nuclei 目标（留空用被测地址）" /></div>
-          <div class="field"><label>源码目录</label><el-input v-model="cfg.code_dir" placeholder="本机绝对路径，供 Semgrep / OSV / Gitleaks" /></div>
-        </div>
+      <div class="settings">
+        <section class="sgroup">
+          <div class="sg-title">目标</div>
+          <div class="srow">
+            <div class="slabel">被测地址</div>
+            <div class="sctrl"><el-input v-model="cfg.base_url" placeholder="接口 / UI 执行与 Fuzz 的 base_url" /></div>
+          </div>
+          <div class="srow">
+            <div class="slabel">网页地址</div>
+            <div class="sctrl"><el-input v-model="cfg.web_url" placeholder="ZAP / Nuclei 目标（留空用被测地址）" /></div>
+          </div>
+          <div class="srow">
+            <div class="slabel">源码目录</div>
+            <div class="sctrl"><el-input v-model="cfg.code_dir" placeholder="本机绝对路径，供 Semgrep / OSV / Gitleaks" /></div>
+          </div>
+        </section>
 
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><SetUp /></el-icon>准备阶段</div>
-          <div class="toggles">
-            <div v-for="t in prepareToggles" :key="t.key" class="tg" :class="{ on: cfg[t.key] }" @click="toggleCfg(t.key)">
-              <el-checkbox :model-value="cfg[t.key]" @click.stop @change="toggleCfg(t.key)" /><span>{{ t.label }}</span>
+        <section class="sgroup">
+          <div class="sg-title">准备阶段</div>
+          <div v-for="t in prepareToggles" :key="t.key" class="srow">
+            <div class="slabel">{{ t.label }}</div>
+            <div class="sctrl"><el-switch :model-value="cfg[t.key]" @change="toggleCfg(t.key)" /></div>
+          </div>
+          <div class="srow">
+            <div class="slabel">执行测试计划</div>
+            <div class="sctrl"><el-switch :model-value="cfg.execute_plan" @change="toggleCfg('execute_plan')" /></div>
+          </div>
+          <div class="srow sub" v-if="cfg.execute_plan">
+            <div class="slabel">计划</div>
+            <div class="sctrl">
+              <el-select v-model="cfg.plan_id" clearable placeholder="留空 = 自动组建（项目全部用例）" style="width:320px">
+                <el-option v-for="pl in plans" :key="pl.id" :label="pl.name" :value="pl.id" />
+              </el-select>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><Tickets /></el-icon>执行计划</div>
-          <div class="tg" :class="{ on: cfg.execute_plan }" @click="toggleCfg('execute_plan')">
-            <el-checkbox :model-value="cfg.execute_plan" @click.stop @change="toggleCfg('execute_plan')" /><span>执行测试计划</span>
-          </div>
-          <div class="field" style="margin-top:10px">
-            <label>计划</label>
-            <el-select v-model="cfg.plan_id" clearable placeholder="留空 = 自动组建（项目全部用例）" style="width:100%">
-              <el-option v-for="p in plans" :key="p.id" :label="p.name" :value="p.id" />
-            </el-select>
-          </div>
-        </div>
-
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><Connection /></el-icon>接口 Fuzz</div>
-          <div class="tg" :class="{ on: cfg.fuzz }" @click="toggleCfg('fuzz')">
-            <el-checkbox :model-value="cfg.fuzz" @click.stop @change="toggleCfg('fuzz')" /><span>启用（需契约快照）</span>
-          </div>
-          <div class="field" style="margin-top:10px">
-            <label>每接口样例数</label>
-            <el-input-number v-model="cfg.fuzz_examples" :min="1" :max="200" controls-position="right" style="width:100%" />
-          </div>
-        </div>
-
-        <div class="cfgblock wide">
-          <div class="cb-title"><el-icon><Lock /></el-icon>安全引擎</div>
-          <div class="engines">
-            <div v-for="e in engineList" :key="e.key" class="eng" :class="{ on: cfg.security_engines.includes(e.key) }" @click="toggleEngine(e.key)">
-              <el-checkbox :model-value="cfg.security_engines.includes(e.key)" @click.stop @change="toggleEngine(e.key)" />
-              <span class="eng-name">{{ e.name }}</span>
-              <span class="eng-desc">{{ e.desc }}</span>
+        <section class="sgroup">
+          <div class="sg-title">扩展检查</div>
+          <div class="srow">
+            <div class="slabel">接口 Fuzz</div>
+            <div class="sctrl">
+              <span class="sunit">每接口样例</span>
+              <el-input-number v-model="cfg.fuzz_examples" :min="1" :max="200" controls-position="right" style="width:110px" :disabled="!cfg.fuzz" />
+              <el-switch :model-value="cfg.fuzz" @change="toggleCfg('fuzz')" />
             </div>
           </div>
-        </div>
-
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><TrendCharts /></el-icon>性能检查</div>
-          <div class="field"><label>k6 目标 URL（留空跳过）</label><el-input v-model="cfg.perf_target" placeholder="http://127.0.0.1:8000/api/health/" /></div>
-          <div class="mini3">
-            <div class="field"><label>VU</label><el-input-number v-model="perf.vus" :min="1" :max="200" controls-position="right" style="width:100%" /></div>
-            <div class="field"><label>秒</label><el-input-number v-model="perf.duration_s" :min="5" :max="300" controls-position="right" style="width:100%" /></div>
-            <div class="field"><label>p95 上限 ms</label><el-input-number v-model="perf.p95_ms" :min="1" :max="60000" controls-position="right" style="width:100%" /></div>
+          <div class="srow">
+            <div class="slabel">安全引擎</div>
+            <div class="sctrl">
+              <button v-for="e in engineList" :key="e.key" class="engchip"
+                      :class="{ on: cfg.security_engines.includes(e.key) }" @click="toggleEngine(e.key)">
+                <span class="ec-dot"></span>{{ e.name }}
+              </button>
+            </div>
           </div>
-        </div>
-
-        <div class="cfgblock">
-          <div class="cb-title"><el-icon><Warning /></el-icon>故障演练</div>
-          <div class="field"><label>目标 URL（留空跳过）</label><el-input v-model="cfg.chaos_target" placeholder="http://127.0.0.1:8000/api/health/" /></div>
-          <div class="field">
-            <label>故障类型</label>
-            <el-select v-model="cfg.chaos_toxic" style="width:100%">
-              <el-option label="延迟注入" value="latency" />
-              <el-option label="带宽限制" value="bandwidth" />
-              <el-option label="超时断连" value="timeout" />
-              <el-option label="分片延迟" value="slicer" />
-            </el-select>
+          <div class="srow">
+            <div class="slabel">性能检查</div>
+            <div class="sctrl">
+              <el-input v-model="cfg.perf_target" placeholder="k6 目标 URL（留空跳过）" style="width:280px" />
+              <el-input-number v-model="perf.vus" :min="1" :max="200" controls-position="right" style="width:100px" />
+              <span class="sunit">VU</span>
+              <el-input-number v-model="perf.duration_s" :min="5" :max="300" controls-position="right" style="width:100px" />
+              <span class="sunit">秒</span>
+              <el-input-number v-model="perf.p95_ms" :min="1" :max="60000" controls-position="right" style="width:110px" />
+              <span class="sunit">p95 ms</span>
+            </div>
           </div>
-        </div>
+          <div class="srow">
+            <div class="slabel">故障演练</div>
+            <div class="sctrl">
+              <el-input v-model="cfg.chaos_target" placeholder="目标 URL（留空跳过）" style="width:280px" />
+              <el-select v-model="cfg.chaos_toxic" style="width:150px">
+                <el-option label="延迟注入" value="latency" />
+                <el-option label="带宽限制" value="bandwidth" />
+                <el-option label="超时断连" value="timeout" />
+                <el-option label="分片延迟" value="slicer" />
+              </el-select>
+            </div>
+          </div>
+        </section>
       </div>
+
       <div class="cfgfoot">
         <span class="panel-note">未启用的阶段会跳过；目标地址沿用各阶段原有白名单与安全边界。后台运行，可离开页面。</span>
         <el-button type="primary" size="large" :loading="starting" @click="start">
@@ -201,6 +208,7 @@ import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, fetchPipelineReport } from '../api'
+import PageHeader from '../components/PageHeader.vue'
 import { Promotion, MagicStick, Aim, SetUp, Tickets, Connection, Lock, TrendCharts, Warning, InfoFilled, Right, Cpu, Document, VideoPlay, Search } from '@element-plus/icons-vue'
 
 // 展示用：八阶段图标与顺序（不发请求，只用于把「这一键会做什么」画出来）
@@ -368,48 +376,42 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 .strip-item .si-no {
   position: absolute; top: 4px; right: 7px; font-size: 9px; color: var(--ink-4); font-weight: 700;
 }
-.strip-item.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px #c9dcfb; }
+.strip-item.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px rgba(0,122,255,.22); }
 .strip-item.on .si-ico { color: var(--brand); }
 
 .config { margin-bottom: 18px; }
 .step-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
-.cfggrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 1240px) { .cfggrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .cfggrid { grid-template-columns: minmax(0, 1fr); } }
-.cfgblock { padding: 14px; border-radius: 12px; background: var(--surface-2); }
-.cfgblock.wide { grid-column: span 2; }
-@media (max-width: 760px) { .cfgblock.wide { grid-column: span 1; } }
-.cb-title {
-  display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 650;
-  color: var(--ink-2); letter-spacing: .02em; margin-bottom: 12px;
+.settings { margin-top: 4px; }
+.sgroup + .sgroup { margin-top: 8px; padding-top: 18px; border-top: .5px solid var(--line-soft); }
+.sg-title {
+  font-size: 11.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .01em;
+  margin: 0 0 6px 2px;
 }
-.cb-title .el-icon { color: var(--ink-3); }
-.field { margin-bottom: 10px; }
-.field:last-child { margin-bottom: 0; }
-.field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-3); margin-bottom: 5px; }
-.mini3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.toggles { display: flex; flex-direction: column; gap: 6px; }
-.tg {
-  display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 9px;
-  background: var(--surface); font-size: 12.5px; color: var(--ink-2); cursor: pointer;
-  transition: all .16s var(--ease);
+.srow {
+  display: flex; align-items: center; gap: 18px; min-height: 42px; padding: 5px 2px;
 }
-.tg:hover { background: #fff; box-shadow: var(--shadow-xs); }
-.tg.on { background: var(--brand-soft); color: var(--brand-ink); font-weight: 550; }
-.engines { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-@media (max-width: 900px) { .engines { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.eng {
-  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center;
-  gap: 0 8px; padding: 9px 10px; border-radius: 10px; background: var(--surface);
-  cursor: pointer; transition: all .16s var(--ease);
+.srow + .srow { border-top: .5px solid var(--line-soft); }
+.srow.sub .slabel { padding-left: 16px; color: var(--ink-2); }
+.slabel { width: 168px; flex-shrink: 0; font-size: 13.5px; color: var(--ink); }
+.sctrl { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; text-align: right; }
+.sctrl :deep(.el-input) { width: 440px; max-width: 100%; }
+.sunit { font-size: 12px; color: var(--ink-3); }
+.engchip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
+  border: none; border-radius: 99px; background: var(--fill-2); color: var(--ink-2);
+  font-family: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: background .16s var(--ease), color .16s var(--ease);
 }
-.eng .el-checkbox { grid-row: span 2; }
-.eng-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.eng-desc { font-size: 10.5px; color: var(--ink-3); }
-.eng.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1px #c9dcfb; }
+.engchip .ec-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: rgba(120,120,128,.45);
+  transition: background .16s var(--ease);
+}
+.engchip:hover { background: var(--fill); color: var(--ink); }
+.engchip.on { background: var(--brand-soft); color: var(--brand-ink); font-weight: 590; }
+.engchip.on .ec-dot { background: var(--brand); }
 .cfgfoot {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  margin-top: 16px; padding-top: 16px; box-shadow: inset 0 1px 0 var(--line-soft); flex-wrap: wrap;
+  margin-top: 18px; padding-top: 18px; border-top: .5px solid var(--line-soft); flex-wrap: wrap;
 }
 
 .runpanel { margin-bottom: 18px; }
@@ -417,18 +419,18 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
   display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 16px 18px;
   border-radius: 14px; margin-bottom: 18px; background: var(--surface-2);
 }
-.verdictbar.pass { background: linear-gradient(100deg, #e9f7ee, #f7fdf9); }
-.verdictbar.conditional { background: linear-gradient(100deg, #fdf5e5, #fffdf8); }
-.verdictbar.fail { background: linear-gradient(100deg, #fdeceb, #fffafa); }
+.verdictbar.pass { background: var(--ok-soft); }
+.verdictbar.conditional { background: var(--warn-soft); }
+.verdictbar.fail { background: var(--danger-soft); }
 .vb-left { flex: 1; min-width: 200px; }
 .vb-title { font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
 .vb-sub { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 .vb-verdict { display: flex; flex-direction: column; gap: 2px; }
 .vb-label { font-size: 10.5px; color: var(--ink-3); letter-spacing: .04em; }
 .vb-value { font-size: 16px; font-weight: 700; }
-.verdictbar.pass .vb-value { color: #14682f; }
-.verdictbar.conditional .vb-value { color: #8a5200; }
-.verdictbar.fail .vb-value { color: #a3211a; }
+.verdictbar.pass .vb-value { color: var(--ok-ink); }
+.verdictbar.conditional .vb-value { color: var(--warn-ink); }
+.verdictbar.fail .vb-value { color: var(--danger-ink); }
 .vb-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .stagerun { display: flex; flex-direction: column; }
@@ -441,7 +443,7 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 .sr-dot.done { background: var(--ok); }
 .sr-dot.failed { background: var(--danger); }
 .sr-dot.running { background: var(--warn); animation: pulseDot 1.8s ease infinite; }
-.sr-dot.skipped { background: #d3d8e0; }
+.sr-dot.skipped { background: var(--line-strong); }
 .sr-line { flex: 1; width: 1px; background: var(--line); margin: 3px 0; }
 .sr-main { flex: 1; min-width: 0; padding-bottom: 14px; }
 .sr-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -450,7 +452,7 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 .sr-sum { font-size: 12px; color: var(--ink-2); margin-top: 3px; line-height: 1.6; word-break: break-word; }
 
 .briefblock { margin-top: 8px; padding: 14px 16px; border-radius: 12px; background: var(--ai-soft); }
-.bb-title { display: flex; align-items: center; gap: 7px; color: #40268f; font-size: 13px; }
+.bb-title { display: flex; align-items: center; gap: 7px; color: var(--ai-ink); font-size: 13px; }
 .bb-title .dim { font-size: 11px; }
 .brief {
   white-space: pre-wrap; word-break: break-word; font-size: 12.8px; line-height: 1.8;

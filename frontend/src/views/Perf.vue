@@ -163,8 +163,8 @@ onMounted(load)
 .segbtn .el-icon { font-size: 18px; color: var(--ink-3); margin-bottom: 4px; }
 .segbtn b { font-size: 13.5px; font-weight: 600; }
 .segbtn i { font-style: normal; font-size: 11.5px; color: var(--ink-3); }
-.segbtn:hover { background: #f1f4f9; }
-.segbtn.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px #bcd3f8; }
+.segbtn:hover { background: var(--fill-2); }
+.segbtn.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px rgba(0,122,255,.22); }
 .segbtn.on .el-icon { color: var(--brand); }
 .segbtn.on::after {
   content: ''; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%;

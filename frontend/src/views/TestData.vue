@@ -117,13 +117,13 @@ onMounted(load)
 .kind .el-icon { font-size: 17px; color: var(--ink-3); margin-bottom: 3px; }
 .kind b { font-size: 13px; font-weight: 600; color: var(--ink); }
 .kind i { font-style: normal; font-size: 10.5px; color: var(--ink-3); }
-.kind:hover { background: #eef2f8; }
-.kind.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1px #bcd3f8; }
+.kind:hover { background: var(--fill-2); }
+.kind.on { background: var(--brand-soft); box-shadow: inset 0 0 0 1px rgba(0,122,255,.22); }
 .kind.on .el-icon, .kind.on b { color: var(--brand-ink); }
 .formgrid { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; }
 .preview {
   margin: 0; min-height: 220px; max-height: 400px; overflow: auto;
-  background: #0f1420; color: #d7e0ef; border-radius: 12px; padding: 16px;
+  background: #1c1c1e; color: #f2f2f7; border-radius: 12px; padding: 16px;
   font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 12.2px; line-height: 1.7;
   white-space: pre-wrap; word-break: break-word;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.06);

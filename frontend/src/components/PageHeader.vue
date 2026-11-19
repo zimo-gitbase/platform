@@ -32,31 +32,35 @@ function goBack() { props.back ? router.push(props.back) : router.back() }
 <style scoped>
 .ph {
   display: flex; justify-content: space-between; align-items: flex-end;
-  gap: 24px; margin-bottom: 22px;
+  gap: 28px; margin-bottom: 24px;
 }
 .ph-main { min-width: 0; }
-.ph-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; min-height: 26px; }
-.ph-crumb { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); letter-spacing: .01em; }
+.ph-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 24px; }
+.ph-crumb {
+  display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3);
+  letter-spacing: -.005em;
+}
 .ph-crumb .seg { white-space: nowrap; }
-.ph-crumb .slash { color: #cdd2da; }
-.ph-crumb .seg:last-child { color: var(--ink-2); font-weight: 550; }
+.ph-crumb .slash { color: var(--ink-4); }
+.ph-crumb .seg:last-child { color: var(--ink-2); font-weight: 500; }
 .ph-title {
-  font-size: 27px; font-weight: 650; letter-spacing: -.025em; line-height: 1.22;
+  font-size: 31px; font-weight: 700; letter-spacing: -.032em; line-height: 1.1;
   color: var(--ink); margin: 0;
 }
 .ph-sub {
-  color: var(--ink-2); font-size: 13.5px; line-height: 1.72; margin: 8px 0 0;
-  max-width: 820px;
+  color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 8px 0 0;
+  max-width: 720px; letter-spacing: -.005em;
 }
-.ph-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; padding-bottom: 2px; }
+.ph-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 3px; }
 .icon-btn {
-  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
-  border: none; background: var(--surface); color: var(--ink-2); cursor: pointer;
-  box-shadow: var(--shadow-xs); transition: all .18s var(--ease);
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  border: none; background: rgba(120, 120, 128, .12); color: var(--ink); cursor: pointer;
+  transition: background .16s var(--ease), transform .12s var(--ease);
 }
-.icon-btn:hover { color: var(--brand-ink); background: var(--brand-soft); transform: translateX(-1px); }
+.icon-btn:hover { background: rgba(120, 120, 128, .19); }
+.icon-btn:active { transform: scale(.94); }
 @media (max-width: 820px) {
   .ph { flex-direction: column; align-items: flex-start; gap: 14px; }
-  .ph-title { font-size: 23px; }
+  .ph-title { font-size: 26px; }
 }
 </style>

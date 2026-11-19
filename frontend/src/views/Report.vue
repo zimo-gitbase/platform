@@ -76,7 +76,7 @@
             <div class="trendnum" :class="{ zero: !d.total }">{{ d.total || '' }}</div>
             <div class="trendbarbox">
               <div class="trendbar" :class="{ empty: d.pass_rate === null, low: d.pass_rate !== null && d.pass_rate < 0.7 }"
-                   :style="{ height: ((d.pass_rate ?? 0) * 100) + '%' }"></div>
+                   :style="{ height: d.pass_rate === null ? '2px' : Math.max(2, (d.pass_rate ?? 0) * 100) + '%' }"></div>
             </div>
             <div class="trendlabel">{{ d.date.slice(5) }}</div>
             <div class="trendrate" :class="{ zero: d.pass_rate === null }">{{ d.pass_rate === null ? '—' : Math.round(d.pass_rate * 100) + '%' }}</div>
@@ -184,8 +184,8 @@ onMounted(async () => { r.value = await api.report(Number(route.params.projectId
 .blabel b { font-size: 17px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
 .btrack { height: 9px; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
 .bfill { height: 100%; border-radius: 99px; transition: width .7s var(--ease-out); }
-.bfill.ok { background: linear-gradient(90deg, #62c98a, var(--ok)); }
-.bfill.brand { background: linear-gradient(90deg, #86b6f7, var(--brand)); }
+.bfill.ok { background: var(--ok); }
+.bfill.brand { background: var(--brand); }
 .bfoot { font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
 .defchips { display: flex; flex-wrap: wrap; gap: 8px; }
 .dchip {
@@ -193,24 +193,24 @@ onMounted(async () => { r.value = await api.report(Number(route.params.projectId
   font-size: 12.5px; background: var(--surface-2); color: var(--ink-2);
 }
 .dchip b { font-size: 13px; font-weight: 700; }
-.dchip.danger { background: var(--danger-soft); color: #a3211a; }
-.dchip.warning { background: var(--warn-soft); color: #8a5200; }
-.dchip.success { background: var(--ok-soft); color: #14682f; }
-.dchip.info { background: #f0f2f5; color: var(--ink-2); }
+.dchip.danger { background: var(--danger-soft); color: var(--danger-ink); }
+.dchip.warning { background: var(--warn-soft); color: var(--warn-ink); }
+.dchip.success { background: var(--ok-soft); color: var(--ok-ink); }
+.dchip.info { background: var(--fill-2); color: var(--ink-2); }
 
 .trendwrap { display: flex; gap: 6px; align-items: flex-end; padding-top: 4px; }
 .trendcol { flex: 1; text-align: center; min-width: 0; }
 .trendnum { font-size: 11px; color: var(--ink-2); height: 15px; font-variant-numeric: tabular-nums; }
 .trendnum.zero { color: transparent; }
-.trendbarbox { height: 118px; display: flex; align-items: flex-end; background: var(--surface-2); border-radius: 7px; overflow: hidden; }
+.trendbarbox { height: 118px; display: flex; align-items: flex-end; border-bottom: .5px solid var(--line); }
 .trendbar {
-  width: 100%; background: linear-gradient(180deg, #86b6f7, var(--brand)); border-radius: 7px 7px 0 0;
-  min-height: 3px; transition: height .6s var(--ease-out);
+  width: 58%; margin: 0 auto; background: var(--brand); border-radius: 4px 4px 0 0;
+  min-height: 2px; transition: height .6s var(--ease-out);
 }
-.trendbar.low { background: linear-gradient(180deg, #f0a09a, var(--danger)); }
-.trendbar.empty { background: #e9ecf1; }
+.trendbar.low { background: var(--danger); }
+.trendbar.empty { background: rgba(120,120,128,.22); }
 .trendlabel { font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
-.trendrate { font-size: 10.5px; color: #14682f; font-weight: 600; }
+.trendrate { font-size: 10.5px; color: var(--ok-ink); font-weight: 600; }
 .trendrate.zero { color: var(--ink-4); font-weight: 400; }
 .trendfoot { margin-top: 12px; font-size: 11.5px; color: var(--ink-3); }
 .trendfoot b { color: var(--ink-2); }

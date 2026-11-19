@@ -1,5 +1,44 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8" /><title>全自动智能测试平台</title></head>
-<body><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#f2f2f7" />
+  <title>全自动智能测试平台</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #f2f2f7;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; }
+    #boot-splash {
+      position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 18px; background: #f2f2f7;
+      transition: opacity .22s ease;
+    }
+    #boot-splash .b-logo {
+      width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff;
+      background: linear-gradient(180deg, #339cff, #007aff);
+      box-shadow: 0 1px 3px rgba(0,0,0,.18), inset 0 .5px 0 rgba(255,255,255,.45);
+    }
+    #boot-splash .b-spin {
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid rgba(0,0,0,.10); border-top-color: #007aff;
+      animation: bspin .7s linear infinite;
+    }
+    #boot-splash .b-name { font-size: 12.5px; color: rgba(60,60,67,.5); letter-spacing: .01em; }
+    @keyframes bspin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="boot-splash">
+    <div class="b-logo">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="rgba(255,255,255,.22)"/>
+        <path d="M7.6 12.4l2.8 2.8 6-6.2" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <div class="b-spin"></div>
+    <div class="b-name">智能测试平台</div>
+  </div>
+  <div id="app"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
 </html>
