@@ -1,49 +1,133 @@
 <template>
   <div>
-    <PageHeader crumb="PLATFORM · TRACEABILITY" title="追溯矩阵" sub="每条需求覆盖了哪些用例、产生了哪些 BUG，一屏看清。点编号进详情。">
+    <PageHeader crumb="质量结论 · 追溯矩阵" title="追溯矩阵"
+      sub="每条需求覆盖了哪些用例、产生了哪些 BUG，一屏看清。点编号进详情，未覆盖的会标红。">
       <el-button @click="$router.push('/report/' + route.params.projectId)"><el-icon><DataAnalysis /></el-icon>测试报告</el-button>
     </PageHeader>
-    <el-card>
-      <div class="covhead">
-        <span class="covlabel">需求覆盖率</span>
-        <span class="covnum">{{ data.coverage?.covered }}/{{ data.coverage?.requirements }} · {{ percent }}%</span>
+
+    <div class="hero">
+      <div class="ring" :style="{ '--p': percent }">
+        <div class="ring-inner">
+          <b>{{ percent }}%</b>
+          <span>需求覆盖</span>
+        </div>
       </div>
-      <el-progress :percentage="percent" :stroke-width="10" color="#188038" />
-      <el-table :data="data.rows" size="default" style="margin-top:16px">
-        <el-table-column label="需求" min-width="230">
-          <template #default="s"><router-link :to="`/requirement/${s.row.requirement.id}`">{{ s.row.requirement.code }} {{ s.row.requirement.title }}</router-link></template>
+      <div class="hero-main">
+        <div class="hero-title">{{ data.coverage?.covered }}/{{ data.coverage?.requirements }} 条需求已挂用例</div>
+        <div class="hero-desc">
+          覆盖 = 该需求至少有一条用例。未覆盖的需求不会被任何执行验证到，是发布前最该补的缺口。
+        </div>
+        <div class="hero-stats">
+          <span class="hs"><b>{{ uncovered }}</b>条未覆盖</span>
+          <span class="hs"><b>{{ data.rows?.length || 0 }}</b>条需求</span>
+          <span class="hs"><b>{{ totalCases }}</b>次用例关联</span>
+          <span class="hs"><b>{{ totalDefects }}</b>个关联 BUG</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="left"><span class="panel-title">需求 → 用例 → BUG</span></div>
+        <div class="row">
+          <el-input v-model="q" placeholder="过滤需求编号或标题" clearable style="width:220px">
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+          <el-checkbox v-model="onlyUncovered">只看未覆盖</el-checkbox>
+        </div>
+      </div>
+      <el-table :data="rows" size="default" row-key="requirement.id">
+        <el-table-column label="需求" width="330">
+          <template #default="s">
+            <router-link :to="`/requirement/${s.row.requirement.id}`" class="reqlink">
+              <span class="mono rcode">{{ s.row.requirement.code }}</span>{{ s.row.requirement.title }}
+            </router-link>
+          </template>
         </el-table-column>
-        <el-table-column label="版本" width="75"><template #default="s">v{{ s.row.requirement.version }}</template></el-table-column>
-        <el-table-column prop="testcase_count" label="用例数" width="80" align="center" />
-        <el-table-column prop="defect_count" label="BUG数" width="80" align="center" />
-        <el-table-column label="覆盖" width="95" align="center">
+        <el-table-column label="版本" width="78"><template #default="s"><span class="chip">v{{ s.row.requirement.version }}</span></template></el-table-column>
+        <el-table-column prop="testcase_count" label="用例" width="78" align="center" />
+        <el-table-column prop="defect_count" label="BUG" width="78" align="center" />
+        <el-table-column label="覆盖" width="100" align="center">
           <template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? '已覆盖' : '未覆盖' }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="关联用例" min-width="160">
-          <template #default="s"><span v-for="c in s.row.testcases" :key="c.id" class="chip"><router-link :to="`/testcase/${c.id}`">{{ c.code }}</router-link></span><span v-if="!s.row.testcases.length" class="dim">—</span></template>
+        <el-table-column label="关联用例" min-width="320">
+          <template #default="s">
+            <router-link v-for="c in s.row.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="chip" style="margin-right:5px">{{ c.code }}</router-link>
+            <span v-if="!s.row.testcases.length" class="dim">—</span>
+          </template>
         </el-table-column>
-        <el-table-column label="关联 BUG" min-width="140">
-          <template #default="s"><span v-for="d in s.row.defects" :key="d.id" class="chip"><router-link :to="`/defect/${d.id}`">{{ d.code }}</router-link></span><span v-if="!s.row.defects.length" class="dim">—</span></template>
+        <el-table-column label="关联 BUG" min-width="150">
+          <template #default="s">
+            <router-link v-for="d in s.row.defects" :key="d.id" :to="`/defect/${d.id}`" class="chip bug" style="margin-right:5px">{{ d.code }}</router-link>
+            <span v-if="!s.row.defects.length" class="dim">—</span>
+          </template>
         </el-table-column>
       </el-table>
-      <el-alert v-if="data.orphan_defects?.length" type="warning" :closable="false" style="margin-top:14px"
-        :title="'孤儿 BUG（未关联需求）：' + data.orphan_defects.map((d:any)=>d.code).join('、')" />
-    </el-card>
+      <div v-if="!rows.length" class="empty">
+        <div class="art"><el-icon :size="22"><Share /></el-icon></div>
+        <div class="t">{{ onlyUncovered || q ? '没有符合条件的需求' : '还没有需求' }}</div>
+        <div class="d">{{ onlyUncovered || q ? '清空过滤条件再看看。' : '先导入需求，矩阵会自动按需求聚合。' }}</div>
+      </div>
+      <div v-if="data.orphan_defects?.length" class="callout warn" style="margin-top:14px">
+        <el-icon class="ico"><WarningFilled /></el-icon>
+        <div>孤儿 BUG（未关联需求）：<router-link v-for="d in data.orphan_defects" :key="d.id" :to="`/defect/${d.id}`" style="margin-right:8px">{{ d.code }}</router-link></div>
+      </div>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import PageHeader from '../components/PageHeader.vue'
+import { DataAnalysis, Share, Search, WarningFilled } from '@element-plus/icons-vue'
+
 const data = ref<any>({ rows: [] }); const route = useRoute()
+const q = ref(''); const onlyUncovered = ref(false)
 const percent = computed(() => data.value.coverage ? Math.round(data.value.coverage.rate * 100) : 0)
+const uncovered = computed(() => (data.value.rows || []).filter((r: any) => !r.covered).length)
+const totalCases = computed(() => (data.value.rows || []).reduce((a: number, r: any) => a + (r.testcase_count || 0), 0))
+const totalDefects = computed(() => (data.value.rows || []).reduce((a: number, r: any) => a + (r.defect_count || 0), 0))
+const rows = computed(() => {
+  const list = data.value.rows || []
+  const k = q.value.trim().toLowerCase()
+  return list.filter((r: any) => {
+    if (onlyUncovered.value && r.covered) return false
+    if (!k) return true
+    return (r.requirement.code + ' ' + r.requirement.title).toLowerCase().includes(k)
+  })
+})
 onMounted(async () => { data.value = await api.matrix(Number(route.params.projectId)) })
 </script>
+
 <style scoped>
-.covhead { display: flex; justify-content: space-between; align-items: baseline; }
-.covlabel { font-size: 15px; font-weight: 500; }
-.covnum { color: #5f6368; font-size: 13.5px; }
-.chip { display: inline-block; background: #f1f3f4; border-radius: 999px; padding: 1px 9px; margin: 0 5px 4px 0; font-size: 12.5px; }
-.dim { color: #9aa0a6; }
+.hero {
+  display: flex; align-items: center; gap: 28px; padding: 22px 26px; border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--shadow-sm); margin-bottom: 18px;
+}
+.ring {
+  --p: 0;
+  width: 116px; height: 116px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+  background: conic-gradient(var(--ok) calc(var(--p) * 1%), var(--line-soft) 0);
+  transition: background .8s var(--ease-out);
+}
+.ring-inner {
+  width: 92px; height: 92px; border-radius: 50%; background: var(--surface); display: flex;
+  flex-direction: column; align-items: center; justify-content: center;
+  box-shadow: inset 0 1px 3px rgba(16,24,40,.06);
+}
+.ring-inner b { font-size: 26px; font-weight: 650; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ring-inner span { font-size: 10.5px; color: var(--ink-3); margin-top: -2px; }
+.hero-main { min-width: 0; }
+.hero-title { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.hero-desc { font-size: 12.8px; color: var(--ink-2); margin-top: 4px; line-height: 1.65; max-width: 620px; }
+.hero-stats { display: flex; gap: 18px; margin-top: 12px; flex-wrap: wrap; }
+.hs { font-size: 12px; color: var(--ink-3); }
+.hs b { font-size: 14px; color: var(--ink); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.reqlink { display: inline-flex; align-items: baseline; gap: 8px; color: var(--ink); font-weight: 550; }
+.reqlink:hover { color: var(--brand-ink); }
+.rcode { color: var(--ink-3); font-weight: 400; }
+.chip.bug { background: var(--danger-soft); color: #a3211a; }
+.chip.bug:hover { background: #fbe0de; color: #8d1f19; }
 </style>

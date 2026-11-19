@@ -1,81 +1,133 @@
 <template>
   <div>
-    <div class="page-title">🧪 故障演练</div>
-    <p class="dim">按混沌工程四步环做小型故障演练：先测直连基线 → 经 Toxiproxy 代理注入网络故障 → 再测并与预期对照 → 自动删除代理恢复。目标必须在项目白名单内或为本机/内网地址；代理只监听本机高位端口，演练结束必清理。Toxiproxy 守护没运行时，平台会尝试用本机二进制自动拉起。</p>
-    <el-card class="section">
-      <el-form label-width="100px" style="max-width:780px">
-        <el-form-item label="演练名"><el-input v-model="name" placeholder="如：订单接口 800ms 延迟演练" /></el-form-item>
-        <el-form-item label="目标 URL"><el-input v-model="targetUrl" placeholder="如 http://127.0.0.1:8000/api/health/" /></el-form-item>
-        <el-form-item label="故障类型">
-          <el-radio-group v-model="toxicType">
-            <el-radio-button value="latency">延迟注入</el-radio-button>
-            <el-radio-button value="bandwidth">带宽限制</el-radio-button>
-            <el-radio-button value="timeout">超时断连</el-radio-button>
-            <el-radio-button value="slicer">分片延迟</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="故障参数">
-          <template v-if="toxicType === 'latency'">
-            <span class="dim">延迟</span><el-input-number v-model="p.latency_ms" :min="0" :max="10000" style="margin:0 8px" /><span class="dim">ms，抖动</span>
-            <el-input-number v-model="p.jitter_ms" :min="0" :max="5000" style="margin:0 8px" /><span class="dim">ms</span>
-          </template>
-          <template v-else-if="toxicType === 'bandwidth'">
-            <span class="dim">限速</span><el-input-number v-model="p.rate_kbps" :min="1" :max="102400" style="margin:0 8px" /><span class="dim">KB/s</span>
-          </template>
-          <template v-else-if="toxicType === 'timeout'">
-            <span class="dim">连接后</span><el-input-number v-model="p.timeout_ms" :min="0" :max="60000" style="margin:0 8px" /><span class="dim">ms 断开（0 = 立即断开）</span>
-          </template>
-          <template v-else>
-            <span class="dim">分片均值</span><el-input-number v-model="p.average_size" :min="64" :max="65536" style="margin:0 8px" /><span class="dim">字节，每片延迟</span>
-            <el-input-number v-model="p.delay_ms" :min="0" :max="1000" style="margin:0 8px" /><span class="dim">ms</span>
-          </template>
-        </el-form-item>
-        <el-form-item label="预期">
-          <el-radio-group v-model="expMode">
-            <el-radio value="completes">请求仍能完成</el-radio>
-            <el-radio value="fails_fast">快速失败（不挂死）</el-radio>
-          </el-radio-group>
-          <span class="dim" style="margin-left:12px">耗时上限</span>
-          <el-input-number v-model="expMaxMs" :min="0" :max="60000" style="margin-left:6px" />
-          <span class="dim" style="margin-left:4px">ms（0 = 不限）</span>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="running" @click="run">开始演练</el-button>
-          <span v-if="runErr" style="color:#dc2626;margin-left:10px">{{ runErr }}</span>
-        </el-form-item>
-      </el-form>
-    </el-card>
-    <el-card class="section" v-if="latest">
-      <div class="page-title" style="font-size:16px">最近一次演练
-        <el-tag size="small" :type="latest.status === 'passed' ? 'success' : latest.status === 'skipped' ? 'info' : 'danger'" style="margin-left:8px">{{ latest.status }}</el-tag>
+    <PageHeader crumb="执行与验证 · 故障演练" title="故障演练"
+      sub="小步注入网络故障，看系统是否按预期降级：先测直连基线，再经 Toxiproxy 注入，对照后自动删除代理恢复。目标限白名单或本机 / 内网。">
+      <el-tag v-if="latest" :type="latest.status === 'passed' ? 'success' : latest.status === 'skipped' ? 'info' : 'danger'" size="large">{{ latest.status }}</el-tag>
+    </PageHeader>
+
+    <div class="loop">
+      <div v-for="(s, i) in loop" :key="s" class="loopstep">
+        <span class="lnum">{{ i + 1 }}</span>
+        <span class="ltext">{{ s }}</span>
+        <el-icon v-if="i < loop.length - 1" class="larrow"><Right /></el-icon>
       </div>
-      <p class="dim">{{ latest.name }} · {{ latest.target_url }}</p>
-      <el-descriptions :column="3" border size="small" style="margin-top:6px">
-        <el-descriptions-item label="基线耗时">{{ latest.observed.baseline_ms ?? '—' }} ms（{{ latest.observed.baseline_status ?? '错误' }}）</el-descriptions-item>
-        <el-descriptions-item label="故障下耗时">{{ latest.observed.fault_ms ?? '—' }} ms（{{ latest.observed.fault_status ?? '错误' }}）</el-descriptions-item>
-        <el-descriptions-item label="代理已清理">{{ latest.observed.cleaned ? '是' : '—' }}</el-descriptions-item>
-      </el-descriptions>
-      <p class="dim" v-if="latest.observed.fault_error" style="margin-top:6px">故障下错误：{{ latest.observed.fault_error }}</p>
-      <p style="margin-top:6px">{{ latest.note }}</p>
-    </el-card>
-    <el-card class="section" v-if="runs.length">
-      <div class="page-title" style="font-size:16px">历史演练</div>
-      <el-table :data="runs" size="small">
-        <el-table-column prop="created_at" label="时间" width="170"><template #default="s">{{ fmtTime(s.row.created_at) }}</template></el-table-column>
-        <el-table-column prop="name" label="演练" min-width="160" />
-        <el-table-column label="故障" width="110"><template #default="s">{{ toxicLabel(s.row.toxic_type) }}</template></el-table-column>
-        <el-table-column prop="target_url" label="目标" min-width="200" />
-        <el-table-column label="基线 → 故障" width="160"><template #default="s">{{ s.row.observed.baseline_ms ?? '—' }}ms → {{ s.row.observed.fault_ms ?? '—' }}ms</template></el-table-column>
-        <el-table-column label="结果" width="100"><template #default="s"><el-tag size="small" :type="s.row.status === 'passed' ? 'success' : s.row.status === 'skipped' ? 'info' : 'danger'">{{ s.row.status }}</el-tag></template></el-table-column>
-      </el-table>
-    </el-card>
+    </div>
+
+    <div class="cols">
+      <div class="panel">
+        <div class="panel-head"><div class="left"><span class="panel-title">演练配置</span></div></div>
+        <el-form label-position="top">
+          <el-form-item label="演练名"><el-input v-model="name" placeholder="如：订单接口 800ms 延迟演练" /></el-form-item>
+          <el-form-item label="目标 URL"><el-input v-model="targetUrl" placeholder="http://127.0.0.1:8000/api/health/" /></el-form-item>
+          <el-form-item label="故障类型">
+            <div class="toxics">
+              <button v-for="t in toxicList" :key="t.key" class="toxic" :class="{ on: toxicType === t.key }" @click="toxicType = t.key">
+                <el-icon><component :is="t.icon" /></el-icon><span>{{ t.name }}</span>
+              </button>
+            </div>
+          </el-form-item>
+          <el-form-item label="故障参数">
+            <div class="params">
+              <template v-if="toxicType === 'latency'">
+                <span>延迟</span><el-input-number v-model="p.latency_ms" :min="0" :max="10000" /><span>ms</span>
+                <span>抖动</span><el-input-number v-model="p.jitter_ms" :min="0" :max="5000" /><span>ms</span>
+              </template>
+              <template v-else-if="toxicType === 'bandwidth'">
+                <span>限速</span><el-input-number v-model="p.rate_kbps" :min="1" :max="102400" /><span>KB/s</span>
+              </template>
+              <template v-else-if="toxicType === 'timeout'">
+                <span>连接后</span><el-input-number v-model="p.timeout_ms" :min="0" :max="60000" /><span>ms 断开（0 = 立即断开）</span>
+              </template>
+              <template v-else>
+                <span>分片均值</span><el-input-number v-model="p.average_size" :min="64" :max="65536" /><span>字节</span>
+                <span>每片延迟</span><el-input-number v-model="p.delay_ms" :min="0" :max="1000" /><span>ms</span>
+              </template>
+            </div>
+          </el-form-item>
+          <el-form-item label="预期结果">
+            <div class="expect">
+              <el-radio-group v-model="expMode">
+                <el-radio-button value="completes">请求仍能完成</el-radio-button>
+                <el-radio-button value="fails_fast">快速失败（不挂死）</el-radio-button>
+              </el-radio-group>
+              <div class="row" style="margin-top:10px">
+                <span class="dim">耗时上限</span>
+                <el-input-number v-model="expMaxMs" :min="0" :max="60000" controls-position="right" style="width:130px" />
+                <span class="dim">ms（0 = 不限）</span>
+              </div>
+            </div>
+          </el-form-item>
+          <el-button type="primary" size="large" style="width:100%" :loading="running" @click="run">
+            {{ running ? '演练中…' : '开始演练' }}
+          </el-button>
+          <div v-if="runErr" class="callout danger" style="margin-top:12px"><el-icon class="ico"><WarningFilled /></el-icon>{{ runErr }}</div>
+        </el-form>
+      </div>
+
+      <div class="side">
+        <div class="panel" v-if="latest">
+          <div class="panel-head"><div class="left"><span class="panel-title">最近一次演练</span></div>
+            <el-tag :type="latest.status === 'passed' ? 'success' : latest.status === 'skipped' ? 'info' : 'danger'">{{ latest.status }}</el-tag>
+          </div>
+          <div class="lname">{{ latest.name }}</div>
+          <div class="ltarget mono">{{ latest.target_url }}</div>
+
+          <div class="compare">
+            <div class="cbar">
+              <div class="cval"><b>{{ latest.observed.baseline_ms ?? '—' }}</b><span>ms</span></div>
+              <div class="clabel">基线（直连）<i>{{ latest.observed.baseline_status ?? '错误' }}</i></div>
+              <div class="ctrack"><div class="cfill base" :style="{ width: barWidth(latest.observed.baseline_ms) }"></div></div>
+            </div>
+            <div class="carrow"><el-icon><Bottom /></el-icon></div>
+            <div class="cbar">
+              <div class="cval"><b>{{ latest.observed.fault_ms ?? '—' }}</b><span>ms</span></div>
+              <div class="clabel">故障下<i>{{ latest.observed.fault_status ?? '错误' }}</i></div>
+              <div class="ctrack"><div class="cfill fault" :style="{ width: barWidth(latest.observed.fault_ms) }"></div></div>
+            </div>
+          </div>
+
+          <div class="row" style="margin-top:12px">
+            <span class="chip"><el-icon><CircleCheck /></el-icon>代理已清理 {{ latest.observed.cleaned ? '是' : '—' }}</span>
+            <span class="dim">{{ fmtTime(latest.created_at) }}</span>
+          </div>
+          <div v-if="latest.observed.fault_error" class="callout warn" style="margin-top:10px">故障下错误：{{ latest.observed.fault_error }}</div>
+          <p class="panel-note" style="margin-top:10px">{{ latest.note }}</p>
+        </div>
+        <div class="panel" v-else>
+          <div class="empty">
+            <div class="art"><el-icon :size="22"><Warning /></el-icon></div>
+            <div class="t">还没有演练记录</div>
+            <div class="d">左侧填目标与故障类型，点「开始演练」。Toxiproxy 守护没起来时平台会自动拉起。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><div class="left"><span class="panel-title">历史演练</span><span class="section-sub">{{ runs.length }} 次</span></div></div>
+          <div v-if="runs.length" class="hist">
+            <div v-for="r in runs" :key="r.id" class="hrow">
+              <span class="hdot" :class="r.status"></span>
+              <div class="hmain">
+                <div class="hline"><b>{{ r.name }}</b><span class="chip">{{ toxicLabel(r.toxic_type) }}</span></div>
+                <div class="hsub mono">{{ r.target_url }}</div>
+                <div class="hcmp">{{ r.observed.baseline_ms ?? '—' }}ms → {{ r.observed.fault_ms ?? '—' }}ms</div>
+              </div>
+              <el-tag size="small" :type="r.status === 'passed' ? 'success' : r.status === 'skipped' ? 'info' : 'danger'">{{ r.status }}</el-tag>
+            </div>
+          </div>
+          <div v-else class="empty" style="padding:18px"><div class="t">暂无历史</div></div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { fmtTime } from '../status'
+import PageHeader from '../components/PageHeader.vue'
+import { Right, Bottom, CircleCheck, WarningFilled, Warning, Timer, Odometer, Connection, Grid } from '@element-plus/icons-vue'
 
 const pid = Number(useRoute().params.projectId)
 const name = ref(''); const targetUrl = ref(''); const toxicType = ref('latency')
@@ -83,7 +135,19 @@ const p = reactive<any>({ latency_ms: 800, jitter_ms: 0, rate_kbps: 64, timeout_
 const expMode = ref('completes'); const expMaxMs = ref(0)
 const running = ref(false); const runErr = ref(''); const runs = ref<any[]>([]); const latest = ref<any>(null)
 
+const loop = ['测直连基线', '注入故障', '对照预期', '清理代理']
+const toxicList = [
+  { key: 'latency', name: '延迟注入', icon: Timer },
+  { key: 'bandwidth', name: '带宽限制', icon: Odometer },
+  { key: 'timeout', name: '超时断连', icon: Connection },
+  { key: 'slicer', name: '分片延迟', icon: Grid },
+]
 function toxicLabel(t: string) { return ({ latency: '延迟', bandwidth: '限速', timeout: '断连', slicer: '分片' } as any)[t] || t }
+function barWidth(ms: number | null | undefined) {
+  if (!ms) return '4%'
+  const max = Math.max(latest.value?.observed?.baseline_ms || 0, latest.value?.observed?.fault_ms || 0, 1)
+  return Math.min(100, Math.round((ms / max) * 100)) + '%'
+}
 async function load() { const r = await api.listChaosRuns(pid); runs.value = r.runs; if (r.runs.length) latest.value = r.runs[0] }
 async function run() {
   running.value = true; runErr.value = ''
@@ -96,3 +160,58 @@ async function run() {
 }
 onMounted(load)
 </script>
+
+<style scoped>
+.loop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.loopstep {
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 8px; border-radius: 99px;
+  background: var(--surface); box-shadow: var(--shadow-xs); font-size: 12.5px; color: var(--ink-2); font-weight: 550;
+}
+.lnum {
+  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand-ink); font-size: 10.5px; font-weight: 700;
+}
+.larrow { color: var(--ink-4); font-size: 13px; }
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); gap: 18px; align-items: start; }
+@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.side { display: flex; flex-direction: column; gap: 18px; }
+.toxics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
+@media (max-width: 700px) { .toxics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.toxic {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px;
+  border: none; border-radius: 11px; background: var(--surface-2); cursor: pointer;
+  font-family: inherit; font-size: 12.5px; color: var(--ink-2); font-weight: 550;
+  transition: all .18s var(--ease);
+}
+.toxic .el-icon { font-size: 18px; color: var(--ink-3); }
+.toxic:hover { background: #eef2f8; }
+.toxic.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px #bcd3f8; }
+.toxic.on .el-icon { color: var(--brand); }
+.params { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.params .el-input-number { width: 120px; }
+.expect { width: 100%; }
+.lname { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.ltarget { font-size: 11.5px; color: var(--ink-3); word-break: break-all; margin: 2px 0 14px; }
+.compare { display: flex; flex-direction: column; gap: 6px; }
+.cbar { background: var(--surface-2); border-radius: 11px; padding: 12px 14px; }
+.cval { font-size: 24px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cval span { font-size: 12px; color: var(--ink-3); margin-left: 3px; font-weight: 500; }
+.clabel { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.clabel i { font-style: normal; margin-left: 6px; color: var(--ink-2); }
+.ctrack { height: 7px; border-radius: 99px; background: #e9ecf1; margin-top: 9px; overflow: hidden; }
+.cfill { height: 100%; border-radius: 99px; transition: width .6s var(--ease-out); }
+.cfill.base { background: linear-gradient(90deg, #9dc2f7, var(--brand)); }
+.cfill.fault { background: linear-gradient(90deg, #f3b5ae, var(--danger)); }
+.carrow { text-align: center; color: var(--ink-4); font-size: 14px; }
+.hist { display: flex; flex-direction: column; }
+.hrow { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; }
+.hrow + .hrow { box-shadow: inset 0 1px 0 var(--line-soft); }
+.hdot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; flex-shrink: 0; background: var(--ink-4); }
+.hdot.passed { background: var(--ok); }
+.hdot.failed { background: var(--danger); }
+.hmain { flex: 1; min-width: 0; }
+.hline { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.hline b { font-weight: 600; }
+.hsub { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hcmp { font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+</style>

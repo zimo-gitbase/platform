@@ -1,75 +1,133 @@
 <template>
   <div>
-    <PageHeader crumb="PLATFORM · ELEMENTS" title="元素库" sub="按被测网站的结构组织：左侧导航树切换视图；每个页面都有的页头/导航归入「全局框架」只存一份，各视图默认只看自己的内容；元素带文字说明，并可在页面截图上按编号定位。" />
-    <el-card style="margin-bottom:16px">
-      <div class="page-title" style="font-size:16px">自动抓取（平台自己驱动浏览器）</div>
-      <p class="dim" style="margin:8px 0 12px">填被测系统入口地址，平台会自己打开浏览器：有登录页就用下面账号自动登录，然后像真人一样逐个点击菜单、页签、按钮，把每个切换出来的视图都单独抓成一页存进元素库，同时保存该视图的截图。删除/退出/保存/提交这类危险按钮不会点。抓取在后台进行，下面会实时显示正在抓哪个视图，新页面会实时出现在左侧导航树里。注意：超时是整个任务的总上限（含环境补齐）；首次抓取要下载约 300MB 浏览器环境，建议把超时设到 900 秒以上，或先把环境装好再抓。</p>
-      <el-form :inline="true">
-        <el-form-item label="入口地址"><el-input v-model="crawl.url" placeholder="http://127.0.0.1:9000" style="width:250px" /></el-form-item>
-        <el-form-item label="登录账号"><el-input v-model="crawl.username" placeholder="没有登录可留空" style="width:150px" /></el-form-item>
-        <el-form-item label="登录密码"><el-input v-model="crawlPwd" type="password" show-password style="width:150px" /></el-form-item>
-        <el-form-item label="最多页数"><el-input-number v-model="crawl.maxPages" :min="1" :max="100" style="width:120px" /></el-form-item>
-        <el-form-item label="超时（秒）"><el-input-number v-model="crawl.timeoutSeconds" :min="30" :max="1800" :step="30" style="width:130px" /></el-form-item>
-        <el-button type="primary" @click="startCrawl" :loading="starting" :disabled="jobStatus === 'running'">开始自动抓取</el-button>
-      </el-form>
-      <div v-if="startErr" class="err">{{ startErr }}</div>
-      <div v-if="jobVisible" class="crawl-panel">
-        <div class="crawl-head">
-          <el-tag :type="statusTagType" size="small">{{ statusLabel }}</el-tag>
-          <span class="crawl-counts">已抓 <b>{{ pagesDone }}</b> 页（上限 {{ crawl.maxPages }}）· 已入库 <b>{{ elementsDone }}</b> 个元素 · 已用时 {{ elapsed }} 秒<span v-if="jobStatus === 'running'"> / 超时上限 {{ crawl.timeoutSeconds }} 秒</span></span>
+    <PageHeader crumb="准备资产 · 元素库" title="元素库"
+      sub="按被测网站的结构组织：左侧导航树切换视图；页头 / 导航这类每个页面都有的部分归入「全局框架」只存一份；元素带文字说明，并可在截图上按编号定位。">
+      <el-button @click="copyToken"><el-icon><Key /></el-icon>复制登录 Token</el-button>
+      <el-button type="danger" plain :disabled="!pages.length" @click="removeAll">
+        <el-icon><Delete /></el-icon>删除全部元素
+      </el-button>
+    </PageHeader>
+
+    <!-- ============ 自动抓取 ============ -->
+    <div class="panel crawler">
+      <div class="panel-head">
+        <div class="left">
+          <span class="panel-title">自动抓取</span>
+          <span class="section-sub">平台自己驱动浏览器，逐个点开菜单与页签</span>
+        </div>
+        <el-tag v-if="jobVisible" size="small" :type="statusTagType">{{ statusLabel }}</el-tag>
+      </div>
+      <div class="crawlform">
+        <div class="cf">
+          <label>入口地址</label>
+          <el-input v-model="crawl.url" placeholder="http://127.0.0.1:9000" />
+        </div>
+        <div class="cf">
+          <label>登录账号</label>
+          <el-input v-model="crawl.username" placeholder="没有登录可留空" />
+        </div>
+        <div class="cf">
+          <label>登录密码</label>
+          <el-input v-model="crawlPwd" type="password" show-password placeholder="没有登录可留空" />
+        </div>
+        <div class="cf narrow">
+          <label>最多页数</label>
+          <el-input-number v-model="crawl.maxPages" :min="1" :max="100" controls-position="right" />
+        </div>
+        <div class="cf narrow">
+          <label>超时（秒）</label>
+          <el-input-number v-model="crawl.timeoutSeconds" :min="30" :max="1800" :step="30" controls-position="right" />
+        </div>
+        <el-button type="primary" @click="startCrawl" :loading="starting" :disabled="jobStatus === 'running'">
+          <el-icon><VideoPlay /></el-icon>开始抓取
+        </el-button>
+      </div>
+      <p class="panel-note" style="margin-top:10px">
+        有登录页会用上面的账号自动登录，然后像真人一样点击菜单 / 页签 / 按钮，把每个视图单独抓成一页。删除 / 退出 / 保存 / 提交这类危险按钮不会点。首次抓取要下载约 300MB 浏览器环境，建议超时设到 900 秒以上。
+      </p>
+      <div v-if="startErr" class="callout danger" style="margin-top:10px">{{ startErr }}</div>
+
+      <div v-if="jobVisible" class="jobpanel">
+        <div class="jstats">
+          <div class="jstat"><b>{{ pagesDone }}</b><span>已抓页数 / 上限 {{ crawl.maxPages }}</span></div>
+          <div class="jstat"><b>{{ elementsDone }}</b><span>已入库元素</span></div>
+          <div class="jstat"><b>{{ elapsed }}</b><span>秒<template v-if="jobStatus === 'running'"> / 上限 {{ crawl.timeoutSeconds }}</template></span></div>
           <el-button v-if="jobStatus === 'running'" size="small" type="danger" plain @click="stopCrawl">停止抓取</el-button>
         </div>
-        <div v-if="jobStatus === 'running'" class="crawl-current">当前视图：<span class="crawl-url">{{ currentView || currentUrl || '正在打开浏览器…' }}</span><span v-if="currentView && currentUrl" class="dim"> （{{ currentUrl }}）</span></div>
-        <div v-if="jobMessage" :class="{ err: jobStatus === 'error' }">{{ jobMessage }}</div>
+        <div v-if="jobStatus === 'running'" class="jcurrent">
+          <span class="spin"></span>当前视图：<b>{{ currentView || currentUrl || '正在打开浏览器…' }}</b>
+          <span v-if="currentView && currentUrl" class="dim">（{{ currentUrl }}）</span>
+        </div>
+        <div v-if="jobMessage" :class="['callout', jobStatus === 'error' ? 'danger' : 'plain']" style="margin-top:8px">{{ jobMessage }}</div>
         <div ref="logBox" class="crawl-log">
           <div v-for="(line, i) in logLines" :key="i" :class="line.kind">{{ line.text }}</div>
         </div>
       </div>
-    </el-card>
-    <el-card>
+    </div>
+
+    <!-- ============ 元素库 ============ -->
+    <div class="panel library">
       <div class="lib-layout">
-        <div class="lib-nav">
-          <div class="lib-nav-head">网站导航（{{ pages.length }} 个视图）</div>
-          <el-button type="danger" plain size="small" style="margin-bottom:10px" :disabled="!pages.length" @click="removeAll">一键删除全部元素（{{ pages.length }} 个视图 · {{ totalElementCount }} 个元素）</el-button>
+        <aside class="lib-nav">
+          <div class="navhead">
+            <span>网站导航</span>
+            <span class="dim">{{ pages.length }} 个视图</span>
+          </div>
           <el-tree v-if="pages.length" ref="treeRef" :data="treeData" node-key="key"
                    :props="{ label: 'label', children: 'children' }" default-expand-all
                    highlight-current @node-click="onTreeClick">
             <template #default="{ data }">
               <span class="tree-label">{{ data.label }}</span>
-              <el-tag v-if="data.count" size="small" type="info" class="tree-count">{{ data.count }} 元素</el-tag>
+              <el-tag v-if="data.count" size="small" type="info" class="tree-count">{{ data.count }}</el-tag>
             </template>
           </el-tree>
-          <el-empty v-else description="还没有页面：用上方自动抓取，或在目标页面打开浏览器插件同步" :image-size="60" />
-        </div>
-        <div class="lib-detail">
+          <div v-else class="empty" style="padding:26px 12px">
+            <div class="art"><el-icon :size="20"><Grid /></el-icon></div>
+            <div class="t">还没有页面</div>
+            <div class="d">用上方自动抓取，或在目标页面打开浏览器插件同步。</div>
+          </div>
+        </aside>
+
+        <section class="lib-detail">
+          <!-- 全局框架 -->
           <template v-if="sharedSel">
             <div class="detail-head">
-              <div class="detail-crumb">全局框架（每个页面都有的部分）</div>
-              <div class="detail-url">{{ sharedSel.base }} · {{ sharedSel.count }} 个共有元素 · 这些元素只存一份，各视图里默认不再重复显示</div>
+              <div>
+                <div class="dcrumb">全局框架</div>
+                <div class="durl">{{ sharedSel.base }} · {{ sharedSel.count }} 个共有元素 · 只存一份，各视图默认不重复显示</div>
+              </div>
             </div>
-            <el-form :inline="true">
-              <el-form-item label="页面类名"><el-input v-model="pageName" placeholder="如 Layout（英文）" style="width:150px" /></el-form-item>
-              <el-form-item label="用例标题"><el-input v-model="title" placeholder="留空自动生成" style="width:200px" /></el-form-item>
-              <el-button type="primary" @click="generate" :disabled="!selected.length">用选中元素生成 UI 用例</el-button>
-            </el-form>
-            <div v-if="msg" :class="{ err: isErr }" style="margin:6px 0">{{ msg }}</div>
+            <div class="genbar">
+              <div class="gfield"><label>页面类名</label><el-input v-model="pageName" placeholder="如 Layout" /></div>
+              <div class="gfield"><label>用例标题</label><el-input v-model="title" placeholder="留空自动生成" /></div>
+              <el-button type="primary" :disabled="!selected.length" @click="generate">
+                <el-icon><MagicStick /></el-icon>用选中元素生成 UI 用例
+              </el-button>
+            </div>
+            <div v-if="msg" :class="['callout', isErr ? 'danger' : 'plain']" style="margin:10px 0">{{ msg }}</div>
             <div v-for="g in regionGroups" :key="g.region" class="region-block">
               <div class="region-title">{{ g.region }}<span class="dim"> · {{ g.elements.length }} 个元素</span></div>
               <el-table :data="g.elements" size="small" :row-class-name="rowClass" @row-click="onRowClick" @selection-change="(s: any[]) => onGroupSelect(g.region, s)">
                 <el-table-column type="selection" width="44" />
-                <el-table-column label="#" width="46"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
-                <el-table-column label="说明（这是什么）" min-width="170"><template #default="s">{{ describe(s.row) }}</template></el-table-column>
+                <el-table-column label="#" width="52"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
+                <el-table-column label="说明（这是什么）" min-width="180"><template #default="s">{{ describe(s.row) }}</template></el-table-column>
                 <el-table-column label="元素名" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
-                <el-table-column label="最佳定位" min-width="220"><template #default="s">{{ best(s.row) }}</template></el-table-column>
-                <el-table-column label="状态" width="90"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status }}</el-tag></template></el-table-column>
+                <el-table-column label="最佳定位" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
+                <el-table-column label="状态" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? '有效' : '已失效' }}</el-tag></template></el-table-column>
               </el-table>
             </div>
           </template>
+
+          <!-- 具体页面 -->
           <template v-else-if="currentPage">
             <div class="detail-head">
-              <div class="detail-crumb">{{ currentPage.name || currentPage.title || '未命名页面' }}</div>
-              <div class="detail-url">{{ currentPage.url }} · 本页内容 {{ ownCount }} 个元素<span v-if="sharedCount">（另有 {{ sharedCount }} 个全局元素已归入「全局框架」）</span><span v-if="currentPage.updated_at"> · 更新于 {{ currentPage.updated_at.slice(0, 19).replace('T', ' ') }}</span></div>
+              <div>
+                <div class="dcrumb">{{ currentPage.name || currentPage.title || '未命名页面' }}</div>
+                <div class="durl">{{ currentPage.url }} · 本页内容 {{ ownCount }} 个元素<span v-if="sharedCount">（另有 {{ sharedCount }} 个全局元素已归入「全局框架」）</span><span v-if="currentPage.updated_at"> · 更新于 {{ currentPage.updated_at.slice(0, 19).replace('T', ' ') }}</span></div>
+              </div>
+              <el-button size="small" type="danger" plain @click="removePage"><el-icon><Delete /></el-icon>删除此页</el-button>
             </div>
+
             <div v-if="stateGroup.length > 1" class="state-tabs">
               <span class="dim">同页状态：</span>
               <el-button v-for="t in stateGroup" :key="t.id" size="small"
@@ -77,50 +135,77 @@
                          @click="selectPage(t.id)">{{ t.id === stateGroup[0].id ? '本页' : stateLabel(t) }}</el-button>
               <span class="dim">弹窗打开时底层页面会被盖住，在这里切换查看本页与每个弹窗各自的截图。</span>
             </div>
+
             <div v-if="currentPage.has_shot" class="shot-panel">
               <div class="shot-wrap">
                 <img v-if="shotUrl" :src="shotUrl" class="shot-img" alt="视图截图" />
                 <div v-for="m in markers" :key="m.id" class="marker" :class="{ active: m.id === activeId }"
                      :style="{ left: m.left + '%', top: m.top + '%' }" @click="activate(m.id, true)">{{ m.num }}</div>
               </div>
-              <div class="dim" style="margin-top:6px">这是抓取这一刻的页面截图，编号与下面列表一一对应：点图上的编号，或点列表里的行，就能确认某个元素到底是哪一个。<span v-if="coveredCount">本视图另有 {{ coveredCount }} 个元素被弹窗遮挡（列表里已置灰、不打编号），切到上方「本页」状态即可看到它们。</span></div>
+              <div class="shot-note">
+                抓取这一刻的页面截图，编号与下面列表一一对应：点图上的编号，或点列表里的行，就能确认某个元素是哪一个。
+                <span v-if="coveredCount">本视图另有 {{ coveredCount }} 个元素被弹窗遮挡（列表里已置灰、不打编号）。</span>
+              </div>
             </div>
-            <el-form :inline="true">
-              <el-form-item label="页面类名"><el-input v-model="pageName" placeholder="如 Login（英文）" style="width:150px" /></el-form-item>
-              <el-form-item label="用例标题"><el-input v-model="title" placeholder="留空自动生成" style="width:200px" /></el-form-item>
-              <el-form-item label="显示全局元素"><el-switch v-model="includeShared" /></el-form-item>
-              <el-form-item label="代码引擎"><el-select v-model="genLanguage" style="width:190px"><el-option label="Python（pytest · 旧）" value="py" /><el-option label="TypeScript（Playwright · 新）" value="ts" /></el-select></el-form-item>
-              <el-button type="primary" @click="generate" :disabled="!selected.length">用选中元素生成 UI 用例</el-button>
+
+            <div class="genbar">
+              <div class="gfield"><label>页面类名</label><el-input v-model="pageName" placeholder="如 Login" /></div>
+              <div class="gfield"><label>用例标题</label><el-input v-model="title" placeholder="留空自动生成" /></div>
+              <div class="gfield narrow"><label>代码引擎</label>
+                <el-select v-model="genLanguage">
+                  <el-option label="TypeScript（Playwright）" value="ts" />
+                  <el-option label="Python（pytest）" value="py" />
+                </el-select>
+              </div>
+              <div class="gswitch"><span>显示全局元素</span><el-switch v-model="includeShared" /></div>
+              <el-button type="primary" :disabled="!selected.length" @click="generate">
+                <el-icon><MagicStick /></el-icon>用选中元素生成
+              </el-button>
               <el-button @click="generateWholePage">整页生成用例</el-button>
-              <el-button type="danger" plain @click="removePage">删除此页</el-button>
-              <el-button @click="copyToken">复制我的登录 Token（粘到插件里）</el-button>
-            </el-form>
-            <div v-if="msg" :class="{ err: isErr }" style="margin:6px 0">{{ msg }}</div>
+            </div>
+            <div v-if="msg" :class="['callout', isErr ? 'danger' : 'plain']" style="margin:10px 0">{{ msg }}</div>
+
             <div v-for="g in regionGroups" :key="g.region" class="region-block">
               <div class="region-title">{{ g.region }}<span class="dim"> · {{ g.elements.length }} 个元素</span></div>
               <el-table :data="g.elements" size="small" :row-class-name="rowClass" @row-click="onRowClick" @selection-change="(s: any[]) => onGroupSelect(g.region, s)">
                 <el-table-column type="selection" width="44" />
-                <el-table-column label="#" width="46"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
-                <el-table-column label="说明（这是什么）" min-width="170"><template #default="s"><span :id="'elrow-' + s.row.id">{{ describe(s.row) }}</span><el-tag v-if="s.row.covered" size="small" type="info" style="margin-left:6px">被弹窗遮挡</el-tag></template></el-table-column>
+                <el-table-column label="#" width="52"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
+                <el-table-column label="说明（这是什么）" min-width="180">
+                  <template #default="s">
+                    <span :id="'elrow-' + s.row.id">{{ describe(s.row) }}</span>
+                    <el-tag v-if="s.row.covered" size="small" type="info" style="margin-left:6px">被弹窗遮挡</el-tag>
+                  </template>
+                </el-table-column>
                 <el-table-column label="元素名" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
-                <el-table-column label="最佳定位" min-width="220"><template #default="s">{{ best(s.row) }}</template></el-table-column>
-                <el-table-column label="状态" width="90"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status }}</el-tag></template></el-table-column>
+                <el-table-column label="最佳定位" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
+                <el-table-column label="状态" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? '有效' : '已失效' }}</el-tag></template></el-table-column>
               </el-table>
             </div>
-            <el-empty v-if="!detailRows.length" description="这个页面还没有内容元素（可能只有全局框架元素）" :image-size="60" />
+            <div v-if="!detailRows.length" class="empty">
+              <div class="art"><el-icon :size="20"><Grid /></el-icon></div>
+              <div class="t">这个页面还没有内容元素</div>
+              <div class="d">可能只有全局框架元素，打开上方「显示全局元素」看看。</div>
+            </div>
           </template>
-          <el-empty v-else description="从左侧导航树选择一个视图，查看它的元素" :image-size="70" />
-        </div>
+
+          <div v-else class="empty">
+            <div class="art"><el-icon :size="22"><Grid /></el-icon></div>
+            <div class="t">从左侧选一个视图</div>
+            <div class="d">选中后这里会显示该视图的截图、元素列表与生成入口。</div>
+          </div>
+        </section>
       </div>
-    </el-card>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { api, getToken, fetchPageShot } from '../api'
 import PageHeader from '../components/PageHeader.vue'
+import { Key, Delete, VideoPlay, MagicStick, Grid } from '@element-plus/icons-vue'
 const route = useRoute(); const router = useRouter()
 const pid = Number(route.params.projectId)
 const pages = ref<any[]>([]); const sharedGroupsData = ref<any[]>([])
@@ -438,34 +523,91 @@ async function copyToken() {
 onMounted(load)
 onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeObjectURL(shotUrl.value) })
 </script>
+
 <style scoped>
-.crawl-panel { margin-top: 14px; border-top: 1px solid #eef1f6; padding-top: 12px }
-.crawl-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
-.crawl-counts { color: #3c4043; font-size: 13px }
-.crawl-current { margin-top: 8px; font-size: 13px; color: #3c4043; word-break: break-all }
-.crawl-url { color: #1a73e8 }
-.crawl-log { margin-top: 10px; max-height: 190px; overflow-y: auto; background: #f8f9fb; border: 1px solid #eef1f6; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.9; color: #3c4043 }
-.crawl-log .dim { color: #80868b }
-.crawl-log .ok { color: #137333 }
-.crawl-log .err { color: #b3261e }
-.lib-layout { display: flex; gap: 18px; align-items: flex-start }
-.lib-nav { width: 300px; flex: none; border-right: 1px solid #eef1f6; padding-right: 14px; max-height: 720px; overflow-y: auto }
-.lib-nav-head { font-weight: 600; margin-bottom: 10px; color: #202124 }
-.tree-label { font-size: 13.5px }
-.tree-count { margin-left: 8px }
-.lib-detail { flex: 1; min-width: 0 }
-.detail-head { margin-bottom: 10px }
-.detail-crumb { font-size: 16px; font-weight: 600; color: #202124; word-break: break-all }
-.detail-url { font-size: 12.5px; color: #80868b; word-break: break-all; margin-top: 2px }
-.region-block { margin-top: 14px }
-.region-title { font-weight: 600; color: #202124; padding: 6px 10px; background: #f8f9fb; border: 1px solid #eef1f6; border-radius: 8px; margin-bottom: 6px }
-.shot-panel { margin: 10px 0 14px }
-.shot-wrap { position: relative; width: 100%; border: 1px solid #dfe3ea; border-radius: 10px; overflow: hidden; background: #f1f3f4 }
-.shot-img { display: block; width: 100% }
-.marker { position: absolute; transform: translate(-50%, -50%); min-width: 19px; height: 19px; padding: 0 3px; border-radius: 10px; background: rgba(26, 115, 232, .88); color: #fff; font-size: 11.5px; font-weight: 600; line-height: 19px; text-align: center; cursor: pointer; border: 1.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.3); z-index: 2 }
-.marker.active { background: #d93025; transform: translate(-50%, -50%) scale(1.35); z-index: 3 }
-.num-badge { display: inline-block; min-width: 19px; height: 19px; padding: 0 3px; border-radius: 10px; background: #e8f0fe; color: #1a73e8; font-size: 11.5px; font-weight: 600; line-height: 19px; text-align: center }
-:deep(.row-active td) { background: #fdecea !important }
-:deep(.row-covered td) { opacity: .45 }
-.state-tabs { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 4px 0 10px }
+.crawler { margin-bottom: 18px; }
+.crawlform { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.cf { flex: 1; min-width: 150px; }
+.cf.narrow { flex: 0 0 128px; min-width: 110px; }
+.cf label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.jobpanel { margin-top: 16px; padding-top: 16px; box-shadow: inset 0 1px 0 var(--line-soft); }
+.jstats { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.jstat b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.jstat span { font-size: 11.5px; color: var(--ink-3); margin-left: 6px; }
+.jcurrent {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 12px;
+  border-radius: 10px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12.5px;
+  word-break: break-all;
+}
+.jcurrent b { font-weight: 600; }
+.spin {
+  width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(26,115,232,.3);
+  border-top-color: var(--brand); animation: spin .8s linear infinite; flex-shrink: 0;
+}
+.crawl-log {
+  margin-top: 10px; max-height: 190px; overflow-y: auto; border-radius: 10px;
+  background: var(--surface-2); padding: 10px 12px; font-size: 12.5px; line-height: 1.9;
+  color: var(--ink-2); font-family: "SF Mono", ui-monospace, monospace;
+}
+.crawl-log .dim { color: var(--ink-3); }
+.crawl-log .ok { color: #14682f; }
+.crawl-log .err { color: var(--danger); }
+
+.library { padding: 0; overflow: hidden; }
+.lib-layout { display: flex; align-items: stretch; }
+.lib-nav {
+  width: 292px; flex: none; padding: 18px 14px; background: var(--surface-2);
+  max-height: 760px; overflow-y: auto;
+}
+.navhead {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 12px; font-weight: 600; color: var(--ink-3); letter-spacing: .02em;
+  margin: 0 4px 10px;
+}
+.tree-label { font-size: 13px; }
+.tree-count { margin-left: 8px; }
+.lib-detail { flex: 1; min-width: 0; padding: 20px 22px; }
+.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.dcrumb { font-size: 17px; font-weight: 650; letter-spacing: -.015em; color: var(--ink); word-break: break-all; }
+.durl { font-size: 12px; color: var(--ink-3); word-break: break-all; margin-top: 3px; line-height: 1.6; }
+.genbar {
+  display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+  padding: 14px; border-radius: 12px; background: var(--surface-2);
+}
+.gfield { flex: 1; min-width: 140px; }
+.gfield.narrow { flex: 0 0 170px; }
+.gfield label { display: block; font-size: 11.5px; font-weight: 600; color: var(--ink-3); margin-bottom: 5px; }
+.gswitch { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); padding-bottom: 6px; }
+.state-tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; font-size: 12px; }
+.shot-panel { margin: 0 0 14px; }
+.shot-wrap {
+  position: relative; width: 100%; max-height: 44vh; overflow: auto; border-radius: 12px;
+  background: #eef1f5; box-shadow: inset 0 0 0 1px var(--line);
+}
+.shot-img { display: block; width: 100%; }
+.marker {
+  position: absolute; transform: translate(-50%, -50%); min-width: 19px; height: 19px; padding: 0 3px;
+  border-radius: 10px; background: rgba(26,115,232,.9); color: #fff; font-size: 11px; font-weight: 600;
+  line-height: 19px; text-align: center; cursor: pointer; border: 1.5px solid #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 2; transition: transform .16s var(--ease);
+}
+.marker:hover { transform: translate(-50%, -50%) scale(1.15); }
+.marker.active { background: var(--danger); transform: translate(-50%, -50%) scale(1.35); z-index: 3; }
+.shot-note { font-size: 11.5px; color: var(--ink-3); line-height: 1.65; margin-top: 8px; }
+.num-badge {
+  display: inline-block; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand-ink); font-size: 11px; font-weight: 650;
+  line-height: 20px; text-align: center;
+}
+.region-block { margin-top: 16px; }
+.region-title {
+  font-size: 12px; font-weight: 650; color: var(--ink-2); letter-spacing: .02em;
+  padding: 0 2px 6px;
+}
+:deep(.row-active td) { background: #fdecea !important; }
+:deep(.row-covered td) { opacity: .45; }
+@media (max-width: 1100px) {
+  .lib-layout { flex-direction: column; }
+  .lib-nav { width: auto; max-height: 280px; }
+}
 </style>

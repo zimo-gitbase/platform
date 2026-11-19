@@ -1,75 +1,111 @@
 <template>
   <div>
-    <div class="page-title">⚡ 性能检查</div>
-    <p class="dim">两种检查：<b>k6 接口压测</b>（协议级，阈值判定 p95 与错误率）；<b>Lighthouse 前端预算</b>（性能分与关键指标采样）。目标必须在项目白名单内（allowed_hosts 或本机/内网地址）；并发上限 200 VU、时长上限 300 秒；阈值未达标会自动建性能缺陷（去重）。与被测系统同机运行时，结果只作回归趋势参考。</p>
-    <el-card class="section">
-      <el-form label-width="110px" style="max-width:760px">
-        <el-form-item label="检查类型">
-          <el-radio-group v-model="kind">
-            <el-radio-button value="k6">k6 接口压测</el-radio-button>
-            <el-radio-button value="lighthouse">Lighthouse 前端预算</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="目标 URL">
-          <el-input v-model="targetUrl" placeholder="如 http://127.0.0.1:8000/api/health/ 或页面地址" />
-        </el-form-item>
-        <template v-if="kind === 'k6'">
-          <el-form-item label="方法">
-            <el-select v-model="method" style="width:140px"><el-option label="GET" value="GET" /><el-option label="POST" value="POST" /></el-select>
+    <PageHeader crumb="执行与验证 · 性能检查" title="性能检查"
+      sub="k6 做协议级压测（p95 与错误率双阈值），Lighthouse 做前端性能预算（性能分 / LCP / CLS / TBT）。阈值未达标会自动建性能缺陷并去重。">
+      <el-tag v-if="latest" :type="statusType(latest.status)" size="large">{{ statusLabel(latest.status) }}</el-tag>
+    </PageHeader>
+
+    <div class="cols">
+      <div class="panel">
+        <div class="panel-head"><div class="left"><span class="panel-title">新建检查</span></div></div>
+        <div class="seg">
+          <button class="segbtn" :class="{ on: kind === 'k6' }" @click="kind = 'k6'">
+            <el-icon><Odometer /></el-icon><b>k6 接口压测</b><i>协议级 · 并发与阈值</i>
+          </button>
+          <button class="segbtn" :class="{ on: kind === 'lighthouse' }" @click="kind = 'lighthouse'">
+            <el-icon><Monitor /></el-icon><b>Lighthouse</b><i>前端性能预算</i>
+          </button>
+        </div>
+
+        <el-form label-position="top" style="margin-top:18px">
+          <el-form-item label="目标 URL">
+            <el-input v-model="targetUrl" placeholder="http://127.0.0.1:8000/api/health/ 或页面地址" />
           </el-form-item>
-          <el-form-item label="并发 VU">
-            <el-input-number v-model="vus" :min="1" :max="200" />
-            <span class="dim" style="margin-left:10px">时长（秒）</span>
-            <el-input-number v-model="durationS" :min="5" :max="300" style="margin-left:8px" />
+          <template v-if="kind === 'k6'">
+            <div class="formgrid">
+              <el-form-item label="方法">
+                <el-select v-model="method"><el-option label="GET" value="GET" /><el-option label="POST" value="POST" /></el-select>
+              </el-form-item>
+              <el-form-item label="并发 VU"><el-input-number v-model="vus" :min="1" :max="200" /></el-form-item>
+              <el-form-item label="时长（秒）"><el-input-number v-model="durationS" :min="5" :max="300" /></el-form-item>
+            </div>
+            <div class="threshold">
+              <div class="th-title">通过阈值</div>
+              <div class="th-row">
+                <span>p95 不超过</span><el-input-number v-model="p95Ms" :min="1" controls-position="right" /><span>ms</span>
+                <span class="divider"></span>
+                <span>错误率不超过</span><el-input-number v-model="errPct" :min="0" :max="100" :step="0.5" controls-position="right" /><span>%</span>
+              </div>
+            </div>
+          </template>
+          <el-form-item v-else label="性能分预算">
+            <el-input-number v-model="minScore" :min="0" :max="100" />
+            <span class="dim" style="margin-left:8px">分（0–100，低于即未达标）</span>
           </el-form-item>
-          <el-form-item label="阈值">
-            <span class="dim">p95 不超过</span>
-            <el-input-number v-model="p95Ms" :min="1" style="margin:0 8px" />
-            <span class="dim">ms；错误率不超过</span>
-            <el-input-number v-model="errPct" :min="0" :max="100" :step="0.5" style="margin:0 8px" />
-            <span class="dim">%</span>
-          </el-form-item>
-        </template>
-        <el-form-item v-else label="性能分预算">
-          <el-input-number v-model="minScore" :min="0" :max="100" />
-          <span class="dim" style="margin-left:8px">分（0-100，低于即未达标）</span>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="running" @click="run">开始检查</el-button>
-          <span v-if="running" class="dim" style="margin-left:10px">执行中，压测按设定时长运行，请稍候…</span>
-        </el-form-item>
-      </el-form>
-    </el-card>
-    <el-card class="section" v-if="latest">
-      <div class="page-title" style="font-size:16px">最近一次结果
-        <el-tag size="small" :type="statusType(latest.status)" style="margin-left:8px">{{ statusLabel(latest.status) }}</el-tag>
-        <router-link v-if="latest.defect" :to="'/defect/' + latest.defect.id" style="margin-left:10px;font-size:13px">已建缺陷 {{ latest.defect.code }}</router-link>
+          <el-button type="primary" size="large" style="width:100%" :loading="running" @click="run">
+            {{ running ? '检查中，请稍候…' : '开始检查' }}
+          </el-button>
+          <p class="panel-note" style="margin-top:10px">目标须在项目白名单内（本机 / 内网默认允许）。并发上限 200 VU、时长上限 300 秒；与被测系统同机运行时，结果只作回归趋势参考。</p>
+        </el-form>
       </div>
-      <p class="dim">{{ latest.target_url }}</p>
-      <div v-for="b in latest.breaches" :key="b" style="color:#d93025">⛔ {{ b }}</div>
-      <el-descriptions :column="4" border size="small" style="margin-top:8px" v-if="Object.keys(latest.metrics).length">
-        <el-descriptions-item v-for="(v, k) in latest.metrics" :key="k" :label="metricLabel(String(k))">{{ v }}</el-descriptions-item>
-      </el-descriptions>
-      <p class="dim" v-if="latest.note" style="margin-top:8px">{{ latest.note }}</p>
-    </el-card>
-    <el-card class="section" v-if="runs.length">
-      <div class="page-title" style="font-size:16px">历史记录</div>
-      <el-table :data="runs" size="small">
-        <el-table-column prop="created_at" label="时间" width="170"><template #default="s">{{ fmtTime(s.row.created_at) }}</template></el-table-column>
-        <el-table-column label="类型" width="110"><template #default="s">{{ s.row.kind === 'k6' ? 'k6 压测' : 'Lighthouse' }}</template></el-table-column>
-        <el-table-column prop="target_url" label="目标" min-width="220" />
-        <el-table-column label="结果" width="90"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
-        <el-table-column label="关键指标" min-width="220"><template #default="s">{{ brief(s.row) }}</template></el-table-column>
-        <el-table-column label="缺陷" width="100"><template #default="s"><router-link v-if="s.row.defect" :to="'/defect/' + s.row.defect.id">{{ s.row.defect.code }}</router-link></template></el-table-column>
-      </el-table>
-    </el-card>
+
+      <div class="side">
+        <div class="panel" v-if="latest">
+          <div class="panel-head">
+            <div class="left"><span class="panel-title">最近一次结果</span></div>
+            <el-tag :type="statusType(latest.status)">{{ statusLabel(latest.status) }}</el-tag>
+          </div>
+          <div class="target mono">{{ latest.target_url }}</div>
+          <div v-for="b in latest.breaches" :key="b" class="callout danger" style="margin-top:8px">
+            <el-icon class="ico"><WarningFilled /></el-icon>{{ b }}
+          </div>
+          <div class="metrics" v-if="Object.keys(latest.metrics).length">
+            <div v-for="(v, k) in latest.metrics" :key="k" class="metric" :class="metricTone(String(k), v)">
+              <div class="m-label">{{ metricLabel(String(k)) }}</div>
+              <div class="m-num">{{ formatMetric(String(k), v) }}</div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <router-link v-if="latest.defect" :to="'/defect/' + latest.defect.id" class="chip">已建缺陷 {{ latest.defect.code }}</router-link>
+            <span class="dim">{{ fmtTime(latest.created_at) }}</span>
+          </div>
+          <p class="panel-note" v-if="latest.note" style="margin-top:8px">{{ latest.note }}</p>
+        </div>
+        <div class="panel" v-else>
+          <div class="empty">
+            <div class="art"><el-icon :size="22"><TrendCharts /></el-icon></div>
+            <div class="t">还没有检查结果</div>
+            <div class="d">左侧填目标与阈值，点「开始检查」。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><div class="left"><span class="panel-title">历史记录</span><span class="section-sub">{{ runs.length }} 次</span></div></div>
+          <div v-if="runs.length" class="hist">
+            <div v-for="r in runs" :key="r.id" class="hrow">
+              <span class="hdot" :class="r.status"></span>
+              <div class="hmain">
+                <div class="hline"><b>{{ r.kind === 'k6' ? 'k6 压测' : 'Lighthouse' }}</b><span class="dim">{{ fmtTime(r.created_at) }}</span></div>
+                <div class="hsub mono">{{ r.target_url }}</div>
+                <div class="hmetrics">{{ brief(r) }}</div>
+              </div>
+              <el-tag size="small" :type="statusType(r.status)">{{ statusLabel(r.status) }}</el-tag>
+            </div>
+          </div>
+          <div v-else class="empty" style="padding:20px"><div class="t">暂无历史</div></div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { fmtTime, statusLabel, statusType } from '../status'
+import PageHeader from '../components/PageHeader.vue'
+import { Odometer, Monitor, WarningFilled, TrendCharts } from '@element-plus/icons-vue'
 
 const pid = Number(useRoute().params.projectId)
 const kind = ref('k6'); const targetUrl = ref(''); const method = ref('GET')
@@ -78,9 +114,22 @@ const minScore = ref(90)
 const running = ref(false); const runs = ref<any[]>([]); const latest = ref<any>(null)
 
 function metricLabel(k: string) {
-  return ({ p95_ms: 'p95(ms)', avg_ms: '平均(ms)', max_ms: '最大(ms)', error_rate: '错误率', requests: '请求数',
-            vus: 'VU', duration_s: '时长(s)', performance_score: '性能分', lcp_ms: 'LCP(ms)', cls: 'CLS',
-            tbt_ms: 'TBT(ms)', interactive_ms: '可交互(ms)' } as any)[k] || k
+  return ({ p95_ms: 'p95', avg_ms: '平均耗时', max_ms: '最大耗时', error_rate: '错误率', requests: '请求数',
+            vus: '并发 VU', duration_s: '时长', performance_score: '性能分', lcp_ms: 'LCP', cls: 'CLS',
+            tbt_ms: 'TBT', interactive_ms: '可交互' } as any)[k] || k
+}
+function formatMetric(k: string, v: any) {
+  if (k === 'error_rate') return (Number(v) * 100).toFixed(2) + '%'
+  if (['p95_ms', 'avg_ms', 'max_ms', 'lcp_ms', 'tbt_ms', 'interactive_ms'].includes(k)) return v + ' ms'
+  if (k === 'duration_s') return v + ' s'
+  if (k === 'cls') return Number(v).toFixed(3)
+  return v
+}
+function metricTone(k: string, v: any) {
+  if (k === 'error_rate') return Number(v) > errPct.value / 100 ? 'bad' : 'good'
+  if (k === 'p95_ms') return Number(v) > p95Ms.value ? 'bad' : 'good'
+  if (k === 'performance_score') return Number(v) < minScore.value ? 'bad' : 'good'
+  return ''
 }
 function brief(r: any) {
   const m = r.metrics || {}
@@ -100,3 +149,52 @@ async function run() {
 }
 onMounted(load)
 </script>
+
+<style scoped>
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 18px; align-items: start; }
+@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.side { display: flex; flex-direction: column; gap: 18px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.segbtn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px;
+  border: none; border-radius: 12px; background: var(--surface-2); cursor: pointer;
+  font-family: inherit; color: var(--ink-2); transition: all .18s var(--ease); position: relative;
+}
+.segbtn .el-icon { font-size: 18px; color: var(--ink-3); margin-bottom: 4px; }
+.segbtn b { font-size: 13.5px; font-weight: 600; }
+.segbtn i { font-style: normal; font-size: 11.5px; color: var(--ink-3); }
+.segbtn:hover { background: #f1f4f9; }
+.segbtn.on { background: var(--brand-soft); color: var(--brand-ink); box-shadow: inset 0 0 0 1px #bcd3f8; }
+.segbtn.on .el-icon { color: var(--brand); }
+.segbtn.on::after {
+  content: ''; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--brand); box-shadow: 0 0 0 3px rgba(26,115,232,.16);
+}
+.formgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.threshold {
+  background: var(--surface-2); border-radius: 12px; padding: 12px 14px; margin-bottom: 18px;
+}
+.th-title { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-bottom: 8px; }
+.th-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-2); }
+.th-row .el-input-number { width: 118px; }
+.th-row .divider { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+.target { font-size: 12px; color: var(--ink-3); word-break: break-all; margin-bottom: 4px; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.metric { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.m-label { font-size: 11px; color: var(--ink-3); }
+.m-num { font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.metric.good .m-num { color: var(--ok); }
+.metric.bad .m-num { color: var(--danger); }
+.hist { display: flex; flex-direction: column; }
+.hrow { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; }
+.hrow + .hrow { box-shadow: inset 0 1px 0 var(--line-soft); }
+.hdot { width: 7px; height: 7px; border-radius: 50%; margin-top: 6px; flex-shrink: 0; background: var(--ink-4); }
+.hdot.passed, .hdot.completed { background: var(--ok); }
+.hdot.failed, .hdot.error { background: var(--danger); }
+.hmain { flex: 1; min-width: 0; }
+.hline { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.hline b { font-weight: 600; }
+.hline .dim { font-size: 11.5px; font-weight: 400; }
+.hsub { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.hmetrics { font-size: 12px; color: var(--ink-2); margin-top: 3px; }
+</style>

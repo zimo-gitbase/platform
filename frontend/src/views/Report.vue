@@ -1,77 +1,219 @@
 <template>
   <div v-if="r">
-    <PageHeader crumb="PLATFORM · REPORT" :title="'测试报告 · ' + r.project.key + ' ' + r.project.name" sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。" />
-    <el-row :gutter="12">
-      <el-col :span="6"><el-card>需求总数<h1>{{ r.counts.requirements }}</h1></el-card></el-col>
-      <el-col :span="6"><el-card>用例总数<h1>{{ r.counts.testcases }}</h1></el-card></el-col>
-      <el-col :span="6"><el-card>执行总数<h1>{{ r.counts.executions }}</h1></el-card></el-col>
-      <el-col :span="6"><el-card>BUG 总数<h1>{{ r.counts.defects }}</h1></el-card></el-col>
-    </el-row>
-    <el-card style="margin-top:16px">
-      <h3>执行结果</h3>
-      <p>通过 <el-tag size="small" type="success">{{ r.executions.passed }}</el-tag>
-         失败 <el-tag size="small" type="danger">{{ r.executions.failed }}</el-tag>
-         通过率 {{ Math.round(r.executions.pass_rate * 100) }}%</p>
-      <el-progress :percentage="Math.round(r.executions.pass_rate * 100)" :stroke-width="8" :show-text="false" color="#188038" style="max-width:520px" />
-      <h3>需求覆盖率</h3>
-      <p>{{ r.coverage.covered }}/{{ r.coverage.requirements }}（{{ Math.round(r.coverage.rate * 100) }}%）</p>
-      <el-progress :percentage="Math.round(r.coverage.rate * 100)" :stroke-width="8" :show-text="false" color="#1a73e8" style="max-width:520px" />
-      <h3>缺陷分布</h3>
-      <p><el-tag v-for="(n, s) in r.defects_by_status" :key="s" size="small" :type="statusType(String(s))" style="margin-right:8px">{{ statusLabel(String(s)) }} · {{ n }}</el-tag>
-         <span v-if="!Object.keys(r.defects_by_status).length" style="color:#80868b">暂无缺陷</span></p>
-      <p v-if="r.orphan_defects.length">孤儿 BUG（未关联需求）：{{ r.orphan_defects.map((d:any)=>d.code).join('、') }}</p>
-    </el-card>
-    <el-card style="margin-top:16px" v-if="r.flaky_cases && r.flaky_cases.length">
-      <h3>🎲 Flaky 用例（结果翻转，已隔离）</h3>
-      <p style="color:#80868b;font-size:12.5px">同一用例在相同用例/代码版本下既通过又失败过，说明用例本身不稳定。这类用例仍照常执行、结果照实记录，但失败不再自动建 BUG，也不会被改判为通过；请优先排查用例的等待、数据与环境依赖。</p>
-      <el-table :data="r.flaky_cases" size="small">
-        <el-table-column label="用例" min-width="200"><template #default="s">{{ s.row.code }} {{ s.row.title }}</template></el-table-column>
-        <el-table-column label="通过" width="80"><template #default="s">{{ s.row.passed }}</template></el-table-column>
-        <el-table-column label="失败" width="80"><template #default="s">{{ s.row.failed }}</template></el-table-column>
-        <el-table-column label="翻转率" width="90"><template #default="s">{{ Math.round(s.row.flip_rate * 100) }}%</template></el-table-column>
-      </el-table>
-    </el-card>
-    <el-card style="margin-top:16px">
-      <h3>最近执行结果</h3>
-      <el-table :data="r.recent_results" size="small">
-        <el-table-column label="用例" min-width="200"><template #default="s">{{ s.row.testcase_code }} {{ s.row.testcase_title }}</template></el-table-column>
-        <el-table-column label="用例版本" width="90"><template #default="s">v{{ s.row.testcase_version }}</template></el-table-column>
-        <el-table-column label="代码版本" width="90"><template #default="s">v{{ s.row.code_version }}</template></el-table-column>
-        <el-table-column label="结果" width="90"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
-        <el-table-column label="关联需求（快照）" min-width="140"><template #default="s">{{ s.row.requirement_refs.map((q:any)=>q.code + ' v' + q.version).join('、') }}</template></el-table-column>
-        <el-table-column label="时间" width="170"><template #default="s">{{ fmtTime(s.row.created_at) }}</template></el-table-column>
-      </el-table>
-    </el-card>
-    <el-card style="margin-top:16px" v-if="r.trends">
-      <h3>近 14 天趋势</h3>
-      <div class="trendwrap">
-        <div v-for="d in r.trends.days" :key="d.date" class="trendcol"
-             :title="d.date + '：执行 ' + d.total + '，通过 ' + d.passed + '，失败 ' + d.failed + '，新建 BUG ' + d.defects_created">
-          <div class="trendnum">{{ d.total || '' }}</div>
-          <div class="trendbarbox"><div class="trendbar" :style="{ height: ((d.pass_rate ?? 0) * 100) + '%' }"></div></div>
-          <div class="trendlabel">{{ d.date.slice(5) }}</div>
-          <div class="trendrate">{{ d.pass_rate === null ? '—' : Math.round(d.pass_rate * 100) + '%' }}</div>
+    <PageHeader :crumb="'质量结论 · ' + r.project.key" :title="'测试报告 · ' + r.project.name"
+      sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。先看结论，再看趋势，最后下钻到用例。">
+      <el-button @click="$router.push('/matrix/' + r.project.id)"><el-icon><Share /></el-icon>追溯矩阵</el-button>
+      <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>全流程测试</el-button>
+    </PageHeader>
+
+    <!-- 一眼看到结论 -->
+    <div class="verdict" :class="health.tone">
+      <div class="v-ico"><el-icon :size="20"><component :is="health.icon" /></el-icon></div>
+      <div class="v-body">
+        <div class="v-title">{{ health.title }}</div>
+        <div class="v-desc">{{ health.desc }}</div>
+      </div>
+    </div>
+
+    <div class="grid grid-4 stagger">
+      <div class="stat">
+        <div class="stat-label">需求总数</div>
+        <div class="stat-num">{{ r.counts.requirements }}</div>
+        <div class="stat-foot">覆盖率 {{ Math.round(r.coverage.rate * 100) }}%</div>
+      </div>
+      <div class="stat">
+        <div class="stat-label">用例总数</div>
+        <div class="stat-num">{{ r.counts.testcases }}</div>
+        <div class="stat-foot">接口 / UI / App</div>
+      </div>
+      <div class="stat" :class="passTone">
+        <div class="stat-label">执行通过率</div>
+        <div class="stat-num" :class="passTone">{{ Math.round(r.executions.pass_rate * 100) }}%</div>
+        <div class="stat-foot">{{ r.executions.passed }} 通过 / {{ r.executions.failed }} 失败 · 共 {{ r.counts.executions }} 次</div>
+      </div>
+      <div class="stat" :class="{ danger: openDefects > 0 }">
+        <div class="stat-label">BUG 总数</div>
+        <div class="stat-num" :class="{ danger: openDefects > 0 }">{{ r.counts.defects }}</div>
+        <div class="stat-foot">未关闭 {{ openDefects }} 个</div>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="panel">
+        <div class="panel-head"><div class="left"><span class="panel-title">执行与覆盖</span></div></div>
+        <div class="bars">
+          <div class="barrow">
+            <div class="blabel"><span>执行通过率</span><b>{{ Math.round(r.executions.pass_rate * 100) }}%</b></div>
+            <div class="btrack"><div class="bfill ok" :style="{ width: Math.round(r.executions.pass_rate * 100) + '%' }"></div></div>
+            <div class="bfoot">通过 {{ r.executions.passed }} · 失败 {{ r.executions.failed }} · 跳过 {{ r.executions.skipped ?? 0 }}</div>
+          </div>
+          <div class="barrow">
+            <div class="blabel"><span>需求覆盖率</span><b>{{ Math.round(r.coverage.rate * 100) }}%</b></div>
+            <div class="btrack"><div class="bfill brand" :style="{ width: Math.round(r.coverage.rate * 100) + '%' }"></div></div>
+            <div class="bfoot">{{ r.coverage.covered }}/{{ r.coverage.requirements }} 条需求已挂用例</div>
+          </div>
+          <div class="barrow">
+            <div class="blabel"><span>缺陷分布</span></div>
+            <div class="defchips">
+              <span v-for="(n, s) in r.defects_by_status" :key="s" class="dchip" :class="statusType(String(s))">
+                {{ statusLabel(String(s)) }}<b>{{ n }}</b>
+              </span>
+              <span v-if="!Object.keys(r.defects_by_status).length" class="dim">暂无缺陷</span>
+            </div>
+            <div v-if="r.orphan_defects.length" class="bfoot err">孤儿 BUG（未关联需求）：{{ r.orphan_defects.map((d:any)=>d.code).join('、') }}</div>
+          </div>
         </div>
       </div>
-      <p style="color:#80868b;font-size:12.5px">柱高是当天通过率，柱顶数字是当天执行总数；期间共执行 {{ r.trends.days.reduce((a: number, d: any) => a + d.total, 0) }} 次，新建 BUG {{ r.trends.days.reduce((a: number, d: any) => a + d.defects_created, 0) }} 个。</p>
-    </el-card>
+
+      <div class="panel" v-if="r.trends">
+        <div class="panel-head">
+          <div class="left"><span class="panel-title">近 14 天趋势</span></div>
+          <span class="section-sub">柱高 = 当天通过率</span>
+        </div>
+        <div class="trendwrap">
+          <div v-for="d in r.trends.days" :key="d.date" class="trendcol"
+               :title="d.date + '：执行 ' + d.total + '，通过 ' + d.passed + '，失败 ' + d.failed + '，新建 BUG ' + d.defects_created">
+            <div class="trendnum" :class="{ zero: !d.total }">{{ d.total || '' }}</div>
+            <div class="trendbarbox">
+              <div class="trendbar" :class="{ empty: d.pass_rate === null, low: d.pass_rate !== null && d.pass_rate < 0.7 }"
+                   :style="{ height: ((d.pass_rate ?? 0) * 100) + '%' }"></div>
+            </div>
+            <div class="trendlabel">{{ d.date.slice(5) }}</div>
+            <div class="trendrate" :class="{ zero: d.pass_rate === null }">{{ d.pass_rate === null ? '—' : Math.round(d.pass_rate * 100) + '%' }}</div>
+          </div>
+        </div>
+        <div class="trendfoot">
+          期间共执行 <b>{{ r.trends.days.reduce((a: number, d: any) => a + d.total, 0) }}</b> 次，新建 BUG
+          <b>{{ r.trends.days.reduce((a: number, d: any) => a + d.defects_created, 0) }}</b> 个。
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:18px" v-if="r.flaky_cases && r.flaky_cases.length">
+      <div class="panel-head">
+        <div class="left"><span class="panel-title">Flaky 用例</span><span class="section-sub">同版本结果翻转，已隔离</span></div>
+        <el-tag type="warning" size="small">{{ r.flaky_cases.length }} 个</el-tag>
+      </div>
+      <div class="callout warn" style="margin-bottom:12px">
+        <el-icon class="ico"><WarningFilled /></el-icon>
+        <span>同一用例在相同用例 / 代码版本下既通过又失败过，说明用例本身不稳定。这类用例仍照常执行、结果照实记录，但失败不再自动建 BUG，也不会被改判为通过；请优先排查等待、数据与环境依赖。</span>
+      </div>
+      <el-table :data="r.flaky_cases" size="small">
+        <el-table-column label="用例" min-width="240"><template #default="s"><span class="mono">{{ s.row.code }}</span> {{ s.row.title }}</template></el-table-column>
+        <el-table-column label="通过" width="90"><template #default="s"><span class="num-ok">{{ s.row.passed }}</span></template></el-table-column>
+        <el-table-column label="失败" width="90"><template #default="s"><span class="num-bad">{{ s.row.failed }}</span></template></el-table-column>
+        <el-table-column label="翻转率" width="110"><template #default="s"><b>{{ Math.round(s.row.flip_rate * 100) }}%</b></template></el-table-column>
+      </el-table>
+    </div>
+
+    <div class="panel" style="margin-top:18px">
+      <div class="panel-head">
+        <div class="left"><span class="panel-title">最近执行结果</span></div>
+        <span class="section-sub">带用例 / 代码版本与需求快照</span>
+      </div>
+      <el-table :data="r.recent_results" size="small">
+        <el-table-column label="用例" min-width="220">
+          <template #default="s"><span class="mono">{{ s.row.testcase_code }}</span> {{ s.row.testcase_title }}</template>
+        </el-table-column>
+        <el-table-column label="用例版本" width="90"><template #default="s"><span class="chip">v{{ s.row.testcase_version }}</span></template></el-table-column>
+        <el-table-column label="代码版本" width="90"><template #default="s"><span class="chip">v{{ s.row.code_version }}</span></template></el-table-column>
+        <el-table-column label="结果" width="92"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
+        <el-table-column label="关联需求（快照）" min-width="160"><template #default="s">{{ s.row.requirement_refs.map((q:any)=>q.code + ' v' + q.version).join('、') || '—' }}</template></el-table-column>
+        <el-table-column label="时间" width="170"><template #default="s"><span class="dim">{{ fmtTime(s.row.created_at) }}</span></template></el-table-column>
+      </el-table>
+      <div v-if="!r.recent_results.length" class="empty"><div class="t">还没有执行记录</div><div class="d">到「测试计划」跑一次批量执行。</div></div>
+    </div>
   </div>
 </template>
+
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel, fmtTime } from '../status'
 import PageHeader from '../components/PageHeader.vue'
+import { Share, Promotion, CircleCheck, WarningFilled, InfoFilled } from '@element-plus/icons-vue'
+
 const r = ref<any>(null); const route = useRoute()
+const openDefects = computed(() => {
+  if (!r.value) return 0
+  const closed = ['fixed', 'verified', 'closed']
+  return Object.entries(r.value.defects_by_status || {}).filter(([s]) => !closed.includes(s)).reduce((a, [, n]: any) => a + n, 0)
+})
+const passTone = computed(() => {
+  if (!r.value) return ''
+  const p = r.value.executions.pass_rate
+  return p >= 0.9 ? '' : p >= 0.7 ? 'warn' : 'danger'
+})
+const health = computed(() => {
+  if (!r.value) return { tone: 'plain', icon: InfoFilled, title: '', desc: '' }
+  const rate = r.value.executions.pass_rate
+  const cov = r.value.coverage.rate
+  if (r.value.counts.executions === 0) {
+    return { tone: 'plain', icon: InfoFilled, title: '还没有执行数据', desc: '先去「测试计划」跑一次批量执行，报告才有可判断的依据。' }
+  }
+  if (rate >= 0.9 && openDefects.value === 0 && cov >= 0.8) {
+    return { tone: 'ok', icon: CircleCheck, title: '整体健康', desc: `通过率 ${Math.round(rate * 100)}%，需求覆盖 ${Math.round(cov * 100)}%，无未关闭缺陷。可以进入发布评审。` }
+  }
+  if (rate < 0.7 || openDefects.value > 0) {
+    return { tone: 'bad', icon: WarningFilled, title: '需要处理后再判断', desc: `通过率 ${Math.round(rate * 100)}%，未关闭缺陷 ${openDefects.value} 个。先看下方失败用例与对应 BUG。` }
+  }
+  return { tone: 'warn', icon: InfoFilled, title: '有条件可用', desc: `通过率 ${Math.round(rate * 100)}%，需求覆盖 ${Math.round(cov * 100)}%。建议补齐覆盖缺口后再发布。` }
+})
 onMounted(async () => { r.value = await api.report(Number(route.params.projectId)) })
 </script>
+
 <style scoped>
-.trendwrap { display: flex; gap: 6px; align-items: flex-end; margin-top: 10px; }
+.verdict {
+  display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--r-lg);
+  background: var(--surface); box-shadow: var(--shadow-sm); margin-bottom: 18px;
+}
+.v-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; }
+.verdict.ok .v-ico { background: var(--ok-soft); color: var(--ok); }
+.verdict.warn .v-ico { background: var(--warn-soft); color: var(--warn); }
+.verdict.bad .v-ico { background: var(--danger-soft); color: var(--danger); }
+.verdict.plain .v-ico { background: var(--surface-2); color: var(--ink-3); }
+.v-title { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.v-desc { font-size: 12.8px; color: var(--ink-2); margin-top: 2px; line-height: 1.6; }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; margin-top: 18px; align-items: start; }
+@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+
+.bars { display: flex; flex-direction: column; gap: 20px; }
+.blabel { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+.blabel b { font-size: 17px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.btrack { height: 9px; border-radius: 99px; background: var(--line-soft); overflow: hidden; }
+.bfill { height: 100%; border-radius: 99px; transition: width .7s var(--ease-out); }
+.bfill.ok { background: linear-gradient(90deg, #62c98a, var(--ok)); }
+.bfill.brand { background: linear-gradient(90deg, #86b6f7, var(--brand)); }
+.bfoot { font-size: 11.5px; color: var(--ink-3); margin-top: 6px; }
+.defchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.dchip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 99px;
+  font-size: 12.5px; background: var(--surface-2); color: var(--ink-2);
+}
+.dchip b { font-size: 13px; font-weight: 700; }
+.dchip.danger { background: var(--danger-soft); color: #a3211a; }
+.dchip.warning { background: var(--warn-soft); color: #8a5200; }
+.dchip.success { background: var(--ok-soft); color: #14682f; }
+.dchip.info { background: #f0f2f5; color: var(--ink-2); }
+
+.trendwrap { display: flex; gap: 6px; align-items: flex-end; padding-top: 4px; }
 .trendcol { flex: 1; text-align: center; min-width: 0; }
-.trendbarbox { height: 110px; display: flex; align-items: flex-end; background: #f8f9fa; border-radius: 8px; overflow: hidden; }
-.trendbar { width: 100%; background: #1a73e8; border-radius: 8px 8px 0 0; min-height: 2px; transition: height .3s; }
-.trendnum { font-size: 12px; color: #3c4043; height: 16px; }
-.trendlabel { font-size: 11px; color: #80868b; margin-top: 4px; }
-.trendrate { font-size: 11px; color: #188038; }
+.trendnum { font-size: 11px; color: var(--ink-2); height: 15px; font-variant-numeric: tabular-nums; }
+.trendnum.zero { color: transparent; }
+.trendbarbox { height: 118px; display: flex; align-items: flex-end; background: var(--surface-2); border-radius: 7px; overflow: hidden; }
+.trendbar {
+  width: 100%; background: linear-gradient(180deg, #86b6f7, var(--brand)); border-radius: 7px 7px 0 0;
+  min-height: 3px; transition: height .6s var(--ease-out);
+}
+.trendbar.low { background: linear-gradient(180deg, #f0a09a, var(--danger)); }
+.trendbar.empty { background: #e9ecf1; }
+.trendlabel { font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
+.trendrate { font-size: 10.5px; color: #14682f; font-weight: 600; }
+.trendrate.zero { color: var(--ink-4); font-weight: 400; }
+.trendfoot { margin-top: 12px; font-size: 11.5px; color: var(--ink-3); }
+.trendfoot b { color: var(--ink-2); }
+.num-ok { color: var(--ok); font-weight: 600; }
+.num-bad { color: var(--danger); font-weight: 600; }
 </style>
