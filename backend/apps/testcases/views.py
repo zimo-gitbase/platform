@@ -72,3 +72,44 @@ def cleanup_testdata_view(request, project_id: int):
         return fail("run_id 或 batch_id 必填")
     deleted, _ = qs.delete()
     return ok({"deleted_batches": deleted})
+
+
+@csrf_exempt
+def coverage_jobs_view(request, project_id: int):
+    """POST：启动「未覆盖需求补齐用例」任务；GET：列出该项目最近任务。"""
+    from apps.projects.models import Project
+    from . import coverage
+    from .models import CoverageJob
+    project = get_object_or_404(Project, id=project_id)
+    if request.method == "GET":
+        jobs = CoverageJob.objects.filter(project=project)[:20]
+        return ok({"jobs": [coverage.serialize(j) for j in jobs]})
+    data = parse_body(request)
+    job = coverage.start_job(project, mode=data.get("mode", "rule"),
+                             per_requirement=data.get("per_requirement", 1),
+                             ai_limit=data.get("ai_limit", 0),
+                             only_uncovered=bool(data.get("only_uncovered", True)),
+                             target=data.get("target", ""),
+                             user=current_operator(request))
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "project.coverage_backfill", "coverage_job", job.id,
+              {"project_id": project.id, "mode": job.mode, "per_requirement": job.per_requirement})
+    return ok(coverage.serialize(job), status=201)
+
+
+def coverage_job_detail(request, job_id: int):
+    from . import coverage
+    from .models import CoverageJob
+    job = get_object_or_404(CoverageJob, id=job_id)
+    return ok(coverage.serialize(job))
+
+
+@csrf_exempt
+def coverage_job_cancel(request, job_id: int):
+    from . import coverage
+    from .models import CoverageJob
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    job = get_object_or_404(CoverageJob, id=job_id)
+    coverage.cancel_job(job)
+    return ok(coverage.serialize(job))

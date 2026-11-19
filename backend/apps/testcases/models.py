@@ -35,3 +35,22 @@ class TestDataBatch(TimeStampedModel):
     count = models.PositiveIntegerField()
     records = models.JSONField(default=list)
     created_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+
+
+class CoverageJob(TimeStampedModel):
+    """需求覆盖补齐任务：把「未覆盖需求」批量生成用例（规则快补 / AI 深化）。"""
+    STATUS = [("running", "运行中"), ("done", "已完成"), ("failed", "失败"), ("cancelled", "已取消")]
+    MODE = [("rule", "规则补齐"), ("llm", "AI 深化")]
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="coverage_jobs")
+    mode = models.CharField(max_length=10, choices=MODE, default="rule")
+    per_requirement = models.PositiveIntegerField(default=1)   # 每个需求生成几条（规则模式）
+    ai_limit = models.PositiveIntegerField(default=0)          # AI 模式最多深化多少条需求
+    only_uncovered = models.BooleanField(default=True)
+    target = models.CharField(max_length=12, default="uncovered")  # uncovered / thin / all
+    status = models.CharField(max_length=12, choices=STATUS, default="running")
+    total = models.PositiveIntegerField(default=0)
+    processed = models.PositiveIntegerField(default=0)
+    created_cases = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    finished_at = models.DateTimeField(null=True, blank=True)

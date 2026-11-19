@@ -2,6 +2,9 @@
   <div>
     <PageHeader crumb="质量结论 · 追溯矩阵" title="追溯矩阵"
       sub="每条需求覆盖了哪些用例、产生了哪些 BUG，一屏看清。点编号进详情，未覆盖的会标红。">
+      <el-button type="primary" :loading="backfillBusy" @click="backfillDlg = true">
+        <el-icon><MagicStick /></el-icon>补齐未覆盖需求
+      </el-button>
       <el-button :loading="exporting" @click="exportCsv"><el-icon><Download /></el-icon>导出 CSV</el-button>
       <el-button @click="$router.push('/report/' + route.params.projectId)"><el-icon><DataAnalysis /></el-icon>测试报告</el-button>
     </PageHeader>
@@ -26,6 +29,42 @@
         </div>
       </div>
     </div>
+
+    <el-dialog v-model="backfillDlg" title="补齐未覆盖需求" width="560px">
+      <p class="panel-note" style="margin-bottom:14px">
+        对当前未覆盖的 {{ Math.max(0, (data.coverage?.requirements || 0) - (data.coverage?.covered || 0)) }} 条需求批量生成用例。
+        规则模式秒级完成（每需求 1–3 条骨架）；AI 模式只处理用例不足的 N 条需求，生成带步骤与期望的结构化用例（LLM 失败自动回退规则版）。
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="模式">
+          <el-radio-group v-model="backfill.mode">
+            <el-radio-button value="rule">规则补齐（快）</el-radio-button>
+            <el-radio-button value="llm">AI 深化（前 N 条）</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="每需求生成条数">
+          <el-input-number v-model="backfill.per_requirement" :min="1" :max="5" />
+        </el-form-item>
+        <el-form-item v-if="backfill.mode === 'llm'" label="AI 深化需求数（其余走规则）">
+          <el-input-number v-model="backfill.ai_limit" :min="1" :max="100" />
+          <span class="dim" style="margin-left:8px">每条约 10–30 秒，建议先 10 条试水</span>
+        </el-form-item>
+      </el-form>
+      <div v-if="job" class="jobbox">
+        <el-progress :percentage="job.total ? Math.round(job.processed / job.total * 100) : 0" :stroke-width="8" />
+        <div class="jobmeta">
+          已处理 {{ job.processed }}/{{ job.total }} · 新建用例 {{ job.created_cases }}
+          <el-tag size="small" :type="job.status === 'done' ? 'success' : job.status === 'cancelled' ? 'info' : 'warning'">{{ job.status }}</el-tag>
+        </div>
+      </div>
+      <template #footer>
+        <el-button v-if="job && job.status === 'running'" type="danger" plain @click="cancelBackfill">取消</el-button>
+        <el-button @click="backfillDlg = false">关闭</el-button>
+        <el-button type="primary" :loading="backfillBusy" :disabled="job && job.status === 'running'" @click="startBackfill">
+          开始补齐
+        </el-button>
+      </template>
+    </el-dialog>
 
     <div class="panel">
       <div class="panel-head">
@@ -78,13 +117,46 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, exportTraceability } from '../api'
 import PageHeader from '../components/PageHeader.vue'
-import { DataAnalysis, Share, Search, WarningFilled, Download } from '@element-plus/icons-vue'
+import { DataAnalysis, Share, Search, WarningFilled, Download, MagicStick } from '@element-plus/icons-vue'
 
 const data = ref<any>({ rows: [] }); const route = useRoute(); const exporting = ref(false)
+const backfillDlg = ref(false); const backfillBusy = ref(false)
+const backfill = ref({ mode: 'rule', per_requirement: 1, ai_limit: 10 })
+const job = ref<any>(null)
+let pollTimer: any = null
+function stopPoll() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null } }
+async function startBackfill() {
+  backfillBusy.value = true
+  try {
+    const isLlm = backfill.value.mode === 'llm'
+    job.value = await api.createCoverageJob(Number(route.params.projectId), {
+      mode: backfill.value.mode, per_requirement: backfill.value.per_requirement,
+      ai_limit: backfill.value.ai_limit,
+      only_uncovered: !isLlm,
+      target: isLlm ? 'thin' : 'uncovered',
+    })
+    stopPoll()
+    pollTimer = setInterval(async () => {
+      try {
+        const j = await api.coverageJob(job.value.id)
+        job.value = j
+        if (j.status !== 'running') {
+          stopPoll(); await load()
+        }
+      } catch { /* 忽略轮询失败 */ }
+    }, 2000)
+  } catch (e: any) { alert(e.message) }
+  finally { backfillBusy.value = false }
+}
+async function cancelBackfill() {
+  if (!job.value) return
+  try { job.value = await api.cancelCoverageJob(job.value.id) } catch (e: any) { alert(e.message) }
+}
+async function load() { data.value = await api.matrix(Number(route.params.projectId)) }
 async function exportCsv() {
   exporting.value = true
   try { await exportTraceability(Number(route.params.projectId)) }
@@ -105,7 +177,8 @@ const rows = computed(() => {
     return (r.requirement.code + ' ' + r.requirement.title).toLowerCase().includes(k)
   })
 })
-onMounted(async () => { data.value = await api.matrix(Number(route.params.projectId)) })
+onMounted(async () => { await load() })
+onUnmounted(stopPoll)
 </script>
 
 <style scoped>
@@ -132,6 +205,8 @@ onMounted(async () => { data.value = await api.matrix(Number(route.params.projec
 .hero-stats { display: flex; gap: 18px; margin-top: 12px; flex-wrap: wrap; }
 .hs { font-size: 12px; color: var(--ink-3); }
 .hs b { font-size: 14px; color: var(--ink); margin-right: 4px; font-variant-numeric: tabular-nums; }
+.jobbox { margin-top: 6px; }
+.jobmeta { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--ink-2); }
 .reqlink { display: inline-flex; align-items: baseline; gap: 8px; color: var(--ink); font-weight: 550; }
 .reqlink:hover { color: var(--brand-ink); }
 .rcode { color: var(--ink-3); font-weight: 400; }
