@@ -23,7 +23,9 @@ def _llm_cases(req) -> list[dict] | None:
     body = version.content if version else req.title
     result = llm.chat_json(
         "你是资深测试工程师。根据需求生成 4-6 条测试用例，覆盖正向、异常、权限、边界。"
-        "只输出 JSON 数组，每项 {\"title\": \"用例标题\", \"kind\": \"api 或 ui 或 app\", "
+        "用例标题必须写成三段式：‘<被测对象> · <场景/条件> · <可观察预期>’（用 · 分隔），"
+        "例如‘同步码 · 输入 11 位超长码 · 拒绝绑定并提示长度限制’。"
+        "只输出 JSON 数组，每项 {\"title\": \"三段式标题\", \"kind\": \"api 或 ui 或 app\", "
         "\"step\": \"操作步骤\", \"expect\": \"预期结果\"}，不要输出其他文字。",
         f"需求标题：{req.title}\n需求内容：\n{body[:6000]}")
     if not isinstance(result, list) or not result:
@@ -49,16 +51,20 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
     else:
         selected = [tpl for tpl in TEMPLATES if kinds is None or tpl[0] in kinds]
         plan = [(tpl[1].format(title=req.title)[:300], "api", tpl[2], tpl[3]) for tpl in selected]
+    from apps.testcases.standard import normalize_case
     for title, kind, step, expect in plan:
-        if title in existing_titles:
+        norm = normalize_case(title, kind, steps=[{"action": step, "expected": expect}],
+                              preconditions=f"来源需求 {req.code} v{req.current_version}")
+        if norm["title"] in existing_titles:
             continue
         case = TestCase.objects.create(project=req.project, code=_next_code(req.project),
-                                       title=title, kind=kind, maintainer=user,
-                                       iteration=req.iteration, current_version=1, status="draft")
+                                       title=norm["title"], kind=kind, maintainer=user,
+                                       iteration=req.iteration, current_version=1, status="draft",
+                                       priority=norm["priority"], tags=["规则生成"])
         TestCaseVersion.objects.create(
             testcase=case, version_no=1,
-            preconditions=f"来源需求 {req.code} v{req.current_version}",
-            steps=[{"step": step, "expect": expect}], source="ai_generated", created_by=user)
+            preconditions=norm["preconditions"],
+            steps=norm["steps"], source="ai_generated", created_by=user)
         RequirementCaseLink.objects.create(requirement=req, requirement_version=req.current_version,
                                            testcase=case, testcase_version=1, created_by=user)
         created.append(case)

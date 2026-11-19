@@ -6,6 +6,34 @@
       <span class="chip">v{{ c.current_version }}</span>
     </PageHeader>
 
+    <div class="panel spec">
+      <div class="specmeta">
+        <span class="sm"><i>优先级</i><b class="prio" :class="c.priority?.toLowerCase()">{{ c.priority || 'P2' }}</b></span>
+        <span class="sm"><i>类型</i><b>{{ c.kind === 'api' ? '接口' : c.kind === 'ui' ? 'UI' : 'App' }}</b></span>
+        <span class="sm"><i>状态</i><b>{{ statusLabel(c.status) }}</b></span>
+        <span class="sm"><i>版本</i><b>v{{ c.current_version }}</b></span>
+        <span class="sm"><i>作者</i><b>{{ c.author || '—' }}</b></span>
+        <span class="sm" v-if="c.tags?.length"><i>标签</i><b>{{ c.tags.join(' / ') }}</b></span>
+      </div>
+      <div class="specblock">
+        <div class="sb-h">前置条件</div>
+        <p>{{ c.preconditions || '—' }}</p>
+      </div>
+      <div class="specblock">
+        <div class="sb-h">测试步骤</div>
+        <ol class="steps" v-if="c.steps?.length">
+          <li v-for="(s, i) in c.steps" :key="i">
+            <span class="snum">{{ i + 1 }}</span>
+            <div class="sbody">
+              <div class="saction">{{ s.action || s.step || '—' }}</div>
+              <div class="sexp">预期：{{ s.expected || s.expect || '—' }}</div>
+            </div>
+          </li>
+        </ol>
+        <p v-else class="dim">还没有步骤，建议补「操作 + 预期」后再评审。</p>
+      </div>
+    </div>
+
     <div class="cols">
       <div class="side">
         <div class="panel">
@@ -146,6 +174,20 @@ onMounted(load)
 </script>
 
 <style scoped>
+.spec { margin-bottom: 18px; }
+.specmeta { display: flex; flex-wrap: wrap; gap: 22px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+.sm { display: flex; flex-direction: column; gap: 2px; }
+.sm i { font-style: normal; font-size: 11px; color: var(--ink-3); }
+.sm b { font-size: 13.5px; font-weight: 600; }
+.prio.p0 { color: var(--danger); } .prio.p1 { color: var(--warn-ink); }
+.specblock { margin-top: 14px; }
+.sb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 6px; }
+.specblock p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.steps li { display: flex; gap: 10px; align-items: flex-start; }
+.snum { width: 20px; height: 20px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0; }
+.saction { font-size: 13.5px; color: var(--ink); }
+.sexp { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }

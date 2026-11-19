@@ -10,11 +10,19 @@ def _next_code(project) -> str:
 
 @transaction.atomic
 def create_testcase(project, title: str, kind: str = "api", user=None, steps=None,
-                    preconditions: str = "", requirement=None, iteration=None) -> TestCase:
-    case = TestCase.objects.create(project=project, code=_next_code(project), title=title, kind=kind,
-                                   maintainer=user, iteration=iteration, current_version=1, status="active")
-    TestCaseVersion.objects.create(testcase=case, version_no=1, preconditions=preconditions,
-                                   steps=steps or [], source="manual", created_by=user)
+                    preconditions: str = "", requirement=None, iteration=None,
+                    priority: str | None = None, tags: list | None = None,
+                    subject: str = "") -> TestCase:
+    from .standard import normalize_case
+    norm = normalize_case(title, kind, steps=steps, preconditions=preconditions,
+                          priority=priority, subject=subject)
+    case = TestCase.objects.create(project=project, code=_next_code(project),
+                                   title=norm["title"], kind=kind,
+                                   maintainer=user, iteration=iteration, current_version=1,
+                                   status="active", priority=norm["priority"], tags=tags or [])
+    TestCaseVersion.objects.create(testcase=case, version_no=1,
+                                   preconditions=norm["preconditions"],
+                                   steps=norm["steps"], source="manual", created_by=user)
     if requirement is not None:
         from apps.traceability.models import RequirementCaseLink
         RequirementCaseLink.objects.create(requirement=requirement,

@@ -283,7 +283,7 @@ class LLMIntegrationTest(DjangoTestCase):
         req_id = created[0]["id"]
         resp = self.post(f"/api/requirements/{req_id}/generate-cases", {})
         titles = [c["title"] for c in resp.json()["created"]]
-        self.assertIn("LLM生成-登录成功", titles)
+        self.assertTrue(any(t.startswith("LLM生成-登录成功") for t in titles), titles)
         # LLM 修复建议
         resp = self.post(f"/api/projects/{self.pid}/testcases/",
                          {"title": "必失败", "kind": "api", "requirement_id": req_id})

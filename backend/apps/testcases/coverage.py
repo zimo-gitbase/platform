@@ -34,14 +34,16 @@ def _uncovered_requirements(project):
 
 
 def _rule_specs(requirement, count: int) -> list[dict]:
+    from .standard import compose_title
     base = (requirement.title or requirement.code).split(" ", 1)[-1]
+    subject = f"{requirement.code} {base}"[:80]
     specs = [
-        {"title": f"{base} · 验收用例", "priority": "P0",
+        {"title": compose_title(subject, "正常流程", "行为与需求描述一致"), "priority": "P0",
          "steps": [{"action": f"按需求 {requirement.code} 逐条验证：{base}", "expected": "行为与需求描述一致"},
                    {"action": "记录实际结果与需求差异", "expected": "无差异或明确列出偏差"}]},
-        {"title": f"{base} · 异常与边界", "priority": "P1",
+        {"title": compose_title(subject, "异常与边界输入", "被明确拒绝且提示可理解"), "priority": "P1",
          "steps": [{"action": "构造非法/缺失/边界输入", "expected": "被明确拒绝且提示可理解，不出现 5xx"}]},
-        {"title": f"{base} · 权限校验", "priority": "P2",
+        {"title": compose_title(subject, "无权限访问", "403 或等价拒绝且不泄露数据"), "priority": "P2",
          "steps": [{"action": "用无权限账号访问", "expected": "403/等价拒绝，不泄露数据"}]},
     ]
     return specs[:max(1, count)]

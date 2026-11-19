@@ -178,15 +178,17 @@ def generate_cases_from_apis(request, project_id: int):
     from apps.codegen.services import generate_for_testcase
     created = []
     for api in project.discovered_apis.filter(id__in=api_ids):
-        default_title = f"{api.method} {api.path} 接口验证"
-        if not api.summary or api.summary.startswith("方法未声明"):
-            title = default_title + ("（方法未声明）" if api.method == "ANY" else "")
-        else:
-            title = api.summary
+        from apps.testcases.standard import compose_title
         strict = api.source == "openapi"
-        expect_text = "状态码 200（OpenAPI 契约）" if strict else "服务端非 5xx（源码扫描，契约待补）"
+        subject = f"接口 {api.method if api.method != 'ANY' else 'GET'} {api.path}"
+        scenario = (api.summary or "").strip()
+        if not scenario or scenario.startswith("方法未声明"):
+            scenario = "正常请求"
+        expect_text = "返回 2xx 且结构符合契约" if strict else "服务端未 5xx（契约待补）"
+        title = compose_title(subject, scenario, expect_text)
         case = create_testcase(project, title, kind="api", user=operator,
-                               steps=[{"step": f"{api.method} {api.path}", "expect": expect_text}])
+                               steps=[{"action": f"{api.method} {api.path} 发起请求", "expected": expect_text}],
+                               tags=["接口发现"], priority="P1")
         artifact_id = None
         if data.get("auto_code", True):
             artifact = generate_for_testcase(case, user=operator,

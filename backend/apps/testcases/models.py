@@ -12,6 +12,8 @@ class TestCase(TimeStampedModel):
     iteration = models.ForeignKey("projects.Iteration", null=True, blank=True, on_delete=models.SET_NULL)
     current_version = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=[("draft","草稿"),("active","启用"),("needs_review","待复核-受需求变更影响"),("disabled","停用")], default="draft")
+    priority = models.CharField(max_length=4, choices=[("P0","P0"),("P1","P1"),("P2","P2"),("P3","P3")], default="P2")
+    tags = models.JSONField(default=list, blank=True)
     class Meta:
         unique_together = ("project", "code")
 

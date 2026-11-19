@@ -66,8 +66,16 @@ def trace_for_testcase(case) -> dict:
             defects.append({"id": d.id, "code": d.code, "title": d.title, "status": d.status})
     codes = [{"id": a.id, "kind": a.kind, "file_path": a.file_path,
               "current_version": a.current_version, "status": a.status} for a in case.code_artifacts.all()]
+    version = case.versions.order_by("-version_no").first()
     return {"id": case.id, "project_id": case.project_id, "code": case.code, "title": case.title, "kind": case.kind,
             "status": case.status, "current_version": case.current_version,
+            "priority": case.priority, "tags": case.tags or [],
+            "author": case.maintainer.username if case.maintainer else "",
+            "created_at": case.created_at.isoformat() if case.created_at else None,
+            "preconditions": version.preconditions if version else "",
+            "steps": version.steps if version else [],
+            "test_data": version.test_data if version else {},
+            "version_source": version.source if version else "",
             "requirements": reqs, "defects": defects, "code_artifacts": codes}
 
 def trace_for_defect(defect) -> dict:
