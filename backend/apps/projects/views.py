@@ -402,6 +402,12 @@ def assistant_tool_view(request, project_id: int):
     return ok({"tool": name, "result": out, "available": TOOLS})
 
 
+def trend_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .trend import build as trend_build
+    return ok(trend_build(project, int(request.GET.get("days", 14))))
+
+
 def drift_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from .loop import drift

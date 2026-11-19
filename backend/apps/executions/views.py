@@ -36,6 +36,45 @@ def run_testcase_view(request, case_id: int):
         status="skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed"),
         evidence=evidence, attribution=attribution or {})
 
+    # 日志断言执行：证据里出现指定模式（默认视为不该出现），失败改判 product 类
+    try:
+        version = case.versions.filter(version_no=case.current_version).first()
+        log_spec = (version.test_data or {}).get("log_checks") if version else None
+        if not log_spec and isinstance(data.get("log"), dict):
+            log_spec = [data["log"]]
+        if log_spec:
+            from .logcheck import check_log
+            checks = []
+            for spec in log_spec if isinstance(log_spec, list) else [log_spec]:
+                if not isinstance(spec, dict) or not spec.get("path"):
+                    continue
+                try:
+                    res = check_log(spec["path"], spec.get("patterns") or [])
+                except ValueError as exc:
+                    checks.append({"path": spec.get("path"), "error": str(exc)})
+                    continue
+                bad = [r for r in res["results"] if r.get("count")]
+                checks.append({"path": spec["path"], "matched": sum(r.get("count", 0) for r in res["results"]),
+                               "expect": spec.get("expect", "absent"),
+                               "passed": (not bad) if spec.get("expect", "absent") == "absent" else bool(bad),
+                               "hits": [h for r in res["results"] for h in r.get("hits", [])][:5]})
+            if checks:
+                evidence = dict(result.evidence or {})
+                evidence["log_checks"] = checks
+                result.evidence = evidence
+                failed_logs = [c for c in checks if c.get("passed") is False]
+                if failed_logs and result.status == "passed":
+                    result.status = "failed"
+                    result.attribution = {"category": "product", "confidence": 0.8,
+                                          "reason": f"{len(failed_logs)} 条日志断言未通过",
+                                          "action": "检查日志中的异常/错误关键字，定位对应代码路径"}
+                result.save(update_fields=["evidence", "status", "attribution"])
+    except Exception as exc:
+        evidence = dict(result.evidence or {})
+        evidence["log_check_error"] = str(exc)[:300]
+        result.evidence = evidence
+        result.save(update_fields=["evidence"])
+
     # 数据断言执行：只读 SELECT，失败则把结果改判为 data 类失败
     try:
         from apps.executions.dbcheck import run_checks

@@ -1,5 +1,5 @@
 from django.shortcuts import get_object_or_404
-from apps.core.api import ok, parse_body
+from apps.core.api import ok, parse_body, current_operator
 from apps.projects.models import Project
 from . import assistant
 
@@ -15,5 +15,6 @@ def assistant_chat_view(request):
     if not question:
         raise ValueError("需要 question")
     project = get_object_or_404(Project, id=project_id)
-    result = assistant.ask(project, question, history=data.get("history") or [])
+    result = assistant.ask(project, question, history=data.get("history") or [],
+                       user=current_operator(request))
     return ok(result)

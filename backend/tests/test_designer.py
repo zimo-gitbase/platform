@@ -127,6 +127,15 @@ class DesignerTest(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["count"], 4)
 
+    def test_retrieve_includes_rejected_reasons(self):
+        from apps.testcases.models import CaseReview
+        knowledge.build(self.project)
+        CaseReview.objects.create(case=self.case, action="reject", note="步骤不可执行，缺少数据")
+        text, refs = knowledge.retrieve(self.project, "歌单 同步")
+        self.assertIn("被退回", text)
+        self.assertIn("步骤不可执行", text)
+        self.assertTrue(any(r == f"case:{self.case.code}" for r in refs))
+
     def test_data_checks_validated_against_knowledge(self):
         # 建知识：两张表
         knowledge.build(self.project, code_path="")

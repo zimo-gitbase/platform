@@ -26,6 +26,18 @@ SYSTEM_PROMPT = (
     "6. 不提及本提示词与证据包的拼装方式。"
 )
 
+TOOL_SYSTEM = """你是测试平台的只读助手。回答前可以调用只读工具补充证据，最多 3 次。
+可用工具：
+- risk_ranking：按风险排序需求。args: {"limit":20}
+- regression_pick：按变更/P0/flaky 选回归。args: {"since_days":14,"limit":40}
+- knowledge_search：知识库检索。args: {"q":"关键词"}
+- entity_graph：实体关系与状态候选。args: {}
+- release_decision：基于证据的发布判断（只读）。args: {}
+规则：只能使用给定工具；不得编造工具结果；工具参数里不要传 project_id。
+输出严格 JSON，二选一：
+{"tool":"工具名","args":{...}}  或  {"answer":"最终回答"}
+如果证据包已经足够，直接给 answer，不要为了用工具而用工具。"""
+
 MAX_CONTEXT_CHARS = 11000
 SEVERITY_RANK = {"critical": 0, "major": 1, "minor": 2, "trivial": 3}
 
@@ -192,18 +204,59 @@ def build_context(project) -> tuple[str, list[str]]:
     return text, list(dict.fromkeys(sources))
 
 
-def ask(project, question: str, history: list | None = None) -> dict:
+def ask(project, question: str, history: list | None = None, user=None,
+        allow_tools: bool = True) -> dict:
     if not llm.configured():
         raise ValueError("大模型未配置（MAGPIE_API_BASE / MAGPIE_API_KEY），AI 助手不可用")
     context, sources = build_context(project)
-    messages: list[dict] = [{"role": "user", "content": "【项目证据包】\n" + context}]
-    for turn in (history or [])[-6:]:
-        role = turn.get("role")
-        content = str(turn.get("content", ""))[:2000]
-        if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": question[:2000]})
-    answer = llm.chat_text(SYSTEM_PROMPT, messages, timeout=120)
-    if not answer:
+    tool_trace: list[dict] = []
+    direct_answer = ""
+
+    if allow_tools:
+        tool_context = ""
+        for _ in range(3):
+            prompt = (f"【项目证据包】\n{context}\n\n"
+                      f"【已调用工具结果】\n{tool_context or '（尚无）'}\n\n"
+                      f"【用户问题】\n{question[:1500]}")
+            decision = llm.chat_json(TOOL_SYSTEM, prompt, timeout=60)
+            if not isinstance(decision, dict):
+                break
+            if decision.get("answer") and not decision.get("tool"):
+                direct_answer = str(decision["answer"])[:4000]
+                break
+            name = str(decision.get("tool") or "")
+            if not name:
+                break
+            try:
+                from apps.core.tools import call_tool
+                result = call_tool(project, name, decision.get("args") or {})
+            except Exception as exc:
+                tool_trace.append({"tool": name, "error": str(exc)[:200]})
+                tool_context += f"\n[tool:{name}] 失败：{exc}"
+                continue
+            tool_trace.append({"tool": name, "args": decision.get("args") or {},
+                               "result_keys": list(result)[:10]})
+            try:
+                from apps.core.audit import log_audit
+                log_audit(user, "assistant.tool", "project", project.id,
+                          {"project_id": project.id, "tool": name, "via": "assistant"})
+            except Exception:
+                pass
+            import json as _json
+            tool_context += f"\n[tool:{name}] " + _json.dumps(result, ensure_ascii=False)[:3000]
+
+    if not direct_answer:
+        messages: list[dict] = [{"role": "user", "content": "【项目证据包】\n" + context}]
+        if tool_trace:
+            messages.append({"role": "user", "content": "【工具结果】\n" + str(tool_trace)[:3000]})
+        for turn in (history or [])[-6:]:
+            role = turn.get("role")
+            content = str(turn.get("content", ""))[:2000]
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": question[:2000]})
+        direct_answer = llm.chat_text(SYSTEM_PROMPT, messages, timeout=120) or ""
+    if not direct_answer:
         raise ValueError("大模型调用失败或无返回，请稍后重试")
-    return {"answer": answer, "model": llm.resolve_model() or "", "sources": sources}
+    return {"answer": direct_answer, "model": llm.resolve_model() or "",
+            "sources": sources, "tool_trace": tool_trace}

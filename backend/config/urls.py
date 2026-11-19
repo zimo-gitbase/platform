@@ -76,6 +76,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/release-decision", project_views.release_decision_view),
     path("api/projects/<int:project_id>/assistant/tool", project_views.assistant_tool_view),
     path("api/projects/<int:project_id>/drift", project_views.drift_view),
+    path("api/projects/<int:project_id>/trend", project_views.trend_view),
     path("api/projects/<int:project_id>/ai-quality", project_views.ai_quality_view),
     path("api/projects/<int:project_id>/gate", project_views.gate_view),
     path("api/projects/<int:project_id>/design-matrix", project_views.design_matrix_view),

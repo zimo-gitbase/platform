@@ -73,6 +73,31 @@ class ExecutorTest(TestCase):
         self.assertEqual(result.attribution.get("category"), "data")
         self.assertIn("data_checks", result.evidence)
 
+    def test_log_check_failure_marks_run_failed(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        log_path = os.path.join(tmp.name, "app.log")
+        open(log_path, "w").write("ok\nERROR boom\n")
+        case = CaseModel.objects.create(project=self.project, code="TC-003", title="日志 · 错误 · 失败",
+                                       kind="api", current_version=1, status="active")
+        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[{"action": "x", "expected": "y"}],
+                                       test_data={"log_checks": [{"path": log_path, "patterns": ["ERROR"]}]})
+        from apps.codegen.models import TestCodeArtifact, CodeVersion
+        art = TestCodeArtifact.objects.create(testcase=case, kind="api", language="py", file_path="g.py",
+                                              current_version=1)
+        CodeVersion.objects.create(artifact=art, version_no=1, based_on_testcase_version=1,
+                                   source="manual_edit", content="x")
+        client = Client()
+        with mock.patch("apps.executions.services.run_artifact_code",
+                        return_value={"passed": True, "output": "ok", "engine": "pytest", "exit_code": 0}), \
+             self.settings(PLATFORM_AUTH_REQUIRED=False):
+            r = client.post(f"/api/testcases/{case.id}/run", data=json.dumps({}),
+                            content_type="application/json")
+        result = ExecutionResult.objects.get(id=r.json()["result_id"])
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.attribution.get("category"), "product")
+        self.assertIn("log_checks", result.evidence)
+
     def test_concurrency_signals(self):
         case = CaseModel.objects.create(project=self.project, code="TC-002", title="并发 · 写 · 检测",
                                        kind="api", current_version=1, status="active")

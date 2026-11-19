@@ -783,6 +783,19 @@ def retrieve(project, text: str, *, limit_tables: int = 6, limit_apis: int = 8,
             lines.append(f"- {c.code}《{c.title}》{step}")
             refs.append(f"case:{c.code}")
 
+    # 被退回的用例：负样本，避免重复同类写法
+    try:
+        from apps.testcases.models import CaseReview
+        rejected = CaseReview.objects.filter(case__project=project, action="reject") \
+            .select_related("case").order_by("-id")[:3]
+        if rejected:
+            lines.append("【被退回的用例（避免重复这些写法）】")
+            for rv in rejected:
+                lines.append(f"- {rv.case.code}《{rv.case.title[:60]}》原因：{rv.note or '未填写'}")
+                refs.append(f"case:{rv.case.code}")
+    except Exception:
+        pass
+
     if len(lines) == 1:
         return "", []
     return "\n".join(lines), list(dict.fromkeys(refs))

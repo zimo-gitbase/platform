@@ -100,7 +100,9 @@ async function ask(q?: string) {
   try {
     const r = await api.assistantChat({ project_id: props.projectId, question, history })
     if (r.model) modelNote.value = r.model
-    messages.value.push({ role: 'assistant', content: r.answer })
+    let content = r.answer
+    if (r.tool_trace?.length) content += '\n\n（本次调用了工具：' + r.tool_trace.map((t: any) => t.tool + (t.error ? '×' : '')).join('、') + '）'
+    messages.value.push({ role: 'assistant', content })
   } catch (e: any) { err.value = e.message }
   finally { loading.value = false }
 }
