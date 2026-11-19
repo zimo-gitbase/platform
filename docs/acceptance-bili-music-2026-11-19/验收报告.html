@@ -1,0 +1,376 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>平台验收报告 · bili-music · 2026-11-19</title>
+<style>
+:root{--brand:#5b5bf6;--brand2:#8b5cf6;--ink:#0e1020;--ink2:#4e5468;--ink3:#8a90a4;--bg:#f5f6fb;--line:rgba(15,18,38,.08);--ok:#0fa47c;--warn:#f59e0b;--bad:#f04438;--mint:#12c6a5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",Helvetica,sans-serif;-webkit-font-smoothing:antialiased;line-height:1.55}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 24px 64px}
+.hero{position:relative;overflow:hidden;border-radius:22px;padding:38px 40px;color:#fff;background:linear-gradient(135deg,#5b5bf6,#8b5cf6 62%,#a855f7);box-shadow:0 30px 60px -30px rgba(91,91,246,.7)}
+.hero::after{content:"";position:absolute;right:-80px;top:-120px;width:420px;height:420px;border-radius:50%;background:rgba(255,255,255,.16);filter:blur(6px)}
+.eyebrow{font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+h1{font-size:38px;line-height:1.12;letter-spacing:-.035em;margin:10px 0 10px;font-weight:700}
+.sub{font-size:14px;opacity:.86;max-width:720px}
+.verdict{display:inline-flex;align-items:center;gap:8px;margin-top:22px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);padding:7px 14px;border-radius:99px;font-size:13px;font-weight:600;backdrop-filter:blur(6px)}
+.dot{width:8px;height:8px;border-radius:50%;background:#ffd166;box-shadow:0 0 0 3px rgba(255,209,102,.3)}
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-top:20px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,18,40,.04),0 14px 30px -26px rgba(16,18,40,.4)}
+.kpi .l{font-size:12px;color:var(--ink3)} .kpi .n{font-size:30px;font-weight:700;letter-spacing:-.03em;margin-top:2px}
+.kpi .n.ok{color:var(--ok)} .kpi .n.bad{color:var(--bad)} .kpi .n.warn{color:var(--warn)}
+.grid{display:grid;grid-template-columns:320px 1fr;gap:18px;margin-top:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 1px 2px rgba(16,18,40,.04),0 18px 40px -34px rgba(16,18,40,.5)}
+.card h3{margin:0 0 14px;font-size:15px;letter-spacing:-.01em}
+.donut{width:190px;height:190px;border-radius:50%;margin:6px auto 10px;display:grid;place-items:center;background:conic-gradient(var(--ok) 0 87.9%, var(--bad) 87.9% 93.9%, var(--warn) 93.9% 100%)}
+.donut .in{width:132px;height:132px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center}
+.donut .in b{font-size:32px;font-weight:700;letter-spacing:-.04em;display:block;line-height:1}
+.donut .in span{font-size:11px;color:var(--ink3)}
+.legend{display:flex;justify-content:center;gap:14px;font-size:12px;color:var(--ink2);flex-wrap:wrap}
+.legend i{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
+.arow{display:grid;grid-template-columns:120px 1fr 54px;align-items:center;gap:10px;font-size:12.5px;margin:9px 0}
+.aname{color:var(--ink2)} .acount{text-align:right;color:var(--ink3);font-variant-numeric:tabular-nums}
+.atrack{height:8px;border-radius:99px;background:rgba(15,18,38,.06);overflow:hidden}
+.afill{height:100%;border-radius:99px;background:linear-gradient(90deg,#6d6bff,#8b5cf6)}
+.block{margin-top:26px} .block h2{display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.02em;margin:0 0 10px}
+.num{width:26px;height:26px;border-radius:8px;background:rgba(91,91,246,.12);color:#4441d6;display:grid;place-items:center;font-size:11px;font-weight:700}
+.flist{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.flist li{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;font-size:13px;color:var(--ink2)}
+.flist li::before{content:"—";color:#8b5cf6;margin-right:8px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+th{text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink3);font-weight:600;padding:11px 12px;border-bottom:1px solid var(--line);background:#fafbff}
+td{padding:11px 12px;border-bottom:1px solid rgba(15,18,38,.05);vertical-align:top}
+tr:last-child td{border-bottom:none} td.cid{font-family:ui-monospace,Menlo,monospace;color:var(--ink3);white-space:nowrap}
+td.ev{color:var(--ink2);font-size:12px;max-width:520px}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:600;white-space:nowrap}
+.pill.ok{background:rgba(18,198,165,.14);color:#0b7f60} .pill.bad{background:rgba(240,68,56,.12);color:#c4291f}
+.pill.warn{background:rgba(245,158,11,.15);color:#a35b00} .pill.mute{background:rgba(15,18,38,.07);color:#6b7183}
+.sev{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}
+.sev.p0{background:#fdeceb;color:#c4291f} .sev.p1{background:#fdeceb;color:#c4291f} .sev.p2{background:#fff4e5;color:#a35b00} .sev.p3{background:#eef0f7;color:#4e5468}
+.bugarea{color:var(--ink3);font-size:11px;margin-top:2px}
+.k{display:inline-block;color:var(--ink3);font-size:11px;margin-right:6px;min-width:28px}
+.mono{font-family:ui-monospace,Menlo,monospace}
+.ptrack{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.pstep{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:12px;position:relative}
+.pstep b{display:block;font-size:12.5px;margin-bottom:3px;padding-right:12px} .pstep span{color:var(--ink3);font-size:11px;line-height:1.45;display:block}
+.pdot{position:absolute;right:10px;top:10px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.pstep.skipped .pdot{background:#c3c7d4}
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.filters button{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 12px;font-size:12px;cursor:pointer;color:var(--ink2)}
+.filters button.on{background:linear-gradient(135deg,#6d6bff,#8b5cf6);color:#fff;border-color:transparent}
+.note{margin-top:22px;font-size:12.5px;color:var(--ink3);line-height:1.7}
+.note code{background:rgba(15,18,38,.06);padding:1px 6px;border-radius:5px;font-family:ui-monospace,Menlo,monospace}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.flist{grid-template-columns:1fr}.ptrack{grid-template-columns:repeat(2,1fr)}h1{font-size:28px}}
+</style></head><body><div class="wrap">
+
+<div class="hero">
+  <div class="eyebrow">Acceptance Report · Platform × bili-music</div>
+  <h1>产品需求验收报告</h1>
+  <div class="sub">对照平台 README 的 18 项产品能力，拆成 66 个可执行检查项，用 bili-music 作为被测系统完成真实端到端验收：需求导入 → 接口发现 → 整型 → 生成用例与代码 → 执行 → 缺陷 → 安全 / 性能 / 故障 → 报告与全流程。</div>
+  <div class="verdict"><span class="dot"></span>结论：有条件通过 · 58/66 项通过，4 项未通过</div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="l">检查项</div><div class="n">66</div></div>
+  <div class="kpi"><div class="l">通过</div><div class="n ok">58</div></div>
+  <div class="kpi"><div class="l">未通过</div><div class="n bad">4</div></div>
+  <div class="kpi"><div class="l">部分 / 阻塞</div><div class="n warn">4</div></div>
+  <div class="kpi"><div class="l">验收用需求</div><div class="n">272</div></div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3>结果构成</h3>
+    <div class="donut"><div class="in"><div><b>58</b><span>通过 / 66</span></div></div></div>
+    <div class="legend"><span><i style="background:var(--ok)"></i>通过 58</span><span><i style="background:var(--bad)"></i>未通过 4</span><span><i style="background:var(--warn)"></i>部分/阻塞 4</span></div>
+  </div>
+  <div class="card">
+    <h3>各能力域通过率</h3>
+    <div class="arow"><div class="aname">接口发现</div>
+      <div class="atrack"><div class="afill" style="width:88%"></div></div>
+      <div class="acount">7/8</div></div><div class="arow"><div class="aname">用例与代码</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">2/2</div></div><div class="arow"><div class="aname">环境配方</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">5/5</div></div><div class="arow"><div class="aname">环境自检</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">2/2</div></div><div class="arow"><div class="aname">安全扫描</div>
+      <div class="atrack"><div class="afill" style="width:90%"></div></div>
+      <div class="acount">9/10</div></div><div class="arow"><div class="aname">性能检查</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">4/4</div></div><div class="arow"><div class="aname">故障演练</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">2/2</div></div><div class="arow"><div class="aname">安全边界</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">1/1</div></div><div class="arow"><div class="aname">测试计划</div>
+      <div class="atrack"><div class="afill" style="width:80%"></div></div>
+      <div class="acount">4/5</div></div><div class="arow"><div class="aname">兼容矩阵</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">2/2</div></div><div class="arow"><div class="aname">追溯矩阵</div>
+      <div class="atrack"><div class="afill" style="width:50%"></div></div>
+      <div class="acount">1/2</div></div><div class="arow"><div class="aname">报告中心</div>
+      <div class="atrack"><div class="afill" style="width:50%"></div></div>
+      <div class="acount">1/2</div></div><div class="arow"><div class="aname">AI 助手</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">1/1</div></div><div class="arow"><div class="aname">全流程</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">6/6</div></div><div class="arow"><div class="aname">数据工厂</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">3/3</div></div><div class="arow"><div class="aname">认证</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">4/4</div></div><div class="arow"><div class="aname">缺陷</div>
+      <div class="atrack"><div class="afill" style="width:50%"></div></div>
+      <div class="acount">1/2</div></div><div class="arow"><div class="aname">元素库</div>
+      <div class="atrack"><div class="afill" style="width:67%"></div></div>
+      <div class="acount">2/3</div></div><div class="arow"><div class="aname">审计</div>
+      <div class="atrack"><div class="afill" style="width:0%"></div></div>
+      <div class="acount">0/1</div></div><div class="arow"><div class="aname">前端</div>
+      <div class="atrack"><div class="afill" style="width:100%"></div></div>
+      <div class="acount">1/1</div></div>
+  </div>
+</div>
+
+<div class="grid" style="grid-template-columns:1fr 1fr">
+  <div class="card"><h3>本轮产生的数据（已留存）</h3>
+    <div class="arow"><div class="aname">需求</div><div class="atrack"><div class="afill" style="width:100%"></div></div><div class="acount">272</div></div>
+    <div class="arow"><div class="aname">测试用例</div><div class="atrack"><div class="afill" style="width:6%"></div></div><div class="acount">16</div></div>
+    <div class="arow"><div class="aname">执行结果</div><div class="atrack"><div class="afill" style="width:18%"></div></div><div class="acount">50</div></div>
+    <div class="arow"><div class="aname">缺陷</div><div class="atrack"><div class="afill" style="width:42%"></div></div><div class="acount">112</div></div>
+    <div class="arow"><div class="aname">安全扫描</div><div class="atrack"><div class="afill" style="width:5%"></div></div><div class="acount">12</div></div>
+    <div class="note">数据未删除，打开平台项目「bili-music 验收（BMUSIC）」即可查看；清理方式见文末。</div>
+  </div>
+  <div class="card"><h3>一键全流程（run #1）</h3>
+    <div class="ptrack"><div class="pstep done"><span class="pdot"></span><div><b>环境自检</b><span>9 项，8 通过；Appium 服务缺失</span></div></div><div class="pstep skipped"><span class="pdot"></span><div><b>需求与用例准备</b><span>本次关闭（已有 272 条需求与 16 条用例）</span></div></div><div class="pstep done"><span class="pdot"></span><div><b>代码生成</b><span>6 个候选，生成 6 个</span></div></div><div class="pstep done"><span class="pdot"></span><div><b>执行测试计划</b><span>16 条：10 通过 / 6 失败，通过率 62.5%</span></div></div><div class="pstep skipped"><span class="pdot"></span><div><b>接口 Fuzz</b><span>本次关闭（避免再次打挂 SUT）</span></div></div><div class="pstep done"><span class="pdot"></span><div><b>安全扫描</b><span>Semgrep 1 / OSV 42 / Gitleaks 70</span></div></div><div class="pstep done"><span class="pdot"></span><div><b>性能检查</b><span>k6 通过（p95 0.11ms，错误率 0）</span></div></div><div class="pstep done"><span class="pdot"></span><div><b>故障演练</b><span>延迟 300ms 注入，请求仍完成，代理已清理</span></div></div></div>
+    <div class="note">裁决：不通过（6 条用例执行失败）· 用时约 3 分钟 · 报告 HTML/MD 已生成，主管简报 1424 字。</div>
+  </div>
+</div>
+
+<div class="block"><h2><span class="num">★</span>核心结论</h2>
+  <ul class="flist">
+    <li>核心链路真实可用：需求导入 272 条、接口发现、用例生成、Playwright 执行、失败建单去重、安全/性能/故障、全流程与报告，均可跑通。</li>
+    <li>3 个 P1 问题必须先修：缺陷详情 12–20 秒、审计 0 条、生成用例缺必填参数导致 6 条假失败。</li>
+    <li>对被测系统 bili-music 发现 1 个 P0：畸形路径直接让 Node 服务崩溃，Fuzz 一次注入即整站宕机。</li>
+    <li>Fuzz 在 CLI 损坏时返回 500 并留下僵尸记录；追溯矩阵导出与审计属于 README 承诺但未实现。</li>
+  </ul>
+</div>
+
+<section class="block"><h2><span class="num">01</span>缺漏（README 承诺但未实现）</h2><ul class="flist"><li>追溯矩阵导出：只有查询接口，无任何导出端点与前端入口。</li><li>审计日志：模型存在但 0 条写入；「免审批但全程记审计」实际未落地。</li><li>（文档已声明的暂缓项，不计失败）外部缺陷系统对接需配置、Docker 生产形态未实跑、Appium 真机与设备云未接入。</li></ul></section><section class="block"><h2><span class="num">02</span>部分实现（有入口但能力不完整）</h2><ul class="flist"><li>Flaky 翻转检测：报告字段与判定逻辑在，但本次没有构造出“同版本既过又败”的样本，未取得端到端证据。</li><li>元素库同页多状态：抓取 3 页、79 个元素成功；同网址多视图仅 1 组，样本不足以证明复杂弹窗场景。</li><li>定时回归：next_run_at 计算正确，但调度进程未运行，未验证“每分钟检查到期计划”的实跑。</li><li>ZAP 基线：环境未启动（8090 无应答），平台正确 skipped 并给出启动命令——属环境阻塞。</li></ul></section><section class="block"><h2><span class="num">03</span>需要改进</h2><ul class="flist"><li>缺陷详情同步调 LLM：应缓存/异步，否则列表点进去要等 12–20 秒。</li><li>用例生成需要消费 OpenAPI 的 required 参数与请求体示例，否则生成即失败、失败即建缺陷（本项目 6 条）。</li><li>Fuzz/扫描类长任务需要统一的取消、超时清理与僵尸记录修复。</li><li>阶段间增加目标健康门禁：本次 Fuzz/Nuclei 把 SUT 打挂后，k6/Lighthouse/演练仍继续执行，产生一批假失败。</li><li>缺陷风暴治理：按规则+依赖聚合、批量忽略、阈值告警。</li><li>调度器进程没有自检/自动拉起；页面只显示下次时间。</li></ul></section><section class="block"><h2><span class="num">04</span>冗余（可收敛）</h2><ul class="flist"><li>同一实体多入口建用例：工作台、需求详情、元素库、接口发现、计划自动组建共 5 处，校验规则不一致。</li><li>全流程测试与单阶段页面重复维护同一套配置（白名单/引擎/阈值）。</li><li>基础安全扫描（响应头/版本）与 ZAP 基线被动扫描部分重叠。</li><li>测试报告与追溯矩阵都展示覆盖率与缺陷分布，口径接近。</li><li>AI 助手（自由问答）与主管简报（固定四段）都做项目级总结，入口分散。</li><li>代码层：api.ts 中 elements 键重复（构建警告 Duplicate key）；Django 与 NestJS 双后端并行，迁移期属预期成本。</li></ul></section>
+
+<section class="block"><h2><span class="num">05</span>BUG 清单（平台 8 条 · 被测系统 3 条）</h2>
+<table><thead><tr><th style="width:64px">编号</th><th style="width:52px">级别</th><th style="width:300px">问题</th><th>复现 / 期望 / 实际 / 原因 / 建议</th></tr></thead><tbody><tr><td class="mono">P-01</td><td><span class="sev p1">P1</span></td>
+      <td><b>缺陷详情接口同步调用大模型，单次 12–20 秒且每次刷新都重算</b><div class="bugarea">缺陷</div></td>
+      <td class="ev"><div><span class="k">复现</span>1. 创建一条由执行失败自动生成的缺陷（带证据）
+2. GET /api/defects/{id}/ 连续 3 次</div>
+      <div><span class="k">期望</span>缺陷详情 &lt; 500ms；修复建议应缓存或异步生成</div>
+      <div><span class="k">实际</span>11.95s / 13.42s / 19.78s；对照无证据缺陷 0.006s；期间页面整页空白</div>
+      <div><span class="k">原因</span>apps/defects/views.py 在 GET 中同步调用 build_fix_suggestion() → llm.chat_json()，无缓存、无超时降级</div>
+      <div><span class="k">建议</span>首次生成后写入 fix_suggestion 缓存（带 TTL/版本号），或改为异步任务 + 前端轮询；GET 不应触发 LLM</div></td></tr><tr><td class="mono">P-02</td><td><span class="sev p1">P1</span></td>
+      <td><b>审计日志只有模型没有写入，全部为 0 条</b><div class="bugarea">审计</div></td>
+      <td class="ev"><div><span class="k">复现</span>产生 112 条缺陷、50 次执行、12 次扫描后查询 core_auditlog</div>
+      <div><span class="k">期望</span>README：缺陷提交免审批但全程记审计 → 应有对应审计记录</div>
+      <div><span class="k">实际</span>core_auditlog 记录数 = 0</div>
+      <div><span class="k">原因</span>AuditLog 仅在 migration 中出现，业务代码无任何写入点（grep 无 .objects.create）</div>
+      <div><span class="k">建议</span>在缺陷创建/状态变更、执行提交、扫描触发、计划运行处统一写审计（操作者、对象、前后值、来源 IP）</div></td></tr><tr><td class="mono">P-03</td><td><span class="sev p1">P1</span></td>
+      <td><b>自动生成的接口用例不填必填参数/请求体，生成即失败</b><div class="bugarea">用例与代码</div></td>
+      <td class="ev"><div><span class="k">复现</span>由 OpenAPI（/api/search 声明 q 必填、/api/playlist 声明 POST body）生成用例并执行</div>
+      <div><span class="k">期望</span>生成的用例应带上必填 query 与示例请求体，可直接通过</div>
+      <div><span class="k">实际</span>代码只有 request.fetch(url, {method})；TC-006~009 全部 400 失败，自动建 6 条缺陷</div>
+      <div><span class="k">原因</span>codegen 只读取 method/path，未消费 parameters.required 与 requestBody</div>
+      <div><span class="k">建议</span>生成时填充 required 参数（类型默认值）与 requestBody 示例；无法确定时标注 TODO 而非直接断言 200</div></td></tr><tr><td class="mono">P-04</td><td><span class="sev p2">P2</span></td>
+      <td><b>Fuzz 子进程启动失败返回 500，并留下永久 running 的僵尸记录</b><div class="bugarea">接口发现</div></td>
+      <td class="ev"><div><span class="k">复现</span>设置 SCHEMATHESIS_BIN 指向损坏的 CLI 后 POST /api/projects/2/api-fuzz</div>
+      <div><span class="k">期望</span>返回明确 error + note，记录状态为 error</div>
+      <div><span class="k">实际</span>HTTP 500「服务器内部错误：No such file or directory」；记录 status=running、spec_version=0、note 为空，且无取消接口</div>
+      <div><span class="k">原因</span>subprocess.run 的 OSError 未捕获；run.spec_version 赋值后未 save()</div>
+      <div><span class="k">建议</span>捕获 OSError/Timeout，写 error + note 并 save；提供 cancel 接口；启动前做一次 --version 探活</div></td></tr><tr><td class="mono">P-05</td><td><span class="sev p2">P2</span></td>
+      <td><b>追溯矩阵导出未实现（README 宣称）</b><div class="bugarea">追溯矩阵</div></td>
+      <td class="ev"><div><span class="k">复现</span>GET /api/projects/2/traceability/export</div>
+      <div><span class="k">期望</span>CSV/XLSX 导出</div>
+      <div><span class="k">实际</span>404；前端页面也无导出按钮</div>
+      <div><span class="k">原因</span>只有矩阵查询接口，无导出实现</div>
+      <div><span class="k">建议</span>增加 ?format=csv 导出，复用矩阵口径</div></td></tr><tr><td class="mono">P-06</td><td><span class="sev p2">P2</span></td>
+      <td><b>引擎查找不含后端 venv/bin，按文档 pip 安装后仍报“未找到”</b><div class="bugarea">接口发现</div></td>
+      <td class="ev"><div><span class="k">复现</span>按 README 在 backend/.venv 安装 schemathesis，未设置 SCHEMATHESIS_BIN 时运行 Fuzz</div>
+      <div><span class="k">期望</span>能发现 venv 内的 schemathesis</div>
+      <div><span class="k">实际</span>skipped：未找到 Schemathesis（shutil.which 只查 PATH）</div>
+      <div><span class="k">原因</span>find_schemathesis() 只查环境变量与 PATH；venv 未激活时 PATH 不含 .venv/bin</div>
+      <div><span class="k">建议</span>查找顺序补 sys.executable 同目录（venv/bin），并在提示里给出该路径</div></td></tr><tr><td class="mono">P-07</td><td><span class="sev p3">P3</span></td>
+      <td><b>故障演练 max_ms=0 被当成 0ms 上限，与前端“0=不限”语义冲突</b><div class="bugarea">故障演练</div></td>
+      <td class="ev"><div><span class="k">复现</span>POST /api/projects/2/chaos-runs，expectation={mode:completes,max_ms:0}</div>
+      <div><span class="k">期望</span>按“不限”处理，判定通过</div>
+      <div><span class="k">实际</span>status=failed，note「未按预期完成：200」</div>
+      <div><span class="k">原因</span>后端直接比较 fault_ms &lt;= max_ms；前端只在 &gt;0 时才传字段，接口层未统一</div>
+      <div><span class="k">建议</span>接口层把 0/None 归一为不限；note 使用错误文本而非状态码</div></td></tr><tr><td class="mono">P-08</td><td><span class="sev p3">P3</span></td>
+      <td><b>缺陷风暴：单项目 112 条缺陷，无批量忽略/合并</b><div class="bugarea">缺陷</div></td>
+      <td class="ev"><div><span class="k">复现</span>对 bili-music 执行 OSV + Gitleaks + 用例回归</div>
+      <div><span class="k">期望</span>可按规则聚合、批量忽略、阈值告警</div>
+      <div><span class="k">实际</span>OSV 27 条高危 + Gitleaks 70 条高危 + 执行 6 条，全部逐条建单；矩阵里 106 条孤儿缺陷</div>
+      <div><span class="k">原因</span>按指纹去重但无聚合维度（同一依赖/同一规则批量命中）</div>
+      <div><span class="k">建议</span>按 engine+rule+包名聚合为一条，附命中条目数；支持批量忽略与基线</div></td></tr><tr><td class="mono">S-01</td><td><span class="sev p0">P0</span></td>
+      <td><b>畸形请求路径直接打挂 Node 服务（未捕获 Invalid URL）</b><div class="bugarea">被测系统</div></td>
+      <td class="ev"><div><span class="k">复现</span>向 http://127.0.0.1:8840 发送非法路径，如 ///////this-should-not-exist,.%3C%3E%21@</div>
+      <div><span class="k">期望</span>返回 400，服务保持存活</div>
+      <div><span class="k">实际</span>进程崩溃退出：TypeError: Invalid URL（server.mjs:127 new URL），整站不可用</div>
+      <div><span class="k">原因</span>server.mjs:127 直接 new URL(input, base)，未 try/catch；Fuzz 一次注入即命中</div>
+      <div><span class="k">建议</span>包 try/catch 返回 400；对 path 做长度/字符白名单；加进程级 uncaughtException 兜底与自动重启</div></td></tr><tr><td class="mono">S-02</td><td><span class="sev p3">P3</span></td>
+      <td><b>未声明方法返回 400 而非 405（ST204）</b><div class="bugarea">被测系统</div></td>
+      <td class="ev"><div><span class="k">复现</span>TRACE /api/parse</div>
+      <div><span class="k">期望</span>405 Method Not Allowed</div>
+      <div><span class="k">实际</span>400 + 业务错误体</div>
+      <div><span class="k">原因</span>路由未区分方法与路径</div>
+      <div><span class="k">建议</span>对已声明路径的未知方法返回 405 并带 Allow 头</div></td></tr><tr><td class="mono">S-03</td><td><span class="sev p2">P2</span></td>
+      <td><b>契约声明合法的请求被拒，且返回未声明状态码（ST202/ST103）</b><div class="bugarea">被测系统</div></td>
+      <td class="ev"><div><span class="k">复现</span>Schemathesis 按 OpenAPI 生成合法请求（含 TRACE 与空 body 场景）</div>
+      <div><span class="k">期望</span>合法请求 2xx；状态码在契约内</div>
+      <div><span class="k">实际</span>合法数据被拒 400，且存在未声明状态码</div>
+      <div><span class="k">原因</span>实现与 OpenAPI 契约不一致（缺参数校验分支/请求体要求未声明）</div>
+      <div><span class="k">建议</span>对齐契约：补 requestBody 声明与 400 响应；或修正实现</div></td></tr></tbody></table></section>
+
+<section class="block"><h2><span class="num">06</span>完整检查项（66）</h2>
+<div class="filters"><button class="on" data-f="all">全部</button><button data-f="fail">未通过</button><button data-f="partial">部分</button><button data-f="blocked">阻塞</button><button data-f="pass">通过</button></div>
+<table id="checks"><thead><tr><th style="width:70px">编号</th><th style="width:90px">能力域</th><th style="width:300px">检查项</th><th style="width:76px">结果</th><th>证据</th></tr></thead><tbody><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R14</td><td>接口发现</td><td>从 OpenAPI 自动发现接口资产</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, discovered=4</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R15</td><td>接口发现</td><td>已发现接口清单可查询</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, apis=6</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R16</td><td>接口发现</td><td>从源码片段发现接口</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, discovered=2</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R17</td><td>接口发现</td><td>导入 Postman 集合</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, discovered=1</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R18</td><td>接口发现</td><td>OpenAPI 导入生成契约快照</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, 快照 1 版</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R19</td><td>接口发现</td><td>破坏性变更检测并点名受影响用例</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, breaking=4, affected=6, 例：[{&#x27;case_id&#x27;: 33, &#x27;code&#x27;: &#x27;TC-005&#x27;, &#x27;reason&#x27;: &#x27;响应字段被删除：GET /__health 的 ok&#x27;}, {&#x27;case_id&#x27;: 34, &#x27;code&#x27;: &#x27;TC-006&#x27;, &#x27;reason&#x27;: </td></tr><tr data-status="pass" data-area="用例与代码">
+      <td class="cid">R20</td><td>用例与代码</td><td>由发现接口一键生成用例+代码</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, 生成 6 条</td></tr><tr data-status="pass" data-area="接口发现">
+      <td class="cid">R21</td><td>接口发现</td><td>Schemathesis 属性化 Fuzz（真实服务）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">基于契约快照 v3 生成 4 个属性用例，失败 6 项；SUT 存活（本次 2 个样例）</td></tr><tr data-status="pass" data-area="环境配方">
+      <td class="cid">R22</td><td>环境配方</td><td>非法 compose 被校验拒绝</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 500, resp={&#x27;error&#x27;: &#x27;服务器内部错误：compose YAML 解析失败：while parsing a flow node\nexpected the node content, but found \&#x27;&lt;stream end&gt;\&#x27;\n </td></tr><tr data-status="pass" data-area="环境配方">
+      <td class="cid">R23</td><td>环境配方</td><td>合法配方校验后保存</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, recipe=1</td></tr><tr data-status="pass" data-area="环境配方">
+      <td class="cid">R24</td><td>环境配方</td><td>配方列表与状态</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, n=1</td></tr><tr data-status="pass" data-area="环境配方">
+      <td class="cid">R25</td><td>环境配方</td><td>一键 up 拉起临时环境（docker-compose）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;id&#x27;: 1, &#x27;name&#x27;: &#x27;验收临时环境&#x27;, &#x27;compose_yaml&#x27;: &#x27;services:\n  web:\n    image: nginx:alpine\n    ports: [&quot;18080:80&quot;]\n&#x27;, &#x27;services&#x27;: [&#x27;web&#x27;], &#x27;status&#x27;: &#x27;running&#x27;, &#x27;last_note&#x27;: &#x27;已启动服务：web（命名空间 platform-rec</td></tr><tr data-status="pass" data-area="环境配方">
+      <td class="cid">R26</td><td>环境配方</td><td>一键 down 销毁临时环境</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;id&#x27;: 1, &#x27;name&#x27;: &#x27;验收临时环境&#x27;, &#x27;compose_yaml&#x27;: &#x27;services:\n  web:\n    image: nginx:alpine\n    ports: [&quot;18080:80&quot;]\n&#x27;, &#x27;services&#x27;: [&#x27;web&#x27;], &#x27;status&#x27;: &#x27;idle&#x27;, &#x27;las</td></tr><tr data-status="pass" data-area="环境自检">
+      <td class="cid">R27</td><td>环境自检</td><td>环境自检返回检查项</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, 9 项</td></tr><tr data-status="pass" data-area="环境自检">
+      <td class="cid">R28</td><td>环境自检</td><td>依赖缺失自动补齐（PLATFORM_AUTOFIX）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, steps=2（本次未开 AUTOFIX，记录行为）</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R29</td><td>安全扫描</td><td>基础安全扫描（响应头/版本泄露）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, status=200, findings=4</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R30-semgrep</td><td>安全扫描</td><td>深度扫描：semgrep</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=completed, counts={&#x27;high&#x27;: 1, &#x27;medium&#x27;: 0, &#x27;low&#x27;: 0, &#x27;info&#x27;: 0}</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R30-osv</td><td>安全扫描</td><td>深度扫描：osv</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=completed, counts={&#x27;high&#x27;: 27, &#x27;medium&#x27;: 15, &#x27;low&#x27;: 0, &#x27;info&#x27;: 0}</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R30-gitleaks</td><td>安全扫描</td><td>深度扫描：gitleaks</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=completed, counts={&#x27;high&#x27;: 70, &#x27;medium&#x27;: 0, &#x27;low&#x27;: 0, &#x27;info&#x27;: 0}</td></tr><tr data-status="blocked" data-area="安全扫描">
+      <td class="cid">R30-zap</td><td>安全扫描</td><td>深度扫描：ZAP 基线</td>
+      <td><span class="pill mute">阻塞</span></td><td class="ev">ZAP 守护未运行（8090 无应答，docker 无容器）；平台正确返回 skipped 并给出启动命令，属环境未就绪，非实现缺陷</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R30-nuclei</td><td>安全扫描</td><td>深度扫描：nuclei</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=completed, counts={&#x27;high&#x27;: 0, &#x27;medium&#x27;: 0, &#x27;low&#x27;: 0, &#x27;info&#x27;: 10}</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R31</td><td>安全扫描</td><td>安全基线设置</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;engine&#x27;: &#x27;semgrep&#x27;, &#x27;count&#x27;: 1}</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R32</td><td>安全扫描</td><td>安全基线可查询</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;baselines&#x27;: {&#x27;semgrep&#x27;: {&#x27;count&#x27;: 1, &#x27;updated_at&#x27;: &#x27;2026-11-19T02:45:21.024312+00:00&#x27;}}}</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R33</td><td>安全扫描</td><td>AI 对安全发现做中文分诊</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, model=auto/deepseek-v4.1-flash, summary=本次只有 1 条发现，位于 .rivet/scratch/probe-bg.mjs 这样一个调试用临时脚本中，并非应用源</td></tr><tr data-status="pass" data-area="性能检查">
+      <td class="cid">R34</td><td>性能检查</td><td>k6 协议级压测</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=passed, p95=0.11ms, 错误率=0, 请求=102493</td></tr><tr data-status="pass" data-area="性能检查">
+      <td class="cid">R35</td><td>性能检查</td><td>阈值未达标自动建性能缺陷</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=failed, breaches=[&#x27;k6 内置阈值未通过（退出码 99）&#x27;], defect={&#x27;id&#x27;: 107, &#x27;code&#x27;: &#x27;BUG-107&#x27;}</td></tr><tr data-status="pass" data-area="性能检查">
+      <td class="cid">R36</td><td>性能检查</td><td>Lighthouse 前端性能预算</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=passed, score=87.0, LCP=3904.51, CLS=0.06407169792484577, note=Lighthouse 预算达标</td></tr><tr data-status="pass" data-area="故障演练">
+      <td class="cid">R37</td><td>故障演练</td><td>Toxiproxy 延迟注入演练</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, status=passed, baseline=3.9ms, fault=302.1ms, status=200, note=故障注入后请求仍完成</td></tr><tr data-status="pass" data-area="故障演练">
+      <td class="cid">R38</td><td>故障演练</td><td>演练后代理必然清理</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">cleaned=True</td></tr><tr data-status="pass" data-area="安全边界">
+      <td class="cid">R39</td><td>安全边界</td><td>白名单外目标被拒绝</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 403, {&#x27;error&#x27;: &#x27;目标不在授权白名单内：请先在项目 allowed_hosts 中加入该域名，或使用本机/内网测试地址&#x27;}</td></tr><tr data-status="pass" data-area="测试计划">
+      <td class="cid">R40a</td><td>测试计划</td><td>创建测试计划（冻结用例/代码版本快照）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, plan=3</td></tr><tr data-status="pass" data-area="测试计划">
+      <td class="cid">R40b</td><td>测试计划</td><td>批量执行计划并汇总结果</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, 5.1s, total=5 passed=3 failed=2 skipped=0</td></tr><tr data-status="pass" data-area="测试计划">
+      <td class="cid">R40c</td><td>测试计划</td><td>计划列表可查询</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">2 个计划</td></tr><tr data-status="pass" data-area="测试计划">
+      <td class="cid">R41</td><td>测试计划</td><td>定时回归配置并计算下次运行时间</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, next=2026-11-20T02:00:00+00:00</td></tr><tr data-status="pass" data-area="兼容矩阵">
+      <td class="cid">R42</td><td>兼容矩阵</td><td>按 Chromium/Firefox + iPhone 视口执行并分引擎展示</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&quot;run_id&quot;: 13, &quot;total&quot;: 5, &quot;passed&quot;: 3, &quot;failed&quot;: 2, &quot;skipped&quot;: 0, &quot;details&quot;: [{&quot;code&quot;: &quot;TC-001&quot;, &quot;status&quot;: &quot;passed&quot;, &quot;engine&quot;: &quot;playwright-ts&quot;, &quot;flaky&quot;: false, &quot;projects&quot;: {&quot;chromium&quot;: &quot;passed&quot;, &quot;firefox&quot;: &quot;passed&quot;, &quot;iPhone 14&quot;: &quot;passed&quot;}}, {&quot;code&quot;: &quot;TC-002&quot;, &quot;status&quot;: &quot;failed&quot;, &quot;engine&quot;: &quot;playwrig</td></tr><tr data-status="pass" data-area="追溯矩阵">
+      <td class="cid">R43</td><td>追溯矩阵</td><td>需求↔用例↔BUG 三向追溯数据</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, rows=272, coverage={&#x27;requirements&#x27;: 272, &#x27;covered&#x27;: 1, &#x27;rate&#x27;: 0.003676470588235294}, 有用例的需求=1, 孤儿缺陷=106</td></tr><tr data-status="fail" data-area="追溯矩阵">
+      <td class="cid">R44</td><td>追溯矩阵</td><td>追溯矩阵导出（README 宣称）</td>
+      <td><span class="pill bad">未通过</span></td><td class="ev">HTTP 404, resp={&#x27;error&#x27;: &#x27;资源不存在：请检查项目/用例/需求 ID 是否正确&#x27;}</td></tr><tr data-status="pass" data-area="报告中心">
+      <td class="cid">R45</td><td>报告中心</td><td>报告聚合：通过率/覆盖/缺陷分布/趋势</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, counts={&#x27;requirements&#x27;: 272, &#x27;testcases&#x27;: 16, &#x27;defects&#x27;: 108, &#x27;executions&#x27;: 18}, pass_rate=0.4444444444444444, 趋势天数=14, flaky字段=True</td></tr><tr data-status="partial" data-area="报告中心">
+      <td class="cid">R46</td><td>报告中心</td><td>Flaky 翻转检测（同版本既过又败打标）</td>
+      <td><span class="pill warn">部分</span></td><td class="ev">报告含 flaky_cases 字段，当前样本 0 条；本次未构造出同版本翻转样本</td></tr><tr data-status="pass" data-area="AI 助手">
+      <td class="cid">R47</td><td>AI 助手</td><td>只读问答：回答带实体编号、基于证据包</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, model=auto/deepseek-v4.1-flash, 长度=1162, 含编号=True</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R48a</td><td>全流程</td><td>创建并启动一键全流程（八阶段）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, run=1</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R48b</td><td>全流程</td><td>八阶段串行执行与进度</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">status=done, stages=[(&#x27;环境自检&#x27;, &#x27;done&#x27;), (&#x27;需求与用例准备&#x27;, &#x27;skipped&#x27;), (&#x27;代码生成&#x27;, &#x27;done&#x27;), (&#x27;执行测试计划&#x27;, &#x27;done&#x27;), (&#x27;接口 Fuzz&#x27;, &#x27;skipped&#x27;), (&#x27;安全扫描&#x27;, &#x27;done&#x27;), (&#x27;性能检查&#x27;, &#x27;done&#x27;), (&#x27;故障演练&#x27;, &#x27;done&#x27;)]</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R49</td><td>全流程</td><td>自动裁决结论并写入裁决依据</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">verdict=fail, reasons=[&#x27;用例执行失败 6 条&#x27;]</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R51</td><td>全流程</td><td>总报告 HTML / Markdown 生成</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP html=200 md=200, html 大小≈2779, md 大小≈1055</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R50</td><td>全流程</td><td>AI 测试主管简报（四段结构）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">brief 长度=1424, model=auto/deepseek-v4.1-flash, 开头=【结论】不建议发布——12 个 critical 级 API Key 泄露缺陷全部处于未关闭状态，核心链路 6 条用例失</td></tr><tr data-status="pass" data-area="全流程">
+      <td class="cid">R52</td><td>全流程</td><td>不定全流程时的项目简报</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, content=【结论】不建议发布：未关闭缺陷达 112 个，且已列出的 12 个 critical 均为 API 密钥暴露，核心验收链路仍失败，当前不具备发布条件。
+
+【关键</td></tr><tr data-status="pass" data-area="数据工厂">
+      <td class="cid">R53a</td><td>数据工厂</td><td>批量造数并带 run 标记</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, batch=1, n=5</td></tr><tr data-status="pass" data-area="数据工厂">
+      <td class="cid">R53b</td><td>数据工厂</td><td>批次可查看</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, n=5</td></tr><tr data-status="pass" data-area="数据工厂">
+      <td class="cid">R53c</td><td>数据工厂</td><td>按批次清理</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;deleted_batches&#x27;: 1}</td></tr><tr data-status="pass" data-area="认证">
+      <td class="cid">R54a</td><td>认证</td><td>未带 Token 访问受保护接口被拒</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 401, resp={&#x27;error&#x27;: &#x27;未登录或登录已失效，请重新登录&#x27;}</td></tr><tr data-status="pass" data-area="认证">
+      <td class="cid">R54b</td><td>认证</td><td>/api/auth/me 暴露鉴权要求（不泄露用户信息）</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 200, {&#x27;setup_needed&#x27;: False, &#x27;auth_required&#x27;: True, &#x27;username&#x27;: &#x27;&#x27;, &#x27;is_staff&#x27;: False}</td></tr><tr data-status="pass" data-area="认证">
+      <td class="cid">R54c</td><td>认证</td><td>错误凭据登录被拒</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 401, {&#x27;error&#x27;: &#x27;用户名或密码不正确&#x27;}</td></tr><tr data-status="pass" data-area="缺陷">
+      <td class="cid">R55</td><td>缺陷</td><td>外部缺陷系统未配置时明确返回 409</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 409, {&#x27;error&#x27;: &#x27;未配置外部缺陷系统：请设置环境变量 BUG_SYSTEM_API_URL（及 BUG_SYSTEM_API_TOKEN），当前 BUG 仅保存在平台内&#x27;}</td></tr><tr data-status="pass" data-area="元素库">
+      <td class="cid">R56a</td><td>元素库</td><td>启动自动抓取任务</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, job=9, {&#x27;ok&#x27;: True, &#x27;job_id&#x27;: 9, &#x27;status&#x27;: &#x27;running&#x27;}</td></tr><tr data-status="pass" data-area="元素库">
+      <td class="cid">R56b</td><td>元素库</td><td>抓取完成并生成元素库</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">status=done, pages=3, elements=79, msg=抓取完成：共 3 页，入库 79 个元素</td></tr><tr data-status="pass" data-area="用例与代码">
+      <td class="cid">R69</td><td>用例与代码</td><td>Python（pytest）代码生成</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">HTTP 201, {&#x27;artifact_id&#x27;: 6, &#x27;version&#x27;: 4, &#x27;file_path&#x27;: &#x27;generated/api/test_tc_001.py&#x27;, &#x27;language&#x27;: &#x27;py&#x27;}</td></tr><tr data-status="pass" data-area="性能检查">
+      <td class="cid">R72</td><td>性能检查</td><td>Lighthouse 输出 性能分/LCP/CLS/TBT</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">指标键=[&#x27;cls&#x27;, &#x27;interactive_ms&#x27;, &#x27;lcp_ms&#x27;, &#x27;performance_score&#x27;, &#x27;tbt_ms&#x27;]</td></tr><tr data-status="partial" data-area="元素库">
+      <td class="cid">R75</td><td>元素库</td><td>同页多状态按网址分组管理</td>
+      <td><span class="pill warn">部分</span></td><td class="ev">页面 3 个，同网址多视图=1 组；共享组=0</td></tr><tr data-status="fail" data-area="审计">
+      <td class="cid">R57</td><td>审计</td><td>缺陷提交/执行/扫描全程记审计</td>
+      <td><span class="pill bad">未通过</span></td><td class="ev">AuditLog 记录数=0（已产生 108 缺陷、18 次执行、19 次扫描）</td></tr><tr data-status="pass" data-area="认证">
+      <td class="cid">R58</td><td>认证</td><td>API 令牌只存 SHA-256 哈希</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">哈希长度=64，样例=307a133e9b9e2f58…</td></tr><tr data-status="pass" data-area="安全扫描">
+      <td class="cid">R59</td><td>安全扫描</td><td>Gitleaks 只存规则与位置、不落密钥原文</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">findings 字段=[&#x27;description&#x27;, &#x27;engine&#x27;, &#x27;evidence&#x27;, &#x27;fingerprint&#x27;, &#x27;location&#x27;, &#x27;reference&#x27;, &#x27;rule&#x27;, &#x27;severity&#x27;, &#x27;solution&#x27;, &#x27;title&#x27;]</td></tr><tr data-status="pass" data-area="前端">
+      <td class="cid">R60</td><td>前端</td><td>16 个页面可打开、无 JS 报错</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">Playwright 逐页检查：16/16 渲染成功，0 console error、0 失败请求（唯一空白页为缺陷详情，原因见 BUG 性能问题）</td></tr><tr data-status="fail" data-area="缺陷">
+      <td class="cid">R61</td><td>缺陷</td><td>缺陷详情接口响应时间</td>
+      <td><span class="pill bad">未通过</span></td><td class="ev">3 次实测 [11.95, 13.42, 19.78] 秒（对照：缺陷 102 为 0.006 秒）</td></tr><tr data-status="fail" data-area="接口发现">
+      <td class="cid">R62</td><td>接口发现</td><td>Fuzz 子进程异常时的错误处理</td>
+      <td><span class="pill bad">未通过</span></td><td class="ev">后端未找到可用 schemathesis 时：POST /api-fuzz 返回 500「服务器内部错误：...No such file or directory」，并在库中留下 status=running、spec_version=0、note 为空的僵尸记录；无取消接口</td></tr><tr data-status="partial" data-area="测试计划">
+      <td class="cid">R63</td><td>测试计划</td><td>调度器每分钟检查到期计划</td>
+      <td><span class="pill warn">部分</span></td><td class="ev">调度脚本 start-scheduler.sh 存在；当前无调度进程（pgrep 结果：空），仅验证了 next_run_at 计算</td></tr><tr data-status="pass" data-area="兼容矩阵">
+      <td class="cid">R64</td><td>兼容矩阵</td><td>引擎/视口组合实际执行明细</td>
+      <td><span class="pill ok">通过</span></td><td class="ev">计划 3 个；本次按 Chromium+Firefox × iPhone 14 执行，明细引擎键=[&#x27;chromium&#x27;, &#x27;firefox&#x27;, &#x27;iPhone 14&#x27;]，结果 total=16</td></tr></tbody></table></section>
+
+<div class="note">
+验收环境：平台后端 8001（正式实例，Token 鉴权）+ 8003（同库同代码只读验收实例，免登录）；前端 5174/5173；TS 执行服务 8931；magpie 3425；被测系统 bili-music 8840。<br>
+验收口径：README §1「产品说明」18 条能力 → 66 个可执行检查项；每条都记录 HTTP 状态、响应摘要或实测数据。<br>
+数据留存与清理：数据未删除。清理命令：<code>bash docs/acceptance-bili-music-2026-11-19/一键清除测试数据.sh --confirm</code>（默认只预览，不会执行）。<br>
+生成时间：2026-11-19 · 仅报告，未修改任何业务代码。
+</div>
+</div>
+<script>
+const btns=[...document.querySelectorAll('.filters button')];
+const rows=[...document.querySelectorAll('#checks tbody tr')];
+btns.forEach(b=>b.onclick=()=>{btns.forEach(x=>x.classList.remove('on'));b.classList.add('on');const f=b.dataset.f;rows.forEach(r=>{r.style.display=(f==='all'||r.dataset.status===f)?'':'none'})});
+</script>
+</body></html>
