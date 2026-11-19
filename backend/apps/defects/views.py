@@ -1,16 +1,59 @@
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from apps.core.api import ok, fail, parse_body, current_operator
+from apps.core.audit import log_audit
 from apps.traceability.services import trace_for_defect
 from .models import Defect, DefectVersion, AssignmentHistory
+from .suggestions import build_fix_suggestion, build_rule_suggestion
+
+FIX_SUGGESTION_TTL = timedelta(hours=24)
+
 
 def defect_detail(request, defect_id: int):
+    """详情默认不调 LLM：24 小时内的大模型缓存直接返回，否则返回规则版建议（毫秒级）。"""
     defect = get_object_or_404(Defect, id=defect_id)
     data = trace_for_defect(defect)
-    from .suggestions import build_fix_suggestion
-    data["fix_suggestion"] = build_fix_suggestion(defect)
+    cached = defect.fix_suggestion
+    fresh = (isinstance(cached, dict) and cached
+             and defect.fix_suggestion_at
+             and (timezone.now() - defect.fix_suggestion_at) <= FIX_SUGGESTION_TTL)
+    data["ai_triage"] = defect.ai_triage or {}
+    data["ai_triage_at"] = defect.ai_triage_at.isoformat() if defect.ai_triage_at else None
+    if fresh:
+        data["fix_suggestion"] = cached
+        data["fix_suggestion_source"] = "cache"
+        data["fix_suggestion_pending"] = cached.get("source") != "llm"
+    else:
+        data["fix_suggestion"] = build_rule_suggestion(defect)
+        data["fix_suggestion_source"] = "rule"
+        data["fix_suggestion_pending"] = True
     return ok(data)
+
+
+@csrf_exempt
+def refresh_fix_suggestion_view(request, defect_id: int):
+    """POST：用大模型重新分析修复建议并写入缓存；LLM 不可用时返回规则版并注明。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    defect = get_object_or_404(Defect, id=defect_id)
+    from apps.core import llm
+    suggestion = build_fix_suggestion(defect)
+    llm_used = "大模型分析" in suggestion.get("summary", "")
+    suggestion = dict(suggestion)
+    suggestion["source"] = "llm" if llm_used else "rule"
+    defect.fix_suggestion = suggestion
+    defect.fix_suggestion_at = timezone.now()
+    defect.save(update_fields=["fix_suggestion", "fix_suggestion_at", "updated_at"])
+    log_audit(current_operator(request), "defect.fix_suggestion_refresh", "defect", defect.id,
+              {"project_id": defect.project_id, "source": suggestion["source"]})
+    return ok({"fix_suggestion": suggestion,
+               "fix_suggestion_source": suggestion["source"],
+               "llm_available": bool(llm.configured())})
+
 
 @csrf_exempt
 def assign_defect_view(request, defect_id: int):
@@ -26,7 +69,10 @@ def assign_defect_view(request, defect_id: int):
     if defect.status == "new":
         defect.status = "assigned"
     defect.save(update_fields=["assignee", "status", "updated_at"])
+    log_audit(current_operator(request), "defect.assign", "defect", defect.id,
+              {"project_id": defect.project_id, "assignee": target.username})
     return ok({"id": defect.id, "assignee": target.username, "status": defect.status})
+
 
 @csrf_exempt
 def change_status_view(request, defect_id: int):
@@ -45,6 +91,8 @@ def change_status_view(request, defect_id: int):
     defect.status = new_status
     defect.current_version = new_no
     defect.save(update_fields=["status", "current_version", "updated_at"])
+    log_audit(operator, "defect.status_change", "defect", defect.id,
+              {"project_id": defect.project_id, "status": new_status, "version": new_no})
     return ok({"id": defect.id, "status": defect.status, "version": defect.current_version})
 
 
@@ -81,6 +129,8 @@ def submit_external_view(request, defect_id: int):
         defect.external_system = "bug_system_api"
         defect.external_id = str(body.get("id", ""))
         defect.save(update_fields=["external_system", "external_id", "updated_at"])
+        log_audit(current_operator(request), "defect.submit_external", "defect", defect.id,
+                  {"project_id": defect.project_id, "external_id": defect.external_id})
         return ok({"submitted": True, "external_id": defect.external_id})
     except rq.RequestException as exc:
         return fail(f"外部缺陷系统提交失败：{exc}", status=502)

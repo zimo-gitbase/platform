@@ -1,5 +1,7 @@
 """追溯查询与影响分析：需求 <-> 用例 <-> BUG 三向可达。"""
 from __future__ import annotations
+import csv
+import io
 from .models import RequirementCaseLink, CaseDefectLink, RequirementDefectLink, ImpactAnalysis
 
 def on_requirement_upgraded(requirement, new_version_no: int) -> ImpactAnalysis:
@@ -103,3 +105,23 @@ def build_matrix(project) -> dict:
     return {"rows": rows, "orphan_defects": orphan_defects,
             "coverage": {"requirements": total, "covered": covered,
                          "rate": (covered / total) if total else 0.0}}
+
+def build_matrix_csv(project) -> str:
+    """用 build_matrix 的数据产出 CSV 文本（csv 模块写，逗号/换行自动加引号转义）。"""
+    matrix = build_matrix(project)
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["需求编号", "需求标题", "需求版本", "用例数", "缺陷数", "是否覆盖", "用例编号", "缺陷编号"])
+    for row in matrix["rows"]:
+        req = row["requirement"]
+        w.writerow([req["code"], req["title"], req["version"],
+                    row["testcase_count"], row["defect_count"],
+                    "是" if row["covered"] else "否",
+                    "、".join(c["code"] for c in row["testcases"]),
+                    "、".join(d["code"] for d in row["defects"])])
+    w.writerow([])
+    w.writerow(["孤儿缺陷（无需求关联）"])
+    w.writerow(["缺陷编号", "缺陷标题"])
+    for d in matrix["orphan_defects"]:
+        w.writerow([d["code"], d["title"]])
+    return buf.getvalue()

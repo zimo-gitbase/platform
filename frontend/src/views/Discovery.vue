@@ -22,6 +22,19 @@
                 <el-input v-model="source" type="textarea" :rows="5"
                           placeholder="@app.get('/orders') 或 Django path('orders/', ...)" />
               </div>
+              <div class="field">
+                <label>或：扫描服务端代码目录（多语言多框架）</label>
+                <div class="row" style="gap:8px">
+                  <el-input v-model="scanPath" placeholder="/Users/mac/projects/your-app" style="flex:1" @keyup.enter="runScan" />
+                  <el-button :loading="scanning" @click="runScan"><el-icon><FolderOpened /></el-icon>扫描目录</el-button>
+                </div>
+                <p class="hint">只读扫描，支持 Flask/FastAPI/Django、Express/Koa/Fastify/Nest、Spring、Gin/Echo、Laravel、Rails、ASP.NET、Actix 等。</p>
+                <div v-if="scanMeta" class="scanmeta">
+                  <span class="chip">扫描 {{ scanMeta.files_scanned }} 个文件</span>
+                  <span class="chip" v-for="(n, f) in scanMeta.frameworks" :key="f">{{ f }} · {{ n }}</span>
+                  <span class="chip">{{ scanMeta.duration_ms }}ms</span>
+                </div>
+              </div>
               <div class="field inline">
                 <label>代码引擎</label>
                 <el-select v-model="genLanguage" style="width:250px">
@@ -45,9 +58,15 @@
               <div v-if="apis.length" class="apilist">
                 <div v-for="a in apis" :key="a.method + a.path" class="apirow">
                   <span class="method" :class="a.method.toLowerCase()">{{ a.method }}</span>
-                  <span class="apipath mono">{{ a.path }}</span>
-                  <span class="apisum">{{ a.summary || '—' }}</span>
-                  <span class="apisrc">{{ a.source }}</span>
+                  <div class="apimain">
+                    <div class="apipath mono">{{ a.path }}</div>
+                    <div class="apimeta">
+                      <span v-if="a.framework" class="chip">{{ a.framework }}</span>
+                      <span v-if="a.language" class="chip">{{ a.language }}</span>
+                      <span v-if="a.location" class="loc mono">{{ a.location }}</span>
+                      <span v-else class="apisum">{{ a.summary || '' }}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
               <div v-else class="empty">
@@ -107,6 +126,7 @@
               <el-input-number v-model="fuzzExamples" :min="1" :max="200" />
             </div>
             <el-button type="primary" :loading="fuzzRunning" @click="runFuzz"><el-icon><VideoPlay /></el-icon>开始 Fuzz</el-button>
+            <el-button v-if="fuzzLatest && fuzzLatest.status === 'running'" type="warning" plain :loading="fuzzCancelling" @click="cancelFuzz">取消</el-button>
           </div>
           <div v-if="fuzzErr" class="callout danger" style="margin-top:12px"><el-icon class="ico"><WarningFilled /></el-icon>{{ fuzzErr }}</div>
           <div v-if="fuzzLatest" class="result-block">
@@ -217,6 +237,8 @@ import { Connection, Search, MagicStick, CircleCheck, WarningFilled, InfoFilled,
 const route = useRoute(); const pid = Number(route.params.projectId)
 const tab = ref('discover')
 const openapi = ref(''); const source = ref(''); const apis = ref<any[]>([])
+const scanPath = ref(''); const scanning = ref(false); const scanMeta = ref<any>(null)
+const fuzzCancelling = ref(false)
 const msg = ref(''); const baseUrl = ref(''); const checks = ref<any[]>([])
 const genLanguage = ref('ts')
 const provisioning = ref(false); const provSteps = ref<any[]>([])
@@ -232,6 +254,24 @@ async function runDiscover() {
   msg.value = '本次发现 ' + r.discovered + ' 个接口'
   if (r.contract) contractInfo.value = r.contract
   await load()
+}
+async function runScan() {
+  if (!scanPath.value.trim()) { msg.value = '先填一个服务端代码目录'; return }
+  scanning.value = true; msg.value = ''
+  try {
+    const r = await api.discoverPath(pid, scanPath.value.trim())
+    scanMeta.value = r.scan || null
+    msg.value = `扫描完成：${r.discovered} 个接口` + (r.scan ? `，${r.scan.files_scanned} 个文件` : '')
+    await load()
+  } catch (e: any) { msg.value = e.message }
+  finally { scanning.value = false }
+}
+async function cancelFuzz() {
+  if (!fuzzLatest.value) return
+  fuzzCancelling.value = true
+  try { fuzzLatest.value = await api.cancelApiFuzz(pid, fuzzLatest.value.id) }
+  catch (e: any) { fuzzErr.value = e.message }
+  finally { fuzzCancelling.value = false }
 }
 async function genCases() {
   const r = await api.generateCasesFromApis(pid, { auto_code: true, language: genLanguage.value })
@@ -306,6 +346,11 @@ onMounted(() => { load(); loadFuzz(); loadRecipes() })
 .method.put { background: var(--warn-soft); color: var(--warn-ink); }
 .method.delete { background: var(--danger-soft); color: var(--danger-ink); }
 .apipath { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apimain { min-width: 0; }
+.apimeta { display: flex; align-items: center; gap: 6px; margin-top: 3px; flex-wrap: wrap; }
+.apimeta .chip { font-size: 11px; padding: 1px 7px; }
+.loc { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 300px; }
+.scanmeta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .apisum { color: var(--ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .apisrc { font-size: 11px; color: var(--ink-3); text-align: right; }
 .result-block { margin-top: 18px; padding: 16px; border-radius: 12px; background: var(--surface-2); }

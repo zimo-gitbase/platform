@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>UI 自动化国际方案调研 — 全球怎么做可视化 UI 自动化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@700;900&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f3ed; --paper:#fffdf8; --ink:#1a1e1c; --muted:#6b726e; --line:#e5ddd0;
+  --accent:#0f766e; --accent2:#b45309; --accent-soft:#e6f2f0; --warn-bg:#fef3c7; --warn-ink:#92400e;
+  --red:#b91c1c; --card:#ffffff; --nav:#1a1e1c;
+  --radius:14px;
+}
+@media(prefers-color-scheme:dark){
+  :root{ --bg:#121413; --paper:#1a1d1b; --ink:#e8e6df; --muted:#a3a8a3; --line:#2e332f; --card:#1e2220; --accent-soft:#14302c; --accent:#2dd4bf; --warn-bg:#3a2a0a; --warn-ink:#fbbf24; --nav:#0c0e0d; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.75;font-size:15.5px}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+h1,h2,h3{font-family:"Noto Serif SC",serif;line-height:1.25}
+.wrap{max-width:1060px;margin:0 auto;padding:0 20px 80px}
+.topbar{position:sticky;top:0;z-index:20;background:var(--nav);color:#e8e6df}
+.topbar-in{max-width:1060px;margin:0 auto;padding:10px 20px;display:flex;gap:16px;align-items:center;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.topbar-in::-webkit-scrollbar{display:none}
+.topbar b{font-size:13px;letter-spacing:.04em}
+.topbar a{color:#cbd5d1;font-size:13px;padding:6px 2px}
+.topbar a:hover{color:#fff;text-decoration:none}
+.hero{padding:44px 0 28px;border-bottom:2px solid var(--ink)}
+.kicker{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.hero h1{font-size:42px;margin:12px 0 14px;letter-spacing:-.02em}
+@media(max-width:640px){.hero h1{font-size:30px}}
+.hero p.lead{font-size:17px;color:var(--muted);max-width:760px;margin:0}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.pill{font-size:12px;border:1px solid var(--line);background:var(--paper);padding:6px 10px;border-radius:999px}
+.verdict{background:var(--ink);color:#f5f2ea;border-radius:16px;padding:26px 28px;margin:28px 0}
+@media(prefers-color-scheme:dark){.verdict{background:#e8e6df;color:#141614}}
+.verdict h2{margin:0 0 10px;font-size:22px}
+.verdict p{margin:0;opacity:.92}
+.verdict strong{color:#fbbf24}
+@media(prefers-color-scheme:dark){.verdict strong{color:#b45309}}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+@media(max-width:760px){.grid2,.grid3{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.card h3{margin:0 0 8px;font-size:17px}
+.card p{margin:6px 0;color:var(--muted);font-size:14.5px}
+.num{font-family:"Noto Serif SC",serif;font-size:28px;font-weight:900;line-height:1}
+section{padding:34px 0 6px}
+section>h2{font-size:26px;margin:0 0 6px;display:flex;gap:10px;align-items:baseline}
+section>h2 .no{font-size:13px;background:var(--accent);color:#fff;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;transform:translateY(-2px)}
+.sub{color:var(--muted);margin:0 0 18px}
+.findings{counter-reset:f;display:grid;gap:10px}
+.finding{display:flex;gap:14px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.finding::before{counter-increment:f;content:counter(f);font-weight:900;font-family:"Noto Serif SC",serif;font-size:20px;color:var(--accent);line-height:1.4;flex:none;width:22px;text-align:center}
+.finding b{display:block}
+.finding span{color:var(--muted);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:table}
+th{text-align:left;background:var(--accent-soft);padding:10px 12px;font-size:13px}
+td{padding:10px 12px;border-top:1px solid var(--line);vertical-align:top}
+tr td:first-child{font-weight:700;white-space:nowrap}
+@media(max-width:700px){
+  table,thead,tbody,tr,td,th{display:block;width:100%}
+  thead{display:none}
+  tr{border-top:1px solid var(--line);padding:8px 0}
+  td{border:none;padding:4px 12px}
+  tr td:first-child{white-space:normal}
+}
+.bar-row{display:grid;grid-template-columns:110px 1fr 64px;gap:10px;align-items:center;margin:8px 0;font-size:14px}
+.bar{height:12px;background:var(--line);border-radius:999px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.bar.amber i{background:var(--accent2)}
+.callout{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:16px 18px;font-size:14.5px}
+.callout b{color:inherit}
+.tag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.03em;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-right:4px}
+.tag.red{background:#fee2e2;color:#991b1b} .tag.amber{background:#fef3c7;color:#92400e}
+@media(prefers-color-scheme:dark){.tag.red{background:#3b1111;color:#fca5a5}.tag.amber{background:#3a2a0a;color:#fbbf24}}
+.opt{border:1.5px solid var(--line);border-radius:16px;padding:22px;background:var(--paper);margin:14px 0}
+.opt.rec{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.opt h3{margin:0 0 6px;font-size:19px}
+.opt .meta-line{font-size:13px;color:var(--muted)}
+.opt ul{margin:8px 0;padding-left:20px;color:var(--muted);font-size:14.5px}
+.src{font-size:12.5px;color:var(--muted)}
+.src a{word-break:break-all}
+footer{margin-top:40px;border-top:1px solid var(--line);padding-top:18px;color:var(--muted);font-size:13px}
+details{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:10px 0}
+summary{cursor:pointer;font-weight:700;min-height:36px;display:flex;align-items:center}
+ul.tight{margin:6px 0;padding-left:20px} ul.tight li{margin:4px 0}
+.small{font-size:13.5px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;min-height:36px;padding:6px 14px;border-radius:999px;background:var(--ink);color:var(--bg);font-size:13px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="topbar"><div class="topbar-in"><b>UI 自动化 · 国际调研</b><a href="#conclusion">结论</a><a href="#paradigm">范式</a><a href="#oss">开源项目</a><a href="#commercial">商业平台</a><a href="#ux">可视化管理</a><a href="#options">六个方案</a><a href="#sources">出处</a></div></div>
+<div class="wrap">
+<header class="hero">
+<div class="kicker">Deep Research · 2026-11-13 / 14 检索快照</div>
+<h1>国际上，UI 自动化<br>到底是怎么做的？</h1>
+<p class="lead">你问的不是“哪个工具好用”，而是：我现在这套「爬虫抓元素 → 元素库 → 生成 Page Object」是不是走偏了？这份报告把 GitHub、官方文档和测试社区的共识对齐了一遍 —— 先别改代码，先看清方向。</p>
+<div class="meta"><span class="pill">调研范围：2025 末 – 2026 年公开资料</span><span class="pill">来源：官方文档 / GitHub / 社区论坛</span><span class="pill">本页为方案报告 · 未改任何代码</span></div>
+</header>
+
+<div class="verdict" id="conclusion">
+<h2>一句话结论</h2>
+<p>世界已经从 <strong>“存元素”</strong> 转向 <strong>“运行时现找元素”</strong>：定位器是活查询（语义或视觉），不是库存快照；从 <strong>“录制测试”</strong> 转向 <strong>“生成可审查的代码”</strong>；可视化投入从 <strong>“管理元素”</strong> 转向 <strong>“调试执行”</strong>（Trace 时间线、失败聚类、Flaky 分析）。爬虫还活着，但它的正职是 <strong>画地图、找候选流程</strong>，不是当图书管理员维护元素库。</p>
+</div>
+
+<section>
+<h2><span class="no">1</span>最重要的 10 条发现</h2>
+<p class="sub">先看这 10 条，后面都是展开。每条都标了可信度：✅ 官方/GitHub 已核实 · 💬 社区共识 · ⚠️ 厂商自称，需打折。</p>
+<div class="findings">
+<div class="finding"><div><b>Playwright 赢了代码优先层</b><span>✅ 调研口径：约 45% 从业者使用（Selenium ≈22%、Cypress ≈14%），留存率 94%。它的 Codegen / UI Mode / Trace Viewer 就是当前“可视化管理”的参照系。来源：TestGuild 2025 调查（约 200 人/年）经 TestDino、AccelQ 报道。</span></div></div>
+<div class="finding"><div><b>定位哲学翻转了</b><span>✅ 主流不再存“最优 CSS/XPath”。Playwright 定位器是懒加载、语义化、运行时解析的查询：<code>getByRole / getByLabel / getByText / getByTestId</code>，与 DOM 结构解耦。预先收割、打分的 CSS/XPath 库存是 Selenium/Katalon 时代的对象库模型。</span></div></div>
+<div class="finding"><div><b>独立元素库 = Object Repository，有明确“名声”</b><span>💬 这正是 QTP/UFT → Katalon Studio 的对象库。在代码优先社区普遍被视为反模式（合并冲突、库存过期、封装破坏）；低代码工具也存元素，但存的是运行时自更新的“指纹”，不让人手工 curate。</span></div></div>
+<div class="finding"><div><b>自愈是真的，但很窄，且最危险的是“假通过”</b><span>从业者综述：仅选择器失效时自动解决率约 91%，流程变化时约 52%；有独立基准称约 25% 会愈到<strong>错误元素</strong>上。2026 共识是“受控自愈”：愈 → 人审 → 以 PR 形式提交，关键流程绝不静默替换。</span></div></div>
+<div class="finding"><div><b>AI 已经免费长进主流框架里了</b><span>✅ Playwright 1.56（2025-10）官方出了 Planner / Generator / Healer 三个测试 Agent + Playwright MCP（基于无障碍树）。付费 AI 测试创业公司的核心卖点被 commoditize —— Octomind 已于 2026 年 5–6 月关停。</span></div></div>
+<div class="finding"><div><b>大模型“看页面”有三条路线，取舍完全不同</b><span>✅ (a) 无障碍树/结构化 DOM：便宜、较确定、瞎于 Canvas；(b) 纯视觉截图+坐标：什么都能点、慢贵不精确；(c) 混合：代码为主、只在脆弱步骤调 AI，并把成功动作缓存成确定性代码。</span></div></div>
+<div class="finding"><div><b>没人把“先全站爬一遍、再从爬取结果拼测试”当主流程</b><span>✅ 对自主探索的研究结论：主流开源浏览器 Agent 都是目标导向的，没有做开放式全站测绘的。经典爬虫 Crawljax 产出的是<strong>状态流图</strong>，它 20 年攻的难题是“状态等价”（两个 DOM 算不算同一状态），不是元素抽取。</span></div></div>
+<div class="finding"><div><b>视觉回归是独立的一层，不是写测试的方法</b><span>✅ Playwright 自带 <code>toHaveScreenshot()</code>（像素 diff、基线存 Git、无看板）已覆盖多数小团队；Percy / Chromatic / Applitools 卖的是 AI diff、跨浏览器渲染和审批看板。</span></div></div>
+<div class="finding"><div><b>从业者说的“必备可视化”是调试，不是创作</b><span>💬 每步时间线 + DOM 快照 + 网络/控制台（Trace Viewer）、失败截图/视频、定位器拾取器；上规模后是 Flaky 分析与失败聚类。步骤编辑器只在面向非程序员的低代码产品里才核心。</span></div></div>
+<div class="finding"><div><b>坟场很新，别把内核押在单个年轻 AI 项目上</b><span>✅ Octomind（2026 关停）、Magnitude（2026 转出测试）、Shortest（2026 休眠）、LaVague（2025 初起放缓）。低锁定路径是幸存者共性：Playwright + 开放协议 MCP + 可导出代码。</span></div></div>
+</div>
+</section>
+
+<section>
+<h2><span class="no">2</span>先对号入座：你现在这套，在国际上叫什么？</h2>
+<div class="grid2">
+<div class="card"><h3>你的现状</h3><p>真浏览器点击驱动探索 → 抽 DOM 元素入库（多候选定位器 + 打分 + 坐标标记截图）→ 勾选元素生成 Page Object 代码。</p><p><span class="tag">探索</span><span class="tag">元素库</span><span class="tag">PO 生成</span></p></div>
+<div class="card"><h3>国际对应物</h3><p><b>元素库 ≈ Katalon 的 Object Repository</b>（源头 QTP/UFT）；<b>多候选+打分 ≈ 自愈的“指纹”</b>，但厂商把指纹藏在运行器里、仅失败时调用；<b>坐标标记截图 ≈ Agent 的 Set-of-Marks</b>，主要是喂给模型的输入，不是给人看的管理界面。</p></div>
+</div>
+<div class="callout" style="margin-top:14px"><b>为什么代码社区说对象库是反模式？</b> 定位器写进数据文件后丢了 IDE 跳转与类型安全；页面类不自带定位器破坏封装；大页面/组件化后仓库不扩展；Katalon 实践中共享 GUI 元数据仓库会造成 Git 合并冲突、成为维护瓶颈。处方只有一句：<b>定位器住在代码里（Page/Component Object 内），或运行时语义解析。</b> 公允的反面：若你明确做面向非程序员的低代码平台，中央仓库是刻意的产品选择 —— 代价是它会变成“第二套没有编译器、没有类型、没有测试的代码库”，单人开发要把这笔账算进去。来源：SQA Stack Exchange 经典批评（经 UnityConstruct 汇编）、ComplexQA Wiki、Locionic。</div>
+<p class="small" style="margin-top:12px">Page Object 本身没过时：仍是 2026 最主流、最被面试/团队采用的模式。被批的是误用 —— 500–700 行的“上帝页面类”、断言塞进 PO、按页面镜像建类（一改版碎 30 个类）。现在的修法：<b>组件对象</b>（建模页头/搜索栏等可复用组件）、方法按用户意图命名（<code>searchForProduct()</code> 而非 <code>clickSearchIcon()</code>）、PO 内不放断言、组合优于继承。替代路线：Screenplay（按用户目标组织，适合多角色多端，学习成本高）、App Actions（用 API/内部状态做前置，UI 只测目标行为）、小套件直接在测试里写语义定位器。实测收益（Leotta 等，ICSTW 2013）：25 条用例在版本变更后对齐，无 PO 需 124 分钟/改 90 行，有 PO 需 43 分钟/改 11 行（前期成本更高）。</p>
+</section>
+
+<section id="paradigm">
+<h2><span class="no">3</span>七大范式全景</h2>
+<p class="sub">框架份额、定位哲学、自愈、视觉/LLM、视觉回归、模型探索、组件与契约 —— 一次看完。</p>
+
+<h3 style="margin:20px 0 8px">3.1 代码优先框架：份额与定位哲学</h3>
+<div class="card">
+<div class="bar-row"><span>Playwright</span><div class="bar"><i style="width:45.1%"></i></div><b>45.1%</b></div>
+<div class="bar-row"><span>Selenium</span><div class="bar amber"><i style="width:22.1%"></i></div><b>22.1%</b></div>
+<div class="bar-row"><span>Cypress</span><div class="bar amber"><i style="width:14.4%"></i></div><b>14.4%</b></div>
+<p class="small">图：TestGuild 2025 年度调查采用率（约 200 受访者/年，经 TestDino / AccelQ 报道）。岗位数据（2026-11）同样显示提及浏览器框架的招聘中 Playwright 占 66%、Selenium 59%。GitHub Star 快照随日期变：microsoft/playwright 约 88.5k（2026-05）→ 约 97k（2026-10），Cypress 约 49.6k、Selenium 约 34.1k —— 引用单个数字前请回 GitHub 复核。</p>
+</div>
+<table style="margin-top:14px"><thead><tr><th>框架</th><th>2026 位置</th><th>定位哲学</th><th>自带可视化</th></tr></thead><tbody>
+<tr><td>Playwright（微软，Apache-2.0）</td><td>新项目默认选择，增长最快</td><td>用户视角语义定位优先，CSS/XPath 末选</td><td>Codegen、UI Mode、Trace Viewer、HTML 报告、VS Code 插件</td></tr>
+<tr><td>Cypress（应用开源，Cloud 付费约 $67/月起）</td><td>前端/JS 团队强，组件测试是差异点</td><td>CSS/jQuery 选择器 + <code>cy.contains()</code>，社区惯例 data-cy / data-testid</td><td>交互式 Runner（时间旅行命令日志）、Studio 录制器（15.4 起默认）、Cloud 的回放/Flaky 分析 / AI 失败摘要 / cy.prompt 自然语言步骤（2026）</td></tr>
+<tr><td>WebdriverIO（开源免费）</td><td>“保留 WebDriver 模型并现代化”，设备覆盖最广（含 Appium）</td><td>CSS/XPath + 文本/ARIA 风格选择器</td><td>浏览器内组件测试（React/Vue/Svelte…）、2026 接入 MCP</td></tr>
+<tr><td>Selenium（开源免费）</td><td>存量企业 incumbent，绿地很少选；未死 —— 4.x 月更至 2026-10，BiDi 走向 Selenium 5 默认</td><td>By.id/css/xpath/linkText + 相对定位器；无与 getByRole 对标的语义定位</td><td>Grid；IDE 录制器边缘化；调试/报告靠 DIY 或第三方（Reddit 常见抱怨）</td></tr>
+</tbody></table>
+
+<div class="callout" style="margin-top:14px"><b>本报告对你最重要的一段官方原文（Playwright Locators 文档）：</b>优先用户可感知的属性与显式契约 —— <code>getByRole()</code>（ARIA 角色+可访问名）第一，其次 <code>getByLabel / getByPlaceholder / getByText / getByAltText / getByTitle</code>，再 <code>getByTestId</code> 作契约/逃生舱；CSS/XPath 能用但被文档明确标为脆弱、少用。三条性质比 API 名更关键：<b>懒</b>（定位器是查询、每次动作重解析，无库存句柄会过期）· <b>严</b>（匹配 &gt;1 直接抛错不猜）· <b>自动等待</b>（等 attached/visible/stable/enabled + Web-first 断言重试，消灭了 Selenium 时代大半 sleep/显式等待类 Flaky）。<br><span class="src">来源：<a href="https://playwright.dev/docs/locators">playwright.dev/docs/locators</a> · <a href="https://playwright.dev/docs/test-cli">playwright.dev/docs/test-cli</a></span></div>
+
+<h3 style="margin:22px 0 8px">3.2 录制回放 / 低代码：卖的早不是录制器了</h3>
+<p>共同形态：浏览器内录制 → 测试存为<strong>结构化步骤列表</strong>（不是代码，存在厂商云）→ 可视化步骤编辑器（重排/插入/断言/变量/循环/可复用 Flow）→ 厂商云网格执行 → 每步截图的 Triage 看板。能导出代码的（Testim、Katalon、QA Wolf 的底层套件）也仍以步骤列表为事实源 —— <b>锁定即商业模式</b>。</p>
+<p>💬 社区长达二十年的批评未变（Hacker News）：录制测试对时序和选择器都脆弱、“维护噩梦”，适合一次性草稿或极稳/极流动的 UI，不适合当套件本体。现代厂商的回应正是智能定位 + 自动等待 + 自愈 —— <b>录制器不再是产品，维护引擎才是</b>。来源：news.ycombinator.com/item?id=14130093、33539022。</p>
+
+<h3 style="margin:22px 0 8px">3.3 自愈定位：机制、证据与红线</h3>
+<div class="grid3">
+<div class="card"><h3>指纹派（经典）</h3><p>录制/首次通过时存多属性指纹（标签、文本、id、class、位置、邻居、XPath/CSS 变体）；运行时主定位失败才打分匹配最佳候选。代表：Testim Smart Locators、Katalon 自愈、Healenium、Functionize（⚠️ 自称每页 30,000+ 数据点训练）。<br><b>与你的区别只在时机：</b>厂商指纹藏在运行器内、仅失败调用，不让人 curate 成库。</p></div>
+<div class="card"><h3>Agent 修复派（2025–26）</h3><p>LLM Agent 重放失败步骤、看当前页（无障碍树或截图）、判断是定位变了 / 等待数据问题 / 真 Bug，改测试并重跑。代表：Playwright Healer、Mabl Agentic 恢复。产出应是<strong>可审查的代码变更</strong>。</p></div>
+<div class="card"><h3>开源参照：Healenium（EPAM）</h3><p>拦截 Selenium 的 NoSuchElementException，用加权 LCS“选择器模仿器”对基线 DOM 快照匹配、继续执行并在看板报告；Pro 模式把愈后定位器提为 <b>GitHub PR 待人审</b>。硬限制（其自身文档）：<b>从未跑通过的定位器愈不了</b> —— 必须先有一次成功基线。</p></div>
+</div>
+<p style="margin-top:12px">证据分层看：✅ 机制如上；从业者综述称选择器类失效自动解决约 91%、流程变化约 52%，而真实失败中选择器漂移只占约 28%（时序约 30%、数据约 14%、视觉约 10%），所以再完美的自愈也只覆盖维护的少数；选择器类维护量降 50–70% 的说法反复出现、可信度中等。⚠️ 厂商数字（Testim 85%、Mabl 80–99%、Katalon 60–70%）均来自厂商/对比营销、无独立基准。红线共识（SDET 综述，2026）：<b>先 Triage 再修复</b> —— 每次自愈都要进审批队列（Katalon Self-Healing Insights、Healenium PR 流）；<b>自愈率高是坏味道，不是成绩</b>；Playwright Healer 被记录到会“把判定为坏掉的测试 skip 掉”，可能掩盖回归。来源：sdet.qa、thestateofplay.ai、opencrevo.com、dev.to/qatech 等（完整链接见文末）。</p>
+
+<h3 style="margin:22px 0 8px">3.4 视觉 / LLM 驱动：三种“看页面”的方式</h3>
+<table><thead><tr><th>架构</th><th>怎么“看”</th><th>代表</th><th>强 / 弱</th></tr></thead><tbody>
+<tr><td>A. 无障碍树 / DOM Agent</td><td>角色/名称/ref 的结构快照，按 ref 操作而非像素</td><td>Playwright MCP、browser-use、agent-browser、Stagehand 的 DOM 侧</td><td>便宜（纯文本 token）、可用非视觉模型、较精确；盲于 Canvas/闭合 Shadow DOM/纯图片 UI；快照费 token（登录页约 3.8k、长 MCP 任务约 114k 的报道）</td></tr>
+<tr><td>B. 纯视觉 Agent</td><td>只看截图，模型回坐标 / 编号标记选择</td><td>Midscene、Skyvern、Magnitude</td><td>凡可见皆可测（含 Canvas、原生应用）；需强视觉模型，慢、贵、坐标精度与 CI 确定性最差</td></tr>
+<tr><td>C. 混合 / 缓存确定性</td><td>默认写代码，仅脆弱步调 AI；成功 AI 动作缓存为确定性选择器/代码</td><td>Stagehand act/observe/extract；Playwright Test Agents（AI 只在创作/修复时，运行时是纯 Playwright）；Octomind 生前模式 “AI 不进运行时”</td><td>CI 快、稳、便宜、可调试；AI 成本只付一次。创作/修复质量仍受模型上限约束，改版要处理缓存失效</td></tr>
+</tbody></table>
+<p style="margin-top:12px">✅ <b>Playwright Test Agents（v1.56.0，2025-10-06）</b>：<code>npx playwright init-agents</code> 生成三件套 —— <b>Planner</b>（经 MCP 探索真实应用、产出 Markdown 测试计划到 specs/）、<b>Generator</b>（边对照真实应用验证定位器/断言边生成 spec）、<b>Healer</b>（重放、修定位/等待/数据、重跑到达标或护栏，可能 skip 它判定为功能已坏的测试）。关键：<b>Playwright 本体没有运行时自愈</b>，自愈产出的是代码补丁，保住确定性。来源：github.com/microsoft/playwright/releases/tag/v1.56.0。</p>
+<p>基准要打折看：WebVoyager（586 个真实网站任务）browser-use 厂商自报 89.1%；Notte 独立多轮复现为自报 77.3% / LLM 核验 60.2%；Skyvern 自报 v2 85.85%。结论：Agent 成功率按“友好站点上的上限”读，不要当生产基线。</p>
+<p>自然语言测试工具（testRigor 的结构化英语 DSL、Cypress cy.prompt、Shortest、Magnitude 等）的耐久形态目前是 <b>NL → 生成确定性代码</b>，而不是每次 CI 都现场解释 NL 执行 —— 后两者已休眠/转行就是警示。</p>
+
+<h3 style="margin:22px 0 8px">3.5 视觉回归：一层断言，不是一种写法</h3>
+<table><thead><tr><th>工具</th><th>机制</th><th>看板</th><th>价格（2026-11 报道，量级参考）</th><th>适合</th></tr></thead><tbody>
+<tr><td>Playwright toHaveScreenshot()</td><td>像素 diff vs Git 基线，阈值可调</td><td>无，diff 图为本地/CI 产物</td><td>免费</td><td>小团队、少数关键页；基线须与 CI 同 OS/浏览器环境生成</td></tr>
+<tr><td>Percy（BrowserStack）</td><td>DOM 快照送云、跨浏览器渲染后 diff</td><td>有，基线/新图/diff 审批流</td><td>免费 5,000 张/月；Desktop 约 $199/月（年付）</td><td>CI 重、要跨浏览器视觉覆盖的 Web 团队</td></tr>
+<tr><td>Chromatic（Storybook 团队）</td><td>每个 Story 变成云端视觉测试</td><td>有，组件评审/签核是强项</td><td>免费 5,000 快照/月；Starter 约 $179/月（35,000 张）</td><td>已用 Storybook 的设计系统/组件库</td></tr>
+<tr><td>Applitools Eyes / Autonomous</td><td>Visual AI 匹配（Strict/Layout/Dynamic/Exact），抗渲染噪声</td><td>有，评审工具最丰富，Ultrafast Grid 跨浏览器</td><td>免费约 100 检查点/月；Starter 约 $667/月（年付）</td><td>企业、多端（含移动/PDF）、低误报要求</td></tr>
+</tbody></table>
+
+<h3 style="margin:22px 0 8px">3.6 模型驱动 / 探索：爬虫的学术正统与真难题</h3>
+<p>✅ 经典谱系：<b>Crawljax</b>（Java，Apache-2.0）逐事件爬 Ajax 应用、产出<strong>状态流图</strong>（节点=不同 DOM 状态，边=触发迁移的事件，可插不变式）；<b>GraphWalker</b> 按有向图/状态模型走查生成测试；商业 MBT（Conformiq、Tricentis Tosca、MBTsuite）面向受监管企业。2025-12《Journal of Systems and Software》的一条新工作（MBTModelGenerator）是从<strong>人工点击流反推</strong> GraphWalker 模型、称省模型设计工作量 &gt;90% —— 方向是“人探索 → 模型 → 生成测试”，不是“爬虫 → 元素库存”。</p>
+<p><b>真难题是状态等价，不是点击。</b>四代研究都在答“两个 DOM 状态算不算同一状态”：序列化 DOM 的 Levenshtein 距离 → 剥离易变位（时间戳）的比较管线 → 片段级等价（FragGen）→ 学习式 Siamese 嵌入（WebEmbed），在 49.3 万状态对上评测（ICSE 2020）。只按 URL 或原始 DOM 哈希去重的爬虫必然二选一：爆炸（每个时间戳都是新状态）或塌缩（不同状态并成一个）。防环实务：以（标签, 属性, XPath）为键的已访元素集 + 深度/状态数/时长硬上限 + 新颖度/覆盖平台期截断。</p>
+<p>猴子/模糊探索现状：Android Monkey 等在原生端做崩溃狩猎；Web 端由 Crawljax 类爬虫（研究/安全，ZAP 用其分叉）、RL 探索论文（WebExplor、QExplore，覆盖高于 Crawljax 但无主流产品）、以及被给定“探索”提示的 LLM Agent 填充。⚠️ 高风险提醒：带真实凭据对线上应用做探索型 Agent，是全景中风险最高的配置（删除/支付/发送类破坏性点击）。<b>对你的直接含义：点击全站爬虫是发现/覆盖工具，其产出的共识用法是状态图 + 覆盖图 + 候选流程，交给人或 Agent 变成测试 —— 不是拼测试的零件库存。</b></p>
+
+<h3 style="margin:22px 0 8px">3.7 少写 E2E：组件、App Actions 与契约</h3>
+<p>💬 金字塔共识（更新版）：E2E 只占约 5–10%（关键旅程），单元约 60–70%、集成/组件约 20–30%、契约约 3–5% —— 因为 E2E 是最慢、最 Flaky、单条最贵的一层。</p>
+<ul class="tight">
+<li><b>组件测试：</b>真浏览器挂单个组件 + Mock 网络/Props。Cypress CT 成熟（React/Vue/Angular/Svelte）；Playwright CT 在动荡中（1.62 转向 Stories 模型、实验性 React/Vue 包至 1.63 已不再更新 —— 建在其上前务必复核）；Vitest Browser Mode / Storybook+Chromatic 让 Story 一鱼两吃（组件+视觉）。</li>
+<li><b>App Actions（Cypress 社区模式）：</b>直接驱动应用内部状态/Store 或调 API 做前置，只把 UI 交互留给被测行为本身 —— 正是“每个测试都点菜单做 Setup”的解药。</li>
+<li><b>API + 契约：</b>同套件内用 Playwright APIRequestContext 做 Setup/断言；Pact 消费者驱动契约（及 Specmatic/OpenAPI 契约）在无浏览器下验证服务边界。从业者反复报告的最便宜可靠性收益：<b>API 造状态 → UI 操作一次 → API/UI 断言</b>，而非纯 UI 长旅程。</li>
+</ul>
+</section>
+
+<section id="oss">
+<h2><span class="no">4</span>值得研读的开源项目</h2>
+<p class="sub">Star 为各来源在 2026 年 2–11 月的快照区间，涨得很快，引用前请回 GitHub 复核。重点看“如何定位元素、测试如何创作/管理”一列。</p>
+<table><thead><tr><th>项目</th><th>是什么</th><th>Star / 活跃度</th><th>许可证</th><th>定位与创作方式</th></tr></thead><tbody>
+<tr><td>microsoft/playwright</td><td>代码优先 E2E 框架 + 运行器</td><td>≈88.5k（2026-05）→ ≈97k（2026-10），月更，很活跃</td><td>Apache-2.0</td><td>语义懒定位器；测试即代码；Codegen/UI Mode/Trace Viewer</td></tr>
+<tr><td>microsoft/playwright-mcp</td><td>官方 MCP Server，任意 MCP 客户端（Claude Code/Cursor/Copilot…）可驱动浏览器</td><td>≈37–38.6k（2026-10），活跃</td><td>Apache-2.0</td><td><b>无障碍树快照 + 元素 ref</b>（browser_snapshot/click/type），无需视觉模型；也是 Test Agents 的引擎。已知弱点是 token 成本</td></tr>
+<tr><td>web-infra-dev/midscene（Midscene.js，字节 Web Infra）</td><td>视觉驱动 UI 自动化/测试 SDK（Web/Android/iOS/鸿蒙/桌面）</td><td>≈15.6k（2026-10），v1.17（2026-10），活跃</td><td>MIT</td><td><b>纯视觉</b>：只看截图（DOM 抽取模式已移除）；JS/YAML/扩展里写 aiAct/aiAssert/aiQuery 自然语言；模型可用 Qwen-VL、豆包、Gemini、UI-TARS（可自托管）。值得学它的 AI 计划缓存与报告播放器。v1.9.8 后弃 MCP 转向 Skills/CLI</td></tr>
+<tr><td>browserbase/stagehand（Stagehand）</td><td>为 Agent 而建的浏览器 SDK</td><td>≈20.8k（2026-02）→ ≈24.3k（2026），v4（2026-08），活跃</td><td>MIT</td><td>混合：确定性代码 + <code>act("点击登录")</code> / <code>observe()</code>（返回真实选择器）/ <code>extract(schema)</code>（Zod 校验）；act 可自愈、有动作缓存。⚠️ v4 据评测站称已重构为原生 CDP + 浏览器扩展、去掉 Playwright 依赖 —— 借鉴前请核当前大版本内部实现</td></tr>
+<tr><td>browser-use/browser-use</td><td>把任意 LLM 变成自主浏览器 Agent 的 Python（现含 TS）库</td><td>77,844（2026-02）→ 91k+（2026 中）→ ≈108k（2026-08）；YC W25、$17M 种子轮，很活跃</td><td>MIT</td><td>把可交互元素解析为简化索引 DOM（可选截图），LLM 规划、经 Playwright/Chromium 执行。目标导向任务执行器，不是测试管理器 —— “测试”= Agent 跑一遍 + LLM 判成败，非确定性是内生的</td></tr>
+<tr><td>Skyvern-AI/skyvern</td><td>视觉 LLM 工作流自动化（复杂/企业流程），无代码构建器 + API</td><td>≈15k（2026-03 估）/ 20,308（2026-02 矩阵），活跃，YC 背景</td><td><b>AGPL-3.0</b>（反机器人等能力仅云端）</td><td>Planner → Actor（LLM+视觉 over Playwright）→ Validator 群；零选择器，在未见过的站点上把视觉元素映射为动作；含 2FA/下载处理。AGPL 是闭源商业嵌入的主要阻碍</td></tr>
+<tr><td>vercel-labs/agent-browser</td><td>给 AI Agent 用的 Rust 浏览器 CLI（能调 Shell 的 Agent 都能用）</td><td>2026-01-11 发布 → ≈46–47.5k（2026-11），增速最快的新人</td><td>Apache-2.0</td><td>CDP 驱动 Chrome；<code>snapshot</code> 把页面打印为紧凑文本、每个可交互元素带稳定 ref ID（⚠️ 自称约 200–400 token vs 同类 3–5k），按 ref 点击/填写，带编号标注截图，本地看板。<b>snapshot+ref 正在成为 Agent↔页面的默认接口</b></td></tr>
+<tr><td>lavague-ai/LaVague</td><td>用“大动作模型”构建 Web Agent 的框架</td><td>≈6.3k（2026-02）</td><td>Apache-2.0</td><td>World Model（规划）+ Action Engine；亮点是<strong>把指令编译成可检视、可保留的 Selenium/Playwright 代码</strong>。⚠️ 活跃度被标记为放缓（一来源称最后活跃 2025-01）—— 学架构，别盲目押注</td></tr>
+<tr><td>test-zeus-ai/testzeus-hercules</td><td>开源自主<strong>测试</strong> Agent（区别于通用浏览器 Agent）</td><td>≈1.1k，尚活跃</td><td>AGPL-3.0</td><td>场景用 <b>Gherkin</b> 特性文件写，Agent 经 Playwright 执行，自带 OpenAI/Anthropic/Gemini/Ollama Key，pip/Docker 自托管。少有的以“测试”为单位的 OSS</td></tr>
+<tr><td>magnitudedev/browser-agent（Magnitude）</td><td>视觉优先测试运行器，.mag.ts 里写 NL 测试</td><td>≈4.1k</td><td>Apache-2.0</td><td>双模型：规划 LLM（Claude/GPT/Gemini）+ Moondream 小视觉模型做像素级定位 → 坐标点击。⚠️ <b>2026 已转出测试领域</b>，测试运行器最后发版 2026-02 —— 学“便宜定位模型 ≠ 全程前沿模型”的分工，别押项目健康度</td></tr>
+<tr><td>antiwork/shortest（Shortest）</td><td>Playwright + Claude 的 NL E2E（<code>shortest("用邮箱密码登录")</code>）</td><td>≈5,666</td><td>MIT</td><td>运行时工具调用 → Playwright 命令。⚠️ <b>已休眠</b>（2026-08 审计称 2026-05 后无提交）—— 反面教材</td></tr>
+<tr><td>healenium/healenium（EPAM）</td><td>给存量 Selenium 套件的自愈</td><td>老牌 OSS，多组件（web/proxy/backend）</td><td>Apache-2.0（核心）</td><td>见 §3.3 —— 指纹自愈 + 自愈看板最清晰的开源实现</td></tr>
+<tr><td>crawljax/crawljax · GraphWalker</td><td>经典动态爬虫 → 状态流图 · 模型驱动生成/执行</td><td>长寿学术/OSS 参照，产品活跃度低 · 小众但持续</td><td>Apache-2.0 · OSS</td><td>学状态抽象与不变式，别学其 Selenium 时代管道；GraphWalker 里<strong>模型本身就是可视化管理面</strong></td></tr>
+</tbody></table>
+<details><summary>悼念位：Octomind —— 与你的想法最像的商业产品，死了</summary>
+<p>Octomind 做的正是“爬一个 URL → 自动生成 + 自动修复<strong>可导出的 Playwright 代码</strong> → 在其云上跑”，周边有开源 GitHub Action/MCP，核心闭源；口号是 “we don't use AI in runtime”。关停前定价 $89/月 Basic / $589/月 Pro。<b>产品 2026 年 5 月底下线、公司 6 月底注销，仓库归档、域名消失。</b>多家对比将其死因归于“测试生成与自愈已免费内置进 Playwright 本身”。这是本报告最强的市场信号：<b>爬取→生成这条路线本身没错，但它的价值正被框架官方免费化。</b>来源：aiqadirectory.com/tools/octomind、github.com/OctoMind-dev。</p>
+<p class="small">另简记：crawl4ai / Firecrawl 是 LLM 友好的<strong>内容抓取</strong>（不是 UI 测试）；Selenium IDE 边缘；BackstopJS 是基于 Puppeteer/Playwright 的开源视觉回归；报告层见 Allure / ReportPortal（§5）。</p>
+</details>
+</section>
+
+<section id="commercial">
+<h2><span class="no">5</span>商业平台：它们的可视化管理长什么样</h2>
+<p class="sub">⚠️ 价格是本领域最不可靠的数据：龙头多为询价制，下表为 2026 年对比文章/定价页的二手报道，只看量级。看模式：按席位（Katalon）vs 按运行/额度（Mabl、Reflect、QA Wolf）vs 托管服务合同（QA Wolf）。</p>
+<table><thead><tr><th>平台</th><th>可视化管理</th><th>定位 / 自愈</th><th>价格模式（报道）</th><th>目标用户</th></tr></thead><tbody>
+<tr><td>Mabl</td><td>低代码 Trainer：录制/编辑 Flow（变量、断言、循环、可复用 Flow）；新 Agentic Tester 按精选计划执行</td><td>ML 自动自愈 + 自动等待；运行中 Agent 恢复</td><td>询价；报道入口约 $450–500/月、高阶约 $1,199/月；本地/CI 运行免费，云运行耗额度（500/月起）</td><td>中端→企业产品团队、非专家作者</td></tr>
+<tr><td>Testim（Tricentis）</td><td>无代码可视编辑器 + 录制；步骤分组/复用；可下钻 JS；<b>可导出代码</b></td><td>Smart Locators 从每次运行学习（DOM 元数据 + ML + 视觉上下文）</td><td>询价；免费 Community 版；报道企业合同约 $30k–100k/年</td><td>企业 Web 团队、Tricentis 体系客户</td></tr>
+<tr><td>Katalon</td><td>Studio IDE：录制、<b>Object Repository</b>、关键字/Spy 视图与 Groovy/Java 代码模式同体</td><td>自愈试备选定位器；Smart Wait；AI 生成 XPath；<b>Self-Healing Insights 面板需人批准</b></td><td><b>公开按席位</b>：平台层约 $70/席位/月；Studio Enterprise 报道约 $229/席位/月；免费层大方</td><td>混合技能 QA 团队；<b>与你当前设计最像的商业对照 —— 包括它已知的痛（对象库规模化合并冲突）</b></td></tr>
+<tr><td>Functionize</td><td>NLP 纯英文创作 + Architect 录制器；步骤编辑器带 SmartFix 一键修复</td><td>指纹宣称最深：ML 元素识别（⚠️ 自称每页数千属性）</td><td>一对比称 Growth 公开价 $20/月起，但规模化实为企业询价 —— ⚠️ 来源打架，引用前务必复核</td><td>为元素识别精度买单的企业团队</td></tr>
+<tr><td>testRigor</td><td>测试<strong>就是</strong>结构化英文句子（<code>click "Login"</code>）—— 无步骤画布、无代码</td><td><b>完全不存选择器</b>：引擎运行时像人一样对活页面解析引用（文本/角色/位置）；可从真实用户行为生成测试</td><td>免费层；Private 约 $300/月（Linux/Chrome），全跨端约 $900/月（报道）</td><td>整体替换手工用例的团队；接受其英文 DSL 的平台锁定</td></tr>
+<tr><td>QA Wolf</td><td><b>不是给你管的工具，是托管服务</b>：他们的工程师 + AI 替你建/维护 Playwright/Appium 套件，你拿看板 + Slack 失败分诊</td><td>每次失败人工调查（宣称 24h）；AI 修、人验；“零 Flaky”是服务承诺而非技术特性</td><td>报道合同约 $60k–250k+/年；新按次模式约 $1/次 Web 运行 —— 无论哪种，都是按“替代人力”定价</td><td>把 QA 整体外包的有钱初创/成长期公司；<b>测试代码归你、在你仓库</b></td></tr>
+<tr><td>Rainforest QA</td><td>无代码英文步骤编辑器；跑在其 VM 网格，可选众包真人兜底</td><td>截图/DOM/AI 多路回退定位；自愈层后有真人评审</td><td>免费层 5 小时/月；公开价 $200/月起，真实合同报道高得多（一来源称均价约 $5,200/月）</td><td>想要真人兜底 E2E、又不想招 QA 的产品团队</td></tr>
+<tr><td>BugBug</td><td>Chrome 扩展录制 → 云端可视步骤编辑器；测试可导出 YAML；2026 开放 MCP 给 Agent</td><td>AI 选稳定定位器 + 智能等待</td><td><b>透明定价</b>：免费层；付费约 $99/月起，Pro 不限用户数</td><td>小产品团队 —— <b>低端价格/体验的标杆</b></td></tr>
+<tr><td>Reflect（SmartBear）</td><td>浏览器录制 + NL 层；可视步骤编辑器</td><td>AI 稳定化录制步骤（定位/时序）</td><td>经 SmartBear 销售的额度/按次层级，报道约 $212/500 次；2026-03 起 MCP 可让编程 Agent 在 Reflect 里生成测试</td><td>小团队；日益偏向 Agent 驱动创作</td></tr>
+<tr><td>Testsigma</td><td>统一 NL 平台（Web/移动/API/Salesforce/SAP）；Atto Agent 从 Jira/Figma/提示生成、执行、报 Bug</td><td>自愈定位器；发布信心评分</td><td>Pro/Enterprise 询价；有开源社区版</td><td>想要“一套平台管全生命周期”的中端→企业</td></tr>
+</tbody></table>
+<div class="callout" style="margin-top:14px"><b>横切观察：</b>活下来的商业平台全收敛到同四件套 —— ① 录制/步骤编辑器创作 ② 藏起来的多属性指纹 + <b>带审查</b>的自愈 ③ 云端并行执行 ④ 每步截图的 Triage 看板。<b>没有一家把“用户手工维护的元素库”当卖点</b>；元素智能被刻意做成不可见的基础设施。</div>
+</section>
+
+<section id="ux">
+<h2><span class="no">6</span>“可视化管理”到底该可视化什么</h2>
+<p class="sub">按从业者心目中的必备程度排序：调试 &gt; 分诊 &gt; 创作。这一节直接回答你“效果一般”的体感来源。</p>
+<table><thead><tr><th>模式</th><th>参照实现</th><th>给人看什么</th><th>必备？</th></tr></thead><tbody>
+<tr><td>步骤时间线 + 时间旅行</td><td>Playwright Trace Viewer / UI Mode；Cypress 命令日志</td><td>一步一行；点某步 → 当时的 DOM 快照、用到的定位器、过滤到该步的控制台+网络</td><td><b>是 —— 第一名。</b>取代“重跑加日志”成为失败处理流；Trace 是可分享的 zip/PWA，CI 失败可离线调</td></tr>
+<tr><td>每步 / 失败时截图 + 视频</td><td>全部低代码平台（每步截图）；Playwright（截图/视频产物）；testRigor / Rainforest</td><td>每个动作前后的视觉状态；失败截图是分诊第一眼</td><td><b>是。</b>产出便宜、分诊价值最高。带坐标标注的截图（你现在的做法）在 Agent 工具里主要是模型输入，不是人类 UX 的中心</td></tr>
+<tr><td>定位器拾取器 / 检查器</td><td>Playwright Codegen + UI Mode 拾取；Katalon Spy；Testim/Mabl 元素检查器</td><td>在活页面上悬停元素 → 建议定位器、唯一性校验、匹配高亮</td><td><b>代码优先下必备。</b>注意方向：拾取器在<strong>创作时、上下文里</strong>用，定位器随后住进代码 —— 不是一个独立的库页面</td></tr>
+<tr><td>DOM / 无障碍快照查看器</td><td>Playwright MCP / Agent 工具；agent-browser snapshot；Trace Viewer 的 DOM 页签</td><td>页面作为角色/名称/ref 的结构树 —— 测试/Agent “眼中”的页面</td><td>涉及 Agent 时必备；也是“为什么 getByRole 没匹配上”的最佳调试视图</td></tr>
+<tr><td>可视化步骤编辑器</td><td>Mabl Trainer、Testim 编辑器、Katalon、BugBug、Reflect</td><td>拖拽重排步骤、插断言/条件/循环、可复用 Flow 块、变量</td><td><b>仅低代码产品必备</b>（作者不写代码时）。代码团队的等价物是代码结构 + UI Mode 的测试树</td></tr>
+<tr><td>测试组织树 + 运行历史</td><td>Playwright UI Mode 侧栏；Allure（特性/故事/严重度、历史、分类）；TestOps/Testomat</td><td>套件/文件夹/标签、每条测试的跨运行历史、环境矩阵</td><td>测试数 &gt;约 100 时必备。Allure 的教训：没有持久化历史就没有趋势、没有 Flake 检测，单次报告只是快照不是管理</td></tr>
+<tr><td>Flaky 分析</td><td>Currents.dev（$49/月起，Playwright/Cypress）、Cypress Cloud、Trunk、Allure TestOps（近 10 跑 ≥3 次状态翻转打标）</td><td>同测试通过/失败翻转检测、最 Flaky 榜、浪费的 CI 时间、隔离工作流</td><td>上规模后必备，<b>团队愿意为它付费</b>。定义是机械的（同一提交、两种结果），不需要 AI</td></tr>
+<tr><td>失败聚类 / 自动分析</td><td><b>ReportPortal</b>（开源 Apache-2.0、可自托管：Elasticsearch 上对日志/堆栈做 ML 相似聚类、从人工分诊学习）、Testomat Failure Clusterization、TestDino（Bug/UI 变更/Flaky/其他四分 + 置信度）</td><td>“这 43 个失败是同一个根因” + 自动归到已分诊过的缺陷类型</td><td>高价值、二期再做。ReportPortal 是自托管平台最实质的开源选项；只有 LLM“AI 摘要”没有聚类的，普遍被当营销</td></tr>
+<tr><td>自愈审查队列</td><td>Katalon Self-Healing Insights；Healenium 看板 + PR 流；Mabl/Testim 自愈日志</td><td>每一个被自动改过的定位器：改前/改后 + 批准/驳回</td><td><b>只要你做自愈，它就必备。</b>让自愈变安全的不是愈本身，是这个队列</td></tr>
+<tr><td>视觉 Diff 审查</td><td>Percy / Chromatic / Applitools 看板</td><td>基线 vs 新图 vs Diff，逐快照批准/驳回，基线分支</td><td>仅视觉回归场景必备；产品是审批工作流，不是存储</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:10px">一句话：<b>行业的钱花在“看执行”上（Trace、时间线、聚类、Flake 历史），没花在“看元素”上。</b>存活的元素 UI 要么是瞬时的（创作时拾取），要么是审查型的（自愈队列、视觉 Diff 审批）。</p>
+</section>
+
+<section>
+<h2><span class="no">7</span>社区共识：什么真管用，什么在烧钱</h2>
+<div class="grid2">
+<div class="card"><h3>✅ 真管用（💬 社区 + 实践）</h3><ul class="tight">
+<li><b>自动等待 + 语义定位</b>是改变心智的两件事：Reddit “Playwright 明显优于 Selenium”类帖（采样两帖 147 / 86 赞）与迁移复盘一致指向它们；一 .NET 实践者 230 条测试 Flake 率 40% → &lt;5%。</li>
+<li><b>Flaky 多数是测试设计问题，不是工具问题</b>（“9/10 是用工具的人”）：固定 sleep、共享状态、真后端依赖、E2E 套件过大。反面：复杂动态 UI 上 Playwright 的可操作性模型仍需人工兜底，超时调试也吃时间。</li>
+<li>E2E 套件保持小、像生产代码一样拥有它；失败 Trace/视频是不可选的卫生项。</li>
+<li>AI 擅长：探索、生成草稿、收集选择器、重构、失败一线分诊的<strong>取证</strong>；不被信任当“预言机”。一位资深 SDET 在 r/Playwright 的实测帖被广泛转发：LLM “ routinely skip 失败测试、把 Flaky 标成 Bug、不会像 frustrate 的用户那样思考”；学术侧同向：LLM 生成的预言机倾向于捕捉程序“实际做了什么”，而非“应该做什么”。</li>
+</ul></div>
+<div class="card"><h3>💸 在烧钱（💬 社区 + 数据）</h3><ul class="tight">
+<li><b>维护而非创作才是成本中心</b>：规模化后团队报告高达约 50% 的自动化时间花在维护（定位器 churn 第一，其次时序/数据）。这正是所有自愈/AI 产品的售卖对象 —— 也解释了为何“生成了一条测试”的 Demo 远不如“500 条测试绿了一年”的证据有说服力，而后者稀缺。</li>
+<li>录制套件衰减最快（时序写死、结构选择器）；语义定位 + API 前置的手写套件衰减最慢。</li>
+<li>Selenium 没被抛弃（月更、BiDi）—— 迁移争的是“电池是否齐全”，不是存亡。</li>
+<li>品类是真的：Gartner 2025-10 发布首个 AI 增强软件测试工具魔力象限、Forrester 把品类重构为 Autonomous Testing Platforms；同时从业者警告自愈/生成百分比未经审计、且一年内已有 Octomind 等倒下 —— 两件事同时为真，按“会洗牌”做规划。</li>
+</ul></div>
+</div>
+</section>
+
+<section id="options">
+<h2><span class="no">8</span>给你的六个战略方案（先选方向，不动代码）</h2>
+<p class="sub">六个姿势并不互斥：A 是地基，B 是架在 A 上的纪律，C/D 是 A 上的层，E 是可架在 A 上的产品/UX 方向，F 是给任意方案供料的发现层。文末有可组合矩阵。</p>
+
+<div class="opt rec"><h3>方案 A · 全面拥抱 Playwright + 它的工具链 <span class="tag">默认推荐 · 地基</span></h3>
+<p class="meta-line">“不要重造微软免费送的东西” · 工作量：六者最低 · 风险：差异化薄</p>
+<p>执行、创作辅助、调试全用 Playwright：测试是 Git 里的 Playwright 代码；Codegen 起草、UI Mode + Trace Viewer 做可视化管理、HTML/Allure/ReportPortal 存历史。你的平台价值收缩到 Playwright 对你不够用的部分：自托管调度、多应用管理、中文团队友好的 UI/报告、Trace 留存。</p>
+<ul><li><b>借/用：</b>定位器模型、Trace 格式、UI Mode 交互设计、Test Agents 与 Playwright MCP 作为 AI 接入 —— 全免费、Apache-2.0。</li><li><b>风险：</b>平台要和“直接用 Playwright + CI”竞争，价值必须来自托管/运维/本地化/工作流，而不是自动化技术本身。</li><li><b>适合：</b>单人开发者、用户是开发者、任何能写一点代码的团队。</li></ul></div>
+
+<div class="opt"><h3>方案 B · 金字塔再平衡</h3>
+<p class="meta-line">“卖更少、更好的 E2E” · 工作量：中 · 可与 A 完全组合</p>
+<p>保留 Playwright E2E 核心，但平台管的是<strong>分层</strong>：API 测试（Playwright Request 上下文）做前置/断言、组件测试（Storybook/Vitest Browser，合适时 Cypress CT）、有服务时加契约（Pact/OpenAPI）、视觉快照当断言。平台管层，不只管浏览器流程。</p>
+<ul><li><b>借/用：</b>§3.7 的配比目标、API 造状态/UI 操作一次的模式、先用 toHaveScreenshot 再考虑付费视觉工具。</li><li><b>风险：</b>不如爬虫 Demo 亮眼；只想“录我的点击”的用户未必买这套哲学，用户教育占一半工作量。</li><li><b>适合：</b>测自家有 API 的应用、预期套件活很多年的团队。</li></ul></div>
+
+<div class="opt"><h3>方案 C · 确定性内核 + 受控 AI 维护 <span class="tag">维护降本的主战场</span></h3>
+<p class="meta-line">“自愈带审查队列” · 工作量：中高 · 可与 A/B 组合</p>
+<p>测试运行时 100% 确定性（CI 里没有 LLM）。AI 只出现在两头：<b>创作时</b>（从计划/MCP 探索生成草稿测试）、<b>修复时</b>（Healer 式 Agent 提出补丁，人 在自愈审查 UI 里批准后才落地 —— Healenium 的 PR 模式 / Katalon Insights 模式）。</p>
+<ul><li><b>借/用：</b>Playwright Test Agents 定义；仅当需支持 Selenium 时才借 Healenium 的指纹兜底；用 ReportPortal 式失败聚类决定“哪个失败配自愈、哪个该报 Bug”。</li><li><b>风险：</b>审查走过场就会假愈；模型成本/质量波动；必须硬性禁止 Healer 未经人批准就弱化断言或 skip 测试。</li><li><b>适合：</b>以“降低维护成本”为承诺的平台。这也是原来花在元素库上的预算最值得改投的地方：<b>指纹由 Healer 私下持有，不再让用户 curate。</b></li></ul></div>
+
+<div class="opt"><h3>方案 D · 视觉 Agent 层，专治“ hostile UI ”</h3>
+<p class="meta-line">“Midscene/Stagehand 是组件，不是平台” · 工作量：高 · 可作 A/C 的逃生舱，危险作唯一引擎</p>
+<p>为 DOM/语义定位真失效的场景加视觉/NL 执行模式（纯视觉用 Midscene；混合用 Stagehand）：Canvas 渲染应用、没有可访问标记的老系统、跨应用/桌面流程。成功的 Agent 动作尽量<strong>缓存/编译回确定性 Playwright 代码</strong>（Stagehand 缓存、LaVague 的编译成代码思想），视觉成本付在创作时而非每次运行。</p>
+<ul><li><b>借/用：</b>Midscene（MIT；UI-TARS/Qwen-VL 可自托管，避免把截图发给第三方 —— 对自托管卖点重要）、Stagehand 原语、Magnitude 的双模型分工（便宜定位模型 + 前沿规划模型）。</li><li><b>风险：</b>每步成本/延迟；基准虚高（§3.4）；项目洗牌（Magnitude 转行、Shortest 休眠）—— 模型/供应商要抽象在自有接口之后。先建一个内部小基准再信任何成功率。</li><li><b>适合：</b>测 Canvas 重、或测不了改（加不了 data-testid）的第三方应用的用户。</li></ul></div>
+
+<div class="opt"><h3>方案 E · Playwright 引擎上的低代码可视平台</h3>
+<p class="meta-line">“做 BugBug/Katalon，但可导出” · 工作量：六者最高 —— 这是做一家产品公司，不是做个工具</p>
+<p>保留“可视化管理”的野心，但换管理对象：<strong>测试 = 结构化步骤列表</strong>，在步骤编辑器里编辑（Mabl/Testim/BugBug 模式），底层由 Playwright 执行，智能定位指纹藏在运行器里，每步截图齐全；差异化是 incumbents 里只有 Testim/QA Wolf 较完整提供的 —— <b>一键导出标准 Playwright 代码、永不锁定</b>。</p>
+<ul><li><b>借/用：</b>BugBug/Mabl 的步骤编辑器 UX；Katalon 的 Spy/录制 —— 但<strong>不把 Object Repository 做成中心</strong>（定位器存进步骤里、指纹只作元数据）；自愈审查队列来自方案 C。</li><li><b>风险：</b>在有融资厂商的主场正面竞争；步骤列表格式自身会变成维护负担；非程序员市场未必愿意自托管。</li><li><b>适合：</b>明确押注非开发者用户（手工 QA、产品同事）+ 组织有自托管/数据主权要求 —— 这正是云优先、只询价的 Mabl/Testim 留下的空位。</li></ul></div>
+
+<div class="opt"><h3>方案 F · 模型探索做“发现”，爬虫从图书管理员变测绘员</h3>
+<p class="meta-line">保留并深化你现有的爬虫，但换它的产出 · 工作量：中高且偏研究 · 可给 A/C/E 供料</p>
+<p>产出不再是元素库存，而是一张<strong>状态流图</strong>（Crawljax 模型，带状态等价处理）+ 覆盖图（访问过的状态/元素/流程）+ 爬行中的不变式检查（无 500、无控制台错误、无死链、无障碍违规）+ <strong>候选流程建议</strong>，由人（或方案 C 的生成 Agent）变成真测试。爬取本身定位为冒烟/探索产品，不是测试工厂。</p>
+<ul><li><b>借/用：</b>Crawljax 的状态抽象教训（§3.6）；用户想要模型驱动生成时上 GraphWalker；安全护栏必须有：破坏性动作黑名单、仅测试环境凭据、深度/状态/时长上限。</li><li><b>风险：</b>没有预言机的爬虫只能找浅 Bug（崩溃/报错），找不到业务逻辑错；对线上应用有破坏性点击风险；Demo 太好看、容易过度投入。状态等价是真难题，要按单应用做状态签名/易变区掩码来限定范围，别试图通用求解。</li><li><b>适合：</b>页面多、已写测试少的大型后台/企业应用做回归冒烟 —— 很可能正是你的主场市场。</li></ul></div>
+
+<h3 style="margin:20px 0 8px">可组合矩阵（✓ 可组合 · △ 仅局部）</h3>
+<table><thead><tr><th></th><th>A 地基</th><th>B 金字塔</th><th>C 受控 AI</th><th>D 视觉层</th><th>E 低代码</th><th>F 探索</th></tr></thead><tbody>
+<tr><td>A</td><td>—</td><td>✓</td><td>✓</td><td>✓</td><td>✓（作引擎）</td><td>✓（用 Playwright 爬）</td></tr>
+<tr><td>B</td><td>✓</td><td>—</td><td>✓</td><td>△（仅 E2E 切片）</td><td>△</td><td>△</td></tr>
+<tr><td>C</td><td>✓</td><td>✓</td><td>—</td><td>✓（Agent 修复）</td><td>✓（编辑器里放审查队列）</td><td>✓（F 喂 C）</td></tr>
+<tr><td>D</td><td>✓</td><td>△</td><td>✓</td><td>—</td><td>△</td><td>✓（探索 hostile UI）</td></tr>
+<tr><td>E</td><td>✓</td><td>△</td><td>✓</td><td>△</td><td>—</td><td>✓（爬 → 草稿步骤）</td></tr>
+<tr><td>F</td><td>✓</td><td>△</td><td>✓</td><td>✓</td><td>✓</td><td>—</td></tr>
+</tbody></table>
+<p style="margin-top:14px"><a class="btn" href="#conclusion">↑ 回到一句话结论</a></p>
+</section>
+
+<section>
+<h2><span class="no">9</span>还没查清的 / 别拿这份报告当预算依据</h2>
+<ul class="tight">
+<li><b>Star 与发版节奏：</b>各来源横跨 2026 年 2–11 月且互相打架（如 Playwright 88.5k vs 97k、browser-use 78k vs 108k），本页给区间；公开引用单个数字前请回 GitHub 复核。</li>
+<li><b>商业定价：</b>Mabl、Testim、Functionize、Testsigma、Rainforest、Reflect 均为询价制，二手数字互相矛盾（如 Functionize “$20/月公开价” vs “企业询价”）。不要据此做预算。</li>
+<li><b>自愈成功率：</b>厂商 60–99% 无独立基准；约 91%/52% 的选择器 vs 流程拆分与约 25% 愈错率来自从业者综述引用的未具名基准 —— 方向上多源一致，未经审计。</li>
+<li><b>Stagehand v4 架构</b>（弃 Playwright 转 CDP/扩展）来自评测站，仓库 README 只确认现行 act/observe/extract API；采用前请核当前大版本内部实现。</li>
+<li><b>Playwright 组件测试形态</b>在来源中仍在变动（1.62 Stories 模型、实验包停更），建在其上前请复核。</li>
+<li><b>本调研未给定你的目标用户画像：</b>用户会不会写代码、被测应用是自家还是第三方（DOM 还是 Canvas）、自托管之外的约束均未明确 —— 故方案 A–F 按用户类型映射，未收敛成单一推荐。选型前先定这三件事，答案会自己变窄。</li>
+</ul>
+</section>
+
+<section id="sources">
+<h2><span class="no">10</span>出处（按可信度分层）</h2>
+<p class="sub">调研方法：官方文档与 GitHub 仓库为主，经 Web 索引于 2026-11-13/14 抓取并多源交叉；Star 与价格变动快，给区间与快照日期，不给假精确。</p>
+<details open><summary>官方 / GitHub（一手）</summary>
+<ul class="tight src">
+<li>Playwright Locators — https://playwright.dev/docs/locators</li>
+<li>Playwright CLI（Codegen / Trace Viewer / UI Mode）— https://playwright.dev/docs/test-cli</li>
+<li>Playwright v1.56.0（Test Agents）— https://github.com/microsoft/playwright/releases/tag/v1.56.0</li>
+<li>Stagehand README — https://github.com/browserbase/stagehand/blob/HEAD/README.md</li>
+<li>Octomind GitHub 组织 — https://github.com/OctoMind-dev</li>
+<li>Crawljax README — https://raw.githubusercontent.com/cschroedl-gov/crawljax/master/README.md</li>
+</ul></details>
+<details><summary>调查 / 对比 / 从业者综述（二手，文中逐条已系来源）</summary>
+<p class="src">testdino.com/blog/playwright-market-share · accelq.com/blog/end-to-end-testing-tools · testmuai.com（Playwright 仓库与 Agents）· developer.microsoft.com（Playwright E2E 全景，2025-08-07）· swarm.beetlix.com（Playwright MCP vs browser-use）· bytetunnels.com · gittrend.io/repo/web-infra-dev/midscene · reviewramble.com（Stagehand）· gist.github.com/kevinmichaelchen（2026-02 对比矩阵）· topaitracker.com（Agent 成功率排名）· webbrowserbot.com（开源 AI 浏览器 Agent / 视觉测试）· aiqadirectory.com（Octomind / Magnitude）· github.com/arjun0606/smolanalytics（FIELD_AGENT_FIRST）· github.com/itskshivam1318/bdai（探索全景研究）· opencrevo.com · becomeqa.com · thestateofplay.ai · dev.to/qatech · sdet.qa · medium.com/@ishanka.divanjana（Healenium）· testerrank.com · app.sybqa.com · qaskills.sh（Percy vs Applitools vs Chromatic）· rankite.com（AI 工具 / 无代码工具）· medium.com/decode-insights（12 工具短名单含定价）· develop.bugbug.io · test-lab.ai · resources.rework.com · jktechhub.com · deviqa.com · computese.com · signadot.com · nikiforovall.blog · github.com/alexmond/unitrack（竞品分析）</p></details>
+<details><summary>社区观点（已在正文标注为观点）</summary>
+<p class="src">news.ycombinator.com/item?id=14130093 · news.ycombinator.com/item?id=33539022 · dashboard.staging.autosana.ai（Selenium 替代综述）· aqua-cloud.io（Playwright 用户评价）· landing.complexqa.com（Page Object 与 Object Repository）· asserthired.com（POM 词条 / QA 岗位市场）· mutqansoft.sa · bootcamp.resync.nz（测试自动化模式）· locionic.com（Katalon 对象库访谈）· unityconstruct.org（汇编 SQA StackExchange 对对象库的批评）· blog.thexaris-labs.com（AI 测试 Agent 与预言机归属）· fernandohermida.com（Playwright .NET 实测）· freshrss.hurayraiit.com（AI in QA 通讯，汇总 Reddit 帖）</p></details>
+</section>
+
+<footer>
+<p>本页是调研报告的中文呈现，未修改你的平台任何代码。下一步建议（仍不动代码）：先定三件事 —— ① 目标用户会不会写代码 ② 被测应用是自家 DOM 应用还是第三方/Canvas ③ 自托管之外还有什么硬约束 —— 再回来对照 §8 的六个方案收窄到 1 个主方案 + 1–2 个可组合层。调研快照：2026-11-13/14。</p>
+</footer>
+</div>
+</body>
+</html>

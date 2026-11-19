@@ -6,7 +6,6 @@ Toxiproxy 守护未运行时若本机有二进制则由平台拉起（tools/toxi
 """
 from __future__ import annotations
 import os
-import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -25,13 +24,9 @@ def _tools_dir() -> Path:
 
 
 def find_toxiproxy_binary() -> str | None:
-    if "TOXIPROXY_BIN" in os.environ:
-        p = os.environ["TOXIPROXY_BIN"]
-        return p if p and Path(p).exists() else None
-    cand = _tools_dir() / "toxiproxy" / "toxiproxy-server"
-    if cand.exists():
-        return str(cand)
-    return shutil.which("toxiproxy-server") or shutil.which("toxiproxy")
+    from apps.core.engines import find_engine
+    return (find_engine("TOXIPROXY_BIN", "toxiproxy-server", "toxiproxy")
+            or find_engine("TOXIPROXY_BIN", "toxiproxy", "toxiproxy"))
 
 
 def api_base() -> str:

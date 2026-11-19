@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>五域自动化测试扩展方案</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f4ef; --surface:#fffdf8; --surface2:#efece4; --ink:#1c2430; --muted:#5b6572; --line:#ddd8cc;
+  --teal:#0f766e; --teal-bg:#e6f2f0; --amber:#92400e; --amber-bg:#fdf3e3; --red:#9f2d20; --red-bg:#fdecea;
+  --blue:#1e4d7a; --blue-bg:#e8eff6; --radius:14px;
+  --shadow:0 1px 3px rgba(28,36,48,.07),0 8px 24px rgba(28,36,48,.05);
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#12161d; --surface:#1a2029; --surface2:#232b36; --ink:#e8e6df; --muted:#9aa3ae; --line:#2f3947;
+  --teal:#2dd4bf; --teal-bg:#12302c; --amber:#fbbf24; --amber-bg:#33270f; --red:#f87171; --red-bg:#331a17;
+  --blue:#7db4e6; --blue-bg:#1c2f42; --shadow:0 1px 3px rgba(0,0,0,.3); }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.65;font-size:15.5px}
+a{color:var(--teal)}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.86em}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px 64px}
+/* hero */
+.hero{padding:36px 0 8px}
+.hero-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.chip{display:inline-flex;align-items:center;min-height:32px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12.5px;color:var(--muted);font-weight:500}
+.chip strong{color:var(--ink)}
+h1{font-size:clamp(30px,5.2vw,46px);line-height:1.15;font-weight:900;letter-spacing:-.02em;margin:6px 0 12px}
+.lede{font-size:17px;color:var(--muted);max-width:760px;margin:0}
+.lede strong{color:var(--ink)}
+.verdict{margin-top:22px;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:12px;padding:18px 20px;box-shadow:var(--shadow)}
+.verdict h2{margin:0 0 6px;font-size:16px}
+.verdict p{margin:0;color:var(--muted);font-size:14.5px}
+.verdict p strong{color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:24px;line-height:1.1;font-weight:900}
+.stat span{font-size:12.5px;color:var(--muted)}
+/* nav */
+.subnav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);margin:26px -20px 0;padding:8px 20px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.subnav::-webkit-scrollbar{display:none}
+.subnav a{flex:none;display:inline-flex;align-items:center;min-height:38px;padding:6px 13px;border-radius:999px;text-decoration:none;color:var(--muted);font-size:13.5px;font-weight:600;border:1px solid transparent}
+.subnav a:hover,.subnav a.active{color:var(--ink);background:var(--surface);border-color:var(--line)}
+section{margin-top:36px;scroll-margin-top:64px}
+.sec-head{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;margin-bottom:6px}
+.sec-head h2{font-size:24px;font-weight:900;margin:0;letter-spacing:-.01em}
+.sec-head .kicker{font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--teal);text-transform:uppercase}
+.sec-sub{color:var(--muted);margin:0 0 16px;max-width:820px;font-size:14.5px}
+/* principles */
+.principles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.pr{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.pr .n{font-family:"IBM Plex Mono",monospace;font-size:22px;font-weight:600;color:var(--teal)}
+.pr h3{margin:6px 0 4px;font-size:14.5px}
+.pr p{margin:0;font-size:13px;color:var(--muted);line-height:1.55}
+/* roadmap */
+.road{display:flex;flex-direction:column;gap:0}
+.stage{display:grid;grid-template-columns:52px 1fr;gap:14px;position:relative;padding:14px 0}
+.stage::before{content:"";position:absolute;left:25px;top:52px;bottom:-6px;width:2px;background:var(--line)}
+.stage:last-child::before{display:none}
+.stage .dot{width:52px;height:52px;border-radius:50%;background:var(--teal);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;flex:none;z-index:1}
+.stage.future .dot{background:var(--surface2);color:var(--muted);border:1px solid var(--line)}
+.stage .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
+.stage .card h3{margin:0 0 4px;font-size:16px}
+.stage .card p{margin:0;font-size:14px;color:var(--muted)}
+.stage .out{margin-top:8px;font-size:12.5px}
+.pill{display:inline-flex;align-items:center;min-height:26px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;vertical-align:middle}
+.pill.now{background:var(--teal-bg);color:var(--teal)}
+.pill.next{background:var(--blue-bg);color:var(--blue)}
+.pill.later{background:var(--surface2);color:var(--muted)}
+.pill.warn{background:var(--amber-bg);color:var(--amber)}
+.pill.no{background:var(--red-bg);color:var(--red)}
+/* domain */
+.domain{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:var(--shadow)}
+.domain + .domain{margin-top:18px}
+.d-head{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:16px}
+.d-head h3{margin:0;font-size:21px;font-weight:900}
+.d-head .en{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--muted);letter-spacing:.04em}
+.d-order{text-align:right;font-size:12.5px;color:var(--muted)}
+.d-order b{display:block;font-size:15px;color:var(--teal)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid2 h4,.full h4{margin:0 0 8px;font-size:13px;letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+ul.tight{margin:0;padding-left:18px}
+ul.tight li{margin:5px 0;font-size:14px}
+ul.tight li::marker{color:var(--teal)}
+.combo{display:flex;flex-direction:column;gap:10px}
+.plan{border:1px solid var(--line);border-radius:12px;padding:13px 15px;background:var(--bg)}
+.plan .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px}
+.plan .code{font-family:"IBM Plex Mono",monospace;font-weight:600;background:var(--ink);color:var(--bg);border-radius:6px;padding:1px 8px;font-size:13px}
+.plan h5{margin:0;font-size:15px}
+.plan p{margin:0;font-size:13.5px;color:var(--muted)}
+.callout{border-radius:12px;padding:13px 15px;font-size:13.5px;margin-top:14px}
+.callout.honest{background:var(--amber-bg);border:1px solid color-mix(in srgb,var(--amber) 30%,transparent)}
+.callout.redline{background:var(--red-bg);border:1px solid color-mix(in srgb,var(--red) 25%,transparent)}
+.callout p{margin:0}
+.callout strong{color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:4px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);letter-spacing:.04em}
+td.num{font-family:"IBM Plex Mono",monospace;white-space:nowrap}
+.src{font-size:11.5px;color:var(--muted)}
+.cred{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--surface2);color:var(--muted);white-space:nowrap}
+details{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+summary{cursor:pointer;padding:12px 15px;font-weight:700;font-size:14px;min-height:44px;display:flex;align-items:center}
+details .inner{padding:0 15px 14px;font-size:13.5px;color:var(--muted);overflow-x:auto;-webkit-overflow-scrolling:touch}
+details table{min-width:540px}
+/* bottom */
+.bounds{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.bound{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--red);border-radius:12px;padding:15px 16px}
+.bound h3{margin:0 0 5px;font-size:15px}
+.bound p{margin:0;font-size:13.5px;color:var(--muted)}
+.drive{background:var(--ink);color:var(--bg);border-radius:16px;padding:22px}
+.drive h2{margin:0 0 8px;font-size:20px;color:var(--bg)}
+.drive p{margin:0;opacity:.85;font-size:14.5px;max-width:800px}
+.drive ol{margin:14px 0 0;padding-left:20px;font-size:14.5px}
+.drive li{margin:6px 0}
+.foot{margin-top:28px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.foot p{margin:4px 0}
+@media(max-width:860px){
+  .subnav{flex-wrap:wrap;overflow-x:visible}
+  details .inner{overflow-x:visible}
+  details table{min-width:0}
+  table{font-size:12px}
+  th,td{padding:6px 5px;overflow-wrap:anywhere}
+  td.num{white-space:normal}
+  .principles{grid-template-columns:1fr 1fr}
+  .stats{grid-template-columns:1fr 1fr}
+  .grid2{grid-template-columns:1fr}
+  .bounds{grid-template-columns:1fr}
+  .domain{padding:18px 16px}
+  .d-order{text-align:left}
+}
+@media(max-width:480px){ .principles{grid-template-columns:1fr} }
+@media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="hero-top">
+    <span class="chip">全自动智能测试平台 · 扩展总方案</span>
+    <span class="chip">调研日期 <strong>&nbsp;2026-11-14</strong></span>
+    <span class="chip">GitHub 逐仓核实 <strong>&nbsp;2026-11-13</strong></span>
+  </div>
+  <h1>五域自动化测试<br>扩展方案</h1>
+  <p class="lede">继 UI 自动化调研之后，研究员对<strong>接口、性能、安全、静态、系统·兼容·容错</strong>五域做了同样的国际梳理——GitHub、官方文档与测试社区论坛实查。本页把五份报告收敛成<strong>一条落地路线</strong>：每域选什么、为什么、不做什么，以及按什么次序无人值守地推进。</p>
+
+  <div class="verdict">
+    <h2>一句话结论</h2>
+    <p><strong>不另起炉灶。</strong>五域全部长在平台既有闭环上——生成 → 执行 → 判定 → 失败自动建 BUG（指纹去重）→ 趋势报告；外部工具一律以子进程或独立小服务接入（TS runner 是先例），平台本体只做编排、判定与呈现。<strong>按衔接度排队：接口先行，静态与性能跟上，安全与容错靠后。</strong></p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b>5</b><span>份域调研报告<br>同一证据标准</span></div>
+    <div class="stat"><b>6 + 路线图</b><span>落地阶段<br>每阶段独立验收</span></div>
+    <div class="stat"><b>&lt;10%</b><span>静态检查有效误报红线<br>Google Tricorder 经验 *</span></div>
+    <div class="stat"><b>只拦新增</b><span>安全 / 静态门禁共识<br>存量进基线，不拦</span></div>
+  </div>
+  <p class="src" style="margin-top:8px">* 红线出自 Google 静态分析经验（Tricorder）：呈现给开发者的检查，有效误报率超 10% 会被直接停用。证据分级见页末说明：<span class="cred">官方核实</span> 官方文档/仓库一手数据 · <span class="cred">社区共识</span> 多源一致 · <span class="cred">厂商自称</span> 未经独立审计。</p>
+</header>
+
+<nav class="subnav" id="subnav" aria-label="章节导航">
+  <a href="#principles">总原则</a><a href="#roadmap">落地次序</a><a href="#api">① 接口</a><a href="#static">② 静态</a><a href="#perf">③ 性能</a><a href="#security">④ 安全</a><a href="#system">⑤ 系统·兼容·容错</a><a href="#bounds">边界</a>
+</nav>
+
+<!-- PRINCIPLES -->
+<section id="principles">
+  <div class="sec-head"><span class="kicker">Shared principles</span><h2>五域共用的五条原则</h2></div>
+  <p class="sec-sub">五份报告独立调研、结论却高度同构——下面五条是每域都成立的地基，先于任何单个工具选型。</p>
+  <div class="principles">
+    <div class="pr"><div class="n">01</div><h3>不另起炉灶</h3><p>新能力复用既有闭环与版本/追溯模型，不为每个域再造一套用例、报告与缺陷流。</p></div>
+    <div class="pr"><div class="n">02</div><h3>引擎统一接入</h3><p>外部工具以子进程或独立小服务挂入，平台只做编排、判定与呈现——TS runner 已验证此模式。</p></div>
+    <div class="pr"><div class="n">03</div><h3>判定靠阈值与基线</h3><p>性能看 p95/p99 阈值，安全与静态只对「基线外新增」动手，兼容性按真实流量分层。不靠人看图。</p></div>
+    <div class="pr"><div class="n">04</div><h3>噪音治理先于门禁</h3><p>静态误报红线 &lt;10%；安全只对新增高危建单；flaky 只打标、绝不自动改判通过。</p></div>
+    <div class="pr"><div class="n">05</div><h3>边界不变</h3><p>安全只打白名单自有目标；压测复用白名单 + VU/RPS/时长硬上限；故障注入只在沙箱/临时环境。</p></div>
+  </div>
+</section>
+
+<!-- ROADMAP -->
+<section id="roadmap">
+  <div class="sec-head"><span class="kicker">Roadmap</span><h2>落地次序总表</h2></div>
+  <p class="sec-sub">排序依据是「与现有投入的衔接度」：接口已有发现与生成底子所以打头；静态的生成物门禁工作量最小、零噪音所以紧随；安全工具链最重、容错依赖环境底座所以靠后。每阶段独立落地、验收、同步 Mac，汇报一次再进下一阶段。</p>
+  <div class="road">
+    <div class="stage"><div class="dot">1</div><div class="card"><h3>接口 A + C — TS 同构 + 三层断言 + 轻量契约</h3><p>接口用例生成切到 Playwright TS，与 UI 共用执行服务；OpenAPI 快照版本存档 + 破坏性变更检测进影响分析。</p><div class="out"><span class="pill now">立即启动</span> <span class="src">产出形态：codegen / 执行改造</span></div></div></div>
+    <div class="stage"><div class="dot">2</div><div class="card"><h3>静态 A + C — 生成物门禁 + Flaky 检测</h3><p>生成的 TS 代码入库前过编译、测试专用 lint 与断言存在性三关；用已有执行历史统计结果翻转，给 flaky 打标与隔离。</p><div class="out"><span class="pill next">紧随其后</span> <span class="src">产出形态：生成管线 + 报告</span></div></div></div>
+    <div class="stage"><div class="dot">3</div><div class="card"><h3>性能 A + B — k6 引擎 + Lighthouse CI 前端预算</h3><p>新增「性能用例」类型，由接口资产派生 k6 脚本；页面级预算（LCP/CLS/TBT/资源体积）3 次取中位数判定。</p><div class="out"><span class="pill next">新用例类型</span> <span class="src">产出形态：新「性能用例」类型</span></div></div></div>
+    <div class="stage"><div class="dot">4</div><div class="card"><h3>安全 A + B — ZAP 基线 + 源码侧三件套</h3><p>ZAP Baseline 被动回归测运行面；Semgrep CE + OSV-Scanner + Gitleaks 纯本地测代码面，只对新增高危自动建单。</p><div class="out"><span class="pill later">低风险先行</span> <span class="src">产出形态：安全模块重构</span></div></div></div>
+    <div class="stage"><div class="dot">5</div><div class="card"><h3>兼容 C1 + 容错 F1 — 多引擎矩阵 + Toxiproxy 故障 Lane</h3><p>Playwright 多引擎分层矩阵（全量单引擎、关键子集多引擎）；执行链路插入 Toxiproxy 注入网络故障，只对沙箱目标启用。</p><div class="out"><span class="pill later">执行服务扩展</span> <span class="src">产出形态：执行服务扩展</span></div></div></div>
+    <div class="stage"><div class="dot">6</div><div class="card"><h3>增量迭代 — Schemathesis + 环境配方 + 静态 B + 安全 C</h3><p>接口健壮性 fuzz 扫描、Docker Compose/Testcontainers 环境配方、目标项目静态测试层、Nuclei 受控模板回归。</p><div class="out"><span class="pill later">增量迭代</span> <span class="src">产出形态：增量迭代</span></div></div></div>
+    <div class="stage future"><div class="dot">→</div><div class="card"><h3>路线图（按需启动，不排期）</h3><p>安全 D 全量分层、变异测试夜间体检、视觉回归、备份恢复演练、K8s 混沌——触发条件到了再启动，见各域「后置」说明。</p><div class="out"><span class="pill warn">按需</span></div></div></div>
+  </div>
+</section>
+
+<!-- API -->
+<section id="api">
+  <div class="domain">
+    <div class="d-head">
+      <div><div class="en">01 · API TESTING</div><h3>接口自动化</h3></div>
+      <div class="d-order"><b>第 1 个落地</b>已有接口发现与生成底子，衔接度最高</div>
+    </div>
+    <div class="grid2">
+      <div>
+        <h4>国际共识</h4>
+        <ul class="tight">
+          <li><strong>主流形态是「代码优先」，不是集合工具优先</strong>——讨论重心已从 Postman 图形集合转向仓库内代码测试（REST Assured、Karate、Playwright <span class="mono">APIRequestContext</span>、Hurl），理由是可评审、可版本化、CI 原生。<span class="cred">社区共识</span></li>
+          <li><strong>生成范式已分工</strong>：示例驱动管业务语义与快乐路径；模式/属性驱动管边界与健壮性；状态序列 fuzz 管深层逻辑与安全类缺陷。</li>
+          <li><strong>断言及格线是三层</strong>：只断状态码被一致批评为「假绿」主因；现代及格线是状态码 + 关键字段 + <strong>响应 Schema 校验</strong>，再往上是业务不变量与跨请求一致性。</li>
+          <li><strong>flaky 头号来源是数据与环境，不是断言</strong>：共享环境、共享可变数据、无隔离链式流程；解法是每测试自建数据 + 用后清理/回滚 + 临时环境。</li>
+          <li>快乐路径偏置是第一大反模式：有博客建议至少约 <strong>30%</strong> 用例覆盖错误场景——<em>该数字为博客建议值，非统计结论</em>。另有「15–40% 的 flaky 与代码 bug 无关」类估计，<em>来自单篇 dev.to/Medium 文章，无独立审计，只作定性参考</em>。</li>
+        </ul>
+        <details><summary>工具核实（GitHub API，2026-11-13）</summary><div class="inner">
+          <table>
+            <tr><th>工具</th><th>Stars</th><th>许可证</th><th>判断</th></tr>
+            <tr><td>Bruno（本地文件式集合）</td><td class="num">48,389</td><td>MIT</td><td>极活跃；open issues 约 2k</td></tr>
+            <tr><td>Hurl（纯文本 HTTP 测试）</td><td class="num">19,328</td><td>Apache-2.0</td><td>极活跃；对 Git/AI 生成最友好</td></tr>
+            <tr><td>Keploy（录制回放）</td><td class="num">19,761</td><td>Apache-2.0</td><td>极活跃；AI 叙事浓，录制回放是真功能</td></tr>
+            <tr><td>Schemathesis（属性驱动）</td><td class="num">3,776</td><td>MIT</td><td>该细分事实标准；官方称被 Spotify、WordPress、JetBrains、Red Hat 等使用</td></tr>
+            <tr><td>RESTler（有状态 fuzz，微软研究院）</td><td class="num">2,970</td><td>MIT</td><td>节奏放缓，open issues 300</td></tr>
+            <tr><td>oasdiff（破坏性变更检测）</td><td class="num">1,464</td><td>Apache-2.0</td><td>活跃；CI 门禁小而专</td></tr>
+            <tr><td>Pact JS / Pact Broker</td><td class="num">1,827 / 745</td><td>见注 †</td><td>活跃；范式定义者</td></tr>
+          </table>
+          <p>† Pact JS 仓库 GitHub 许可证元数据为 NOASSERTION，采用前应直接查其 LICENSE 文件；Pact Broker 为 MIT，已核实。Prism（OpenAPI Mock）数据为 2024-12 抓取快照（4,352 stars），只能确认其存量地位。</p>
+        </div></details>
+      </div>
+      <div>
+        <h4>推荐组合：A 立即 + C 紧随 + B 其后</h4>
+        <div class="combo">
+          <div class="plan"><div class="row"><span class="code">A</span><h5>同构迁移 + 三层断言</h5><span class="pill now">立即</span></div><p>接口用例代码生成切到 Playwright TS（<span class="mono">APIRequestContext</span>），与 UI 共用 TS 执行服务；断言升级为状态码 / 响应结构（Schema 合规）/ 业务语义三层，告别「只断言 200」。环境与认证外置，数据走 API 建数 + run 级清理。</p></div>
+          <div class="plan"><div class="row"><span class="code">C</span><h5>轻量契约层（不上 Pact）</h5><span class="pill next">紧随</span></div><p>OpenAPI 快照按版本存档 + oasdiff 式破坏性变更检测（删字段/改类型自动标红并进影响分析）+ 执行时响应合规校验。以约 Pact 两成成本拿其八成价值（对单团队场景的报告判断）。</p></div>
+          <div class="plan"><div class="row"><span class="code">B</span><h5>Schemathesis 健壮性扫描</h5><span class="pill later">其后</span></div><p>对已发现接口自动做属性驱动 fuzz（边界/负面用例零手写），作为专项扫描类型接入；噪音走分诊纪律——指纹去重 + 只对可复现的新增问题建 BUG。风险在分诊：属性测试会混出「真 bug 与规范噪音」，且对环境有写副作用，只能打可重置环境。</p></div>
+        </div>
+        <div class="callout redline"><p><strong>不做：</strong>Pact 完整引入——单 Owner 场景「采用税」不成立（每消费方一套 DSL + Broker 运维 + provider states 第二维护面），社区共识判为 overkill；契约价值密度与团队边界数量成正比，与单团队规模无关。RESTler 只预留接口位（有状态序列 fuzz 有环境破坏性，专项再议）。Dredd（仓库已归档，最后提交 2024-05）与 Spring Cloud Contract（已迁入 spring-attic 并归档）不碰。Keploy 录制回放本阶段不引入：确定性与数据合规成本与「确定性核心」原则相冲。</p></div>
+      </div>
+    </div>
+    <div class="callout honest"><p><strong>AI 的位置（本域定调，五域通用）：</strong>LLM 只做「起草与解释」——生成首版用例、负向清单、失败摘要与缺陷描述整理，产出进待确认草稿；<strong>判定一律由 Schema 与断言完成</strong>。让 LLM 做运行时判定/预言无可信证据：同输入两次判定可不一致，破坏测试的确定性根基；厂商「AI 自动覆盖率」类数字本轮未找到带方法学的独立审计，一律按营销处理。</p></div>
+  </div>
+</section>
+
+<!-- STATIC -->
+<section id="static">
+  <div class="domain">
+    <div class="d-head">
+      <div><div class="en">02 · STATIC TESTING</div><h3>静态自动化</h3></div>
+      <div class="d-order"><b>第 2 个落地</b>生成物门禁工作量小、零噪音，先行</div>
+    </div>
+    <div class="grid2">
+      <div>
+        <h4>国际共识</h4>
+        <ul class="tight">
+          <li><strong>先分清「测试」与「卫生」</strong>：类型检查（证明型）、高置信缺陷/安全规则（探测型）、架构依赖规则（契约型）算测试；风格、格式、死代码清理是卫生——混进测试报告只会稀释信号。判断标准：失败时是否意味着「代码很可能错了」。</li>
+          <li><strong>成败关键是有效误报率，不是工具强弱</strong>：Google Tricorder 红线 <strong>&lt;10%</strong>，超标的检查被直接停用。<span class="cred">官方核实</span></li>
+          <li><strong>门禁标准姿势是「只拦新增」</strong>：Sonar 的 Clean as You Code、Psalm/PHPStan 的 baseline、Betterer 的棘轮（ratchet）本质相同——冻结存量、只对新问题红灯、基线只许缩小；但基线要在报告中始终展示存量，防其变成债务藏匿处。</li>
+          <li><strong>Flaky 规模（Google 经典数字）</strong>：约 <strong>1.5%</strong> 的测试运行产生 flaky 结果；约 <strong>16%</strong> 的测试带某种 flakiness；提交后测试中约 <strong>84%</strong> 的过/败翻转与 flaky 有关。2024 年工业案例（TUM/CQSE）量化其人力成本约为开发生产时间的 <strong>2.5%</strong>。</li>
+          <li><strong>自动抑制失败是危险的</strong>：Lampel 等人（ESEC/FSE 2023）把先进 flaky 预测器放到 Chromium CI 上，识别精度 99.2%，却把 <strong>76.2% 的真实故障失败误判为 flaky</strong>——负责任的做法是打标 + 隔离 + 设到期日。</li>
+        </ul>
+        <details><summary>工具核实（GitHub API，2026-11-14）</summary><div class="inner">
+          <table>
+            <tr><th>工具</th><th>Stars</th><th>许可证</th><th>备注</th></tr>
+            <tr><td>TypeScript / tsc</td><td class="num">111,801</td><td>Apache-2.0</td><td><span class="mono">strict</span> 是 TS 项目第一道静态测试</td></tr>
+            <tr><td>Ruff（Python）</td><td class="num">51,230</td><td>MIT</td><td>已成 Python 新项目默认 linter+formatter</td></tr>
+            <tr><td>ESLint</td><td class="num">27,616</td><td>MIT</td><td>类型感知规则靠 typescript-eslint</td></tr>
+            <tr><td>Semgrep</td><td class="num">17,644</td><td>LGPL-2.1</td><td>支持 <span class="mono">--baseline-commit</span> 只报新增</td></tr>
+            <tr><td>SonarQube</td><td class="num">11,182</td><td>LGPL-3.0</td><td>价值在门禁与趋势治理，不在发现条数</td></tr>
+            <tr><td>CodeQL（查询库）</td><td class="num">10,348</td><td>查询 MIT；引擎专有</td><td><strong>许可证红线</strong>：扫私有/商业代码需付费许可</td></tr>
+            <tr><td>StrykerJS（变异测试）</td><td class="num">3,367</td><td>Apache-2.0</td><td>只有 ESLint 的 1/8——热度即生态位</td></tr>
+          </table>
+          <p>变异测试证据：Google 六年、近 1,500 万变异体实证（ICSE 2021）证明变异体与真实高优先级故障耦合；其 Mutagenesis 系统用启发式把无用变异率从约 80% 压到约 15%。成本面：一位从业者实测某前端项目全量 Stryker 约 2 小时，而其标准流水线不到 15 分钟。</p>
+        </div></details>
+      </div>
+      <div>
+        <h4>推荐组合：A 立即 + C 紧随 + B 其后</h4>
+        <div class="combo">
+          <div class="plan"><div class="row"><span class="code">A</span><h5>生成物静态门禁</h5><span class="pill now">立即</span></div><p>平台生成的 TS 代码入库前过三关——<span class="mono">tsc --strict</span> 编译、测试专用 lint 子集（浮动 Promise、硬编码等待、无断言测试等）、断言存在性检查（每个 test 至少一个 expect）。不过关不入库，记为生成管线问题。这是成本最低、收益最直接的一层：LLM/模板生成最典型的空转形态就是「有步骤、无断言」。</p></div>
+          <div class="plan"><div class="row"><span class="code">C</span><h5>Flaky 检测（纯存量数据）</h5><span class="pill next">紧随</span></div><p>用已有执行历史统计「同用例同版本结果翻转」→ 打标 + 翻转率展示 + 隔离状态（仍执行、不拦计划、不建 BUG、带复查提醒）。零新工具即可起步。<strong>红线：绝不自动把失败改判为通过。</strong></p></div>
+          <div class="plan"><div class="row"><span class="code">B</span><h5>目标项目静态测试层</h5><span class="pill later">其后</span></div><p>TS（tsc+ESLint）/ Python（Ruff）/ 跨语言（Semgrep）三路执行器，结果统一转 SARIF 入库，按项目存基线，只对新增高置信发现建 BUG，其余进卫生报告；新规则先「只报不拦」观察一到两周，达标才升级门禁。</p></div>
+        </div>
+        <div class="callout redline"><p><strong>后置 / 不做：</strong>变异测试（Stryker）只作夜间体检、限定核心模块、不设门禁——全量跑可达普通流水线数倍到数十倍，进每次提交门禁是公认的自杀式用法。SonarQube 自托管（方案 E）与 CodeQL 明确放弃：前者与平台报告/追溯体系重叠且单人运维不成比例，后者许可证对私有代码出局。快照/批准测试的纪律同样适用：生成方不得自批，模板变更走全文 diff + 人工批准。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PERF -->
+<section id="perf">
+  <div class="domain">
+    <div class="d-head">
+      <div><div class="en">03 · PERFORMANCE TESTING</div><h3>性能自动化</h3></div>
+      <div class="d-order"><b>第 3 个落地</b>新增「性能用例」类型，判定闭环现成</div>
+    </div>
+    <div class="grid2">
+      <div>
+        <h4>国际共识</h4>
+        <ul class="tight">
+          <li><strong>近十年最重要的认知升级：开放模型 vs 封闭模型。</strong>封闭模型（VU 等响应才发下一请求）在系统变慢时发压端跟着变慢；开放模型按固定到达率发请求，真实公网流量几乎总是开放的。Grafana 官方六分法：冒烟 / 平均负载 / 压力 / 尖峰 / 断点 / 浸泡——只跑一种得不出其余维度的结论。<span class="cred">官方核实</span></li>
+          <li><strong>协调遗漏（Coordinated Omission）</strong>：封闭回路在卡顿期恰恰不发请求，把最难看的尾部样本「协调地遗漏」。经典案例：某 log4j2 基准报告 p99.99 = 16 微秒，修正后真实值 ≥582 ms，差约 <strong>35,000 倍</strong>；另有实测复现：报告 p99 = 47 ms，上线后真实 p99 = 1.8 s。<span class="cred">社区共识</span> 对策：公共流量用开放模型；把 <span class="mono">dropped_iterations</span> 纳入阈值证明负载真到达；封闭模型分位数只当下限看。</li>
+          <li><strong>判定写进脚本，不靠看图</strong>：k6 的 <span class="mono">thresholds</span>（如 <span class="mono">p(95)&lt;500</span>）不达标以非零码退出（阈值失败退出码 99，社区实测），CI 天然红绿；没有阈值的压测被社区称为「数字生成器」。</li>
+          <li><strong>阈值从 SLO 来</strong>：Google SRE 原典——延迟看分布/分位数而非平均；示例 SLO 结构为 90% &lt;1 ms、99% &lt;10 ms、99.9% &lt;100 ms。错误预算算例：SLO 99.9% ⇒ 四周 300 万请求只允许 3,000 个错误。除绝对阈值外常用相对基线（如 p95 较 7 日滚动基线恶化 &gt;15% 即失败，厂商模板示例口径）。</li>
+          <li><strong>协议级是主力，浏览器级只采样</strong>：Grafana 官方建议协议级产生绝大部分流量、少量浏览器 VU 采样体验。成本差是数量级的：Grafana Cloud 计费口径中浏览器 VU 按协议 VU 的 <strong>10 倍</strong> VU 小时计费 <span class="cred">厂商自称</span>；单个无头 Chromium 页面加载前约占 50–150 MB 内存 <span class="cred">社区共识</span>。</li>
+        </ul>
+        <details><summary>工具核实（GitHub 仓库页，2026-11-13）</summary><div class="inner">
+          <table>
+            <tr><th>工具</th><th>Stars</th><th>许可证</th><th>定位</th></tr>
+            <tr><td>Grafana k6</td><td class="num">32,282</td><td><strong>AGPL-3.0</strong></td><td>现代默认：阈值门禁原生、开放+封闭双模型</td></tr>
+            <tr><td>Locust</td><td class="num">28,282</td><td>MIT</td><td>Python；原生分布式；无原生阈值门禁</td></tr>
+            <tr><td>Vegeta</td><td class="num">25,249</td><td>MIT</td><td>恒定速率，天生开放模型，明确规避协调遗漏</td></tr>
+            <tr><td>Apache JMeter</td><td class="num">9,603</td><td>Apache-2.0</td><td>全协议存量王；线程模型单机密度低一量级</td></tr>
+            <tr><td>Artillery</td><td class="num">9,121</td><td>MPL-2.0 *</td><td>YAML 配置优先；Playwright 引擎做浏览器级</td></tr>
+            <tr><td>Lighthouse CI</td><td class="num">7,144</td><td>Apache-2.0</td><td>前端性能预算门禁，非负载工具</td></tr>
+            <tr><td>Gatling</td><td class="num">6,961</td><td>Apache-2.0 †</td><td>单机密度极高；分布式/趋势在 Enterprise</td></tr>
+          </table>
+          <p>* Artillery 个别 Azure 模块为 BSL。† Gatling 的 gRPC/MQTT 等组件为企业组件许可证，社区版限 5 用户/5 分钟。k6 官方文档量级：单实例 30,000–40,000 并发 VU、某些情况下 300,000 RPS、简单脚本约 1–5 MB/VU，建议发压机留至少 20% 空闲 CPU——均为其参考条件下的文档值，<strong>不写进产品承诺</strong>，本机须先自标定。JMeter 社区测算：8 GB 机器不经 JVM 调优约 1,000–2,000 VU 到堆上限。</p>
+        </div></details>
+      </div>
+      <div>
+        <h4>推荐组合：A 主线 + B 并行小件</h4>
+        <div class="combo">
+          <div class="plan"><div class="row"><span class="code">A</span><h5>k6 引擎</h5><span class="pill now">主线</span></div><p>新增「性能用例」类型——由已有接口资产派生 k6 脚本（<strong>开放模型到达率默认</strong>），负载形状与阈值模板（p95/p99/错误率/<span class="mono">dropped_iterations</span>）可视化配置；子进程执行、summary JSON 入库；阈值不过自动建 BUG；报告中心加性能趋势与基线恶化判定。Vegeta 恒定速率冒烟作为 A 的内置预设（方案 D 并入）。</p></div>
+          <div class="plan"><div class="row"><span class="code">B</span><h5>Lighthouse CI 前端预算</h5><span class="pill next">并行小件</span></div><p>页面级预算（LCP/CLS/TBT/资源体积），<strong>3 次取中位数</strong>，失败进同一缺陷流。锚点是 Google Core Web Vitals「良好」线：LCP &lt;2.5 s、CLS &lt;0.1、INP &lt;200 ms（INP 只能靠真实用户字段数据，实验室跑不出）。纪律：预算略紧于当前实测水平，划得不切实际只会让门禁被学会忽略。节奏共识：每次 PR 跑 1 分钟级冒烟（约 50 VU 量级，厂商指南+社区口径），全量/浸泡放夜间。</p></div>
+        </div>
+        <div class="callout honest"><p><strong>诚实标注（写进产品）：</strong>发压与被测同在一台 Mac 时，CPU/内存互相争抢，结论<strong>只作回归趋势、不能当容量</strong>——以环境标签明示（如「同机执行：仅供趋势参考」）；按 k6 官方口径（1–5 MB/VU、留 20% CPU），一台现代 Mac 跑数百到数千协议级 VU 的回归压测是现实的。夜间浸泡可排期；<strong>断点测试仅当被测在远端时开放</strong>。浏览器级在单机上只配采样（几十个并发顶天）。</p></div>
+        <div class="callout redline"><p><strong>备选与边界：</strong>k6 为 AGPL-3.0——平台以<strong>外部二进制子进程</strong>方式调用、不改源码不分发，是社区普遍集成姿势；确切边界属法律判断，单人自用风险低，将来分发需复评。对 AGPL 有明确顾虑时以 Locust（MIT）替代 A，但判定与开放模型需自建（其单机密度亦低于 k6）。压测是天然的 DoS 工具：复用目标白名单 + VU/RPS/时长硬上限与急停。另注意：无思考时间的 VU 会把负载测成压力测——按 Little 定律，目标 1,000 RPS、响应 200 ms、思考 3 s 需约 3,200 VU，无思考时间只需约 100 VU，后者的「能扛多少人」结论几乎无意义；数据须 CSV 参数化并覆盖热点倾斜分布。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SECURITY -->
+<section id="security">
+  <div class="domain">
+    <div class="d-head">
+      <div><div class="en">04 · SECURITY TESTING</div><h3>安全自动化</h3></div>
+      <div class="d-order"><b>第 4 个落地</b>低风险两件先行，分诊台是共同地基</div>
+    </div>
+    <div class="grid2">
+      <div>
+        <h4>国际共识</h4>
+        <ul class="tight">
+          <li><strong>主流是分层组合，不是单扫描器</strong>：构建期 SAST + SCA + 密钥扫描，测试/预发期 DAST + 容器/IaC 扫描——OWASP 官方测试框架写明的流水线分工。分类与命名直接借 WSTG 编号 + ASVS 等级，不自创。</li>
+          <li><strong>版本必须钉住</strong>：ASVS 5.0.0 已于 2025-05-30 发布（约 350 条要求、17 章）；业界存量映射多仍基于 4.0.3（约 286 条、14 章），引用时必须标版本号。OWASP Top 10（2025 版）覆盖 248 个 CWE，是风险清单、<em>不是测试计划</em>；API Security Top 10（2023）中 BOLA 居首。</li>
+          <li><strong>真正的成本不在扫描，在分诊</strong>：厂商白皮书称传统扫描误报率 71% 至 90%+，赏金猎人社区说法约 90%——<em>口径各异、不可当实测</em>，但方向全行业一致：不治理噪声，工具必被弃用。2025 年登顶 HackerOne 美国榜的 AI 智能体 XBOW 也必须每条发现先经人工复核才提交。</li>
+          <li><strong>门禁共识：「Gate on the delta, not the backlog」</strong>——基线化存量，只对本次新增且高危+高置信的发现拦截；指纹用（规则，文件，消息）而非行号，避免代码位移造成假回归。</li>
+          <li><strong>认证是 DAST 的真正分水岭</strong>：未认证扫描只能看到「登出陌生人能碰到的那一小片」；但认证只解决覆盖率、解决不了逻辑——跨用户越权与工作流缺陷需要双会话 + 滥用用例的专门测试。效果横评基准为 OWASP Benchmark（2,740 个用例）。IAST 精确率 0.4 vs DAST 0.23 为<em>单一二手转述</em>，且 IAST 开源侧无事实标准，本轮未做工具级核查。</li>
+        </ul>
+        <details><summary>工具核实（GitHub 仓库页，2026-11-13）</summary><div class="inner">
+          <table>
+            <tr><th>工具</th><th>Stars</th><th>许可证</th><th>备注</th></tr>
+            <tr><td>Trivy（SCA/容器/IaC/密钥）</td><td class="num">39,298</td><td>Apache-2.0</td><td>一个二进制全覆盖，stars 居首</td></tr>
+            <tr><td>Nuclei（模板化扫描）</td><td class="num">32,863</td><td>MIT</td><td>模板库 13,331 stars、11,997 个模板文件（http 类 9,281），覆盖 CISA KEV 的模板 1,496 个</td></tr>
+            <tr><td>Gitleaks（密钥）</td><td class="num">30,986</td><td>MIT</td><td>已宣布 feature complete，仅安全补丁；集成做适配层不硬绑定</td></tr>
+            <tr><td>Semgrep（SAST）</td><td class="num">17,644</td><td>LGPL-2.1</td><td>CE 版<em>只能做单文件/函数内分析</em>（其 README 自述），适合当危险模式护栏</td></tr>
+            <tr><td>ZAP（DAST）</td><td class="num">16,182</td><td>Apache-2.0</td><td>2.17.0 于 2025-12 发布；2023 年离开 OWASP、现由 Checkmarx 维护（治理细节来自社区转述，许可证以仓库为准）</td></tr>
+            <tr><td>OSV-Scanner（SCA）</td><td class="num">11,507</td><td>Apache-2.0</td><td>基于 OSV.dev，可离线库、无需 API Key，运维明显轻于强依赖 NVD API 的 Dependency-Check（7,773 stars）</td></tr>
+            <tr><td>CodeQL</td><td class="num">10,348</td><td>查询 MIT</td><td><strong>CLI 引擎单独许可</strong>：分析闭源代码需商业许可，选型避开</td></tr>
+          </table>
+          <p>ZAP 为 CI 提供三件套：<span class="mono">zap-baseline.py</span>（爬取约 1 分钟 + 纯被动、不攻击，官方定位「可对生产跑的 CI 绊线」）、full-scan（爬取+主动攻击）、api-scan（按 OpenAPI/GraphQL 主动扫）；退出码 0/1/2/3 = 通过 / 有 FAIL / 仅 WARN / 出错，天然可做门禁。Nuclei 官方自称模板验证式匹配带来「零误报」——属<span class="cred">厂商自称</span>，社区实际体验是低噪声但仍需分诊；其 README 亦警示不要把 nuclei 当长驻服务跑，平台以受控子进程/容器调用 CLI。</p>
+        </div></details>
+      </div>
+      <div>
+        <h4>推荐组合：A + B 先行，C 次之，D 路线图</h4>
+        <div class="combo">
+          <div class="plan"><div class="row"><span class="code">A</span><h5>ZAP Baseline 被动回归</h5><span class="pill now">先行 · 低风险</span></div><p>对白名单目标跑被动基线扫描——现有安全页的响应头/配置自研检查恰好等价于其被动子集，平滑路线是保留页面与交互、把引擎换成业界标准规则集。结果按指纹去重、与基线比对，只对新增建单。覆盖以配置/响应面为主，不查注入类。</p></div>
+          <div class="plan"><div class="row"><span class="code">B</span><h5>源码侧三件套（纯本地）</h5><span class="pill now">先行 · 纯本地</span></div><p>Semgrep CE（规则扫描）+ OSV-Scanner（依赖漏洞，可达性分析降噪）+ Gitleaks（密钥泄露，信噪比最高、最适合全自动拦截的一层），对目标项目源码本地执行，零外发（OSV 查询只发包名/版本，不发源码）。三者输出统一转 SARIF 进同一分诊台。</p></div>
+          <div class="plan"><div class="row"><span class="code">C</span><h5>Nuclei 受控模板回归</h5><span class="pill later">次之 · 风险中</span></div><p>限定模板集（排除 dos/intrusive 等破坏性类别）+ 限速 + 主动档二次确认，覆盖已知 CVE/错误配置类检查。难在模板治理：选集、版本钉住、误报回溯——须等 A 跑顺、分诊台成形后再开。</p></div>
+          <div class="plan"><div class="row"><span class="code">D</span><h5>全量分层（路线图终点）</h5><span class="pill warn">路线图</span></div><p>加 Trivy（容器/IaC）与夜间主动扫描档（ZAP full-scan），形成 OWASP 流水线完整对位；Schemathesis 接 API 契约安全。工作量高，分诊量陡增——单人 Owner 的分诊带宽是硬约束，分期抵达。</p></div>
+        </div>
+        <div class="callout honest"><p><strong>认知边界写进产品：</strong>扫描器查不到业务逻辑与越权类缺陷，<strong>「全绿 ≠ 安全」</strong>要在报告里明示。把 baseline 全绿当渗透结论被从业者直接称为 security theater——baseline 的官方定位只是 tripwire（绊线）。报告从第一天就写明覆盖边界（已认证/未认证各测了哪些面）。LLM 只做初筛建议 + 置信度标注，最终定性留给人或「可复现差分」这类确定性验证；厂商称 AI 分诊可再降噪约 20%、与人工决定一致率 97%——属<span class="cred">厂商自称</span>，社区态度更谨慎。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SYSTEM / COMPAT / FAULT -->
+<section id="system">
+  <div class="domain">
+    <div class="d-head">
+      <div><div class="en">05 · SYSTEM · COMPATIBILITY · FAULT TOLERANCE</div><h3>系统 · 兼容性 · 容错</h3></div>
+      <div class="d-order"><b>第 5 个落地</b>兼容与容错各先行一件，系统环境配方其后</div>
+    </div>
+
+    <h4 style="margin:0 0 8px;font-size:13px;letter-spacing:.06em;color:var(--muted)">三条先行线</h4>
+    <div class="combo" style="margin-bottom:18px">
+      <div class="plan"><div class="row"><span class="code">C1</span><h5>兼容性先行：Playwright 多引擎矩阵分层</h5><span class="pill now">先行 · 成本最低</span></div><p>全量用例单引擎（Chromium）跑，关键子集（打标圈定，如 <span class="mono">@cross</span>）加 Firefox/WebKit；执行服务加 projects 配置即可，治组合爆炸靠纪律不靠机器。发布门禁才放品牌渠道与全量。<strong>须明示：WebKit ≠ Safari、Chromium ≠ Chrome</strong>——WebKit 用的是与 Safari 相同的 WebCore/JavaScriptCore，但没有 Safari 的 UI、扩展与版本节奏；且 Linux 上的 WebKit 证明不了 macOS Safari。矩阵须来自自己产品的流量数据：第三方统计口径下桌面 Chrome+Edge 同引擎合计约 78%、移动 Safari 约 27%（大盘只做参考）。</p></div>
+      <div class="plan"><div class="row"><span class="code">F1</span><h5>容错先行：Toxiproxy 故障 Lane</h5><span class="pill now">先行</span></div><p>在接口/UI 执行链路中插入 Shopify 的 TCP 代理（约 <strong>12.4k stars</strong>，MIT，2026-10 抓取），经 HTTP API 动态注入延迟/抖动/限速/断连/重置等 toxics，验证被测系统的降级与恢复；只对沙箱目标启用，带时长上限与自动回收。学术采用研究（arXiv 2025，971 个真实使用仓库）中 Toxiproxy 是被采用最多的混沌工具（243 个仓库），高于所有 K8s 平台——它不要求 K8s、不要求生产，塞进任何 Compose 配方就能用。</p></div>
+      <div class="plan"><div class="row"><span class="code">S1/S2</span><h5>系统测试环境配方（其后）</h5><span class="pill later">其后</span></div><p>Docker Compose 整套编排 + Testcontainers 式依赖供给，把「临时环境」做成平台一等能力：配方 = compose 文件 + 播种脚本 + 健康检查 + 一键销毁，生命周期为供给 → 播种 → 健康门禁 → 执行 → 销毁。Testcontainers 为依赖级集成事实标准（Java 仓约 8.8k stars、Node 仓约 2.6k stars，均 MIT，Node 版对 TS 执行层直接可用）；它解决单个服务的真实依赖，不解决整套编排——2025 年系统性实践结论推荐混合策略：Compose 管编排、Testcontainers 管细粒度依赖。播种四打法（工厂/夹具、快照恢复、经 API 播种、迁移+最小种子）中，播种必须属于环境供给的一部分，快照法必须配脱敏。</p></div>
+    </div>
+
+    <div class="grid2">
+      <div>
+        <h4>按需件（条件到了再启动）</h4>
+        <ul class="tight">
+          <li><strong>C2 视觉回归</strong>：先用 Playwright 内置 <span class="mono">toHaveScreenshot</span> 做关键页多视口基线；评审量上来后走 Visual Regression Tracker（Apache-2.0，约 714 stars，2026-09 仍在发版 v5.8.0）——目前唯一「diff 引擎 + 自托管评审 UI + 多语言 agent」全开源无云依赖的栈。商业 Visual AI 参照价：Percy 约 $199/月起、Applitools 约 $667/月起（年付）——单人平台评审量小，像素派 + 人工基准确认通常够用。</li>
+          <li><strong>C3 真机</strong>：Mac 上 Appium（约 22.2k stars，Apache-2.0；Appium 3 于 2025 年 GA）+ 模拟器为默认层，真机 ≤3 台 USB 直连，不订设备云、不建设备农场。分工共识很硬：逻辑/布局/回归用模拟器；性能、电量、相机/传感器/生物识别、OEM 定制必须真机。iOS 自动化离开 macOS 做不了——一台 Mac 恰是自建移动兼容层的最优宿主。先把「Appium 已装未验」验通再谈矩阵。</li>
+          <li><strong>C4 设备云（唯一付费可选项）</strong>：仅当真实移动产品出现且本机矩阵不够时，按约 <strong>$175–199/并行·月</strong>锚点采购一条线（BrowserStack 真机 $175–225、TestMu AI $199、Sauce Labs $199；桌面自动化 BrowserStack $99 起、Sauce $149、TestMu $79 起；AWS Device Farm $0.17/设备分钟或 $250/月不限量槽位）。价格为 2026-09/10 第三方比价抓取的厂商挂牌价（年付口径，<span class="cred">厂商自称</span>）；计费按并行数线性翻倍，不存在「先买小套餐囤着」的合理性。</li>
+          <li><strong>F2 Pumba 容器级故障</strong>（3,185 stars，Apache-2.0）：kill/pause/netem/stress-ng，自带 <span class="mono">--dry-run</span>、时长与目标数上限、run-id 回收等安全栏；其损伤原语全是 Linux 内核机制，在 macOS 上须以特权容器形态跑在 Docker Desktop 的 Linux VM 内。</li>
+          <li><strong>F4 备份恢复演练</strong>：做成调度型用例——「没恢复过的备份只是传闻」。验证四级阶梯：产物存在 → 结构完整 → 可读可枚举 → <strong>真恢复进一次性环境 + 数据校验</strong>（行数/关键表/校验和），只有第 4 级证明「你能恢复」，并产出 RTO/RPO 实测值。教训案例：有团队 Velero 备份全绿，演练才发现 hostPath 卷被静默跳过、恢复出的卷全是空的。</li>
+          <li><strong>S3/S4</strong>：契约通道先做轻量 OpenAPI 破坏性 diff（与接口域 C 同步），Pact/Broker 等真有多服务消费者时再上；WireMock（约 6.8k–7.4k stars，不同抓取时点，Apache-2.0）作为配方标准组件，为依赖故障演练预埋注入口。</li>
+        </ul>
+      </div>
+      <div>
+        <h4>方法论与诚实账</h4>
+        <ul class="tight">
+          <li><strong>混沌工程四步实验环</strong>（《Principles of Chaos》，Netflix 团队 2015 年发表、2019 年最后修订）：定义稳态（可测输出）→ 提出可证伪假设（带阈值与时间窗）→ 注入真实世界变量 → 试图证伪。配套安全件：爆炸半径分级扩大（1 实例 → 1 服务 → 1% 流量）、<strong>中止条件先于注入写好</strong>（如「5 分钟窗口成功率 &lt;99.5% 立即停并回滚」；AWS FIS 产品化为每模板最多挂 5 个 CloudWatch 告警作自动停止条件，托管注入约 $0.10/动作分钟，仅作参照）。平台容错用例的一等结构直接借此字段设计：稳态指标、假设、故障、中止条件、恢复动作，报告按「假设成立/被证伪」呈现。</li>
+          <li><strong>「混沌表演」是公认失败模式</strong>：在 staging 随机杀几个本就可丢弃的 Pod、看一眼仪表盘说没事，证明不了任何未被假设覆盖的东西。采用率并不高：一篇 2026 年企业向指南称少于 <strong>17%</strong> 的组织在生产常态化跑混沌实验（<span class="cred">厂商自称</span>量级参考）。小团队可持续版：先手工跑 4–5 个针对真实故障模式的小实验（杀主依赖、给依赖加 500 ms 延迟、断 DNS、填满磁盘），跑顺了再谈工具预算。</li>
+          <li><strong>本平台的结构性优势</strong>：沙箱内、用完即毁的临时环境里，故障注入边际风险接近于零——生产混沌的组织学难题（说服、值班、回滚预案）大部分自动消失，剩下的只有实验设计质量问题。</li>
+          <li><strong>成本总账</strong>：推荐路径（S1/S2 + C1/C2/C3 + F1/F2/F3/F4）软件成本为零，全部开源（MIT/Apache-2.0）跑在一台 Mac 的 Docker 里；真实成本是磁盘（浏览器二进制、设备镜像、备份快照）与基线/假设的维护注意力——视觉基准图、稳态阈值、播种数据都会腐烂，须纳入已有版本管理与审核流。</li>
+        </ul>
+        <div class="callout redline"><p><strong>远期 / 不做：</strong>Chaos Mesh（约 7.9k stars）/ LitmusChaos（约 5.7k stars）等 K8s 件等真有 K8s 目标再说（arXiv 研究中真实采用分别为 225 / 99 个仓库）。Chaos Monkey（约 17.2k stars）深度绑定 Spinnaker、仓库最后推送停在 2025-01、老 Simian Army 已 RETIRED——只剩思想史价值。自建设备农场避开：OpenSTF 原仓 2020 年起停止主动开发（最后正式版 3.4.1 只支持到 Android 9），社区续作 DeviceFarmer/stf（约 4.4k stars）由志愿者慢速维护；≤3 台直连的维护成本远低于任何农场软件。Lost Pixel 已于 2026-04-22 归档、BBC Wraith 已于 2026-01 归档，均避开。全组合兼容矩阵数学上不成立，不做。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- BOUNDS + DRIVE -->
+<section id="bounds">
+  <div class="sec-head"><span class="kicker">Guardrails</span><h2>三条边界不变</h2></div>
+  <p class="sec-sub">这三条是平台既定规矩，不是新审批——自主推进全程在边界内进行，越界动作不做。</p>
+  <div class="bounds">
+    <div class="bound"><h3>安全：只打白名单自有目标</h3><p>目标须在白名单内（域名/IP/路径级）并记录授权确认；被动档默认，主动档须白名单 + 二次确认 + 强制限速 + 审计标记；专用测试账号（每角色一个、最小权限），绝不用生产凭据；全局限速（漏洞披露政策常见上限参考 10 req/s）；User-Agent 带平台标识；扫描可立即终止。</p></div>
+    <div class="bound"><h3>性能：白名单 + 硬上限</h3><p>压测复用同一目标白名单，给 VU / RPS / 时长设硬上限与急停，避免误伤第三方；同机执行结论只作趋势并以环境标签明示，不当容量承诺。</p></div>
+    <div class="bound"><h3>容错：只在沙箱 / 临时环境</h3><p>故障注入永不进生产；仅限带平台标签的沙箱环境，带时长上限、目标数上限与 run-id 回收校验，中止条件先于注入写好。</p></div>
+  </div>
+
+  <div class="drive" style="margin-top:18px">
+    <h2>推进方式：无人审批，自主驱动</h2>
+    <p>回答最初的问题——能。接下来按落地次序逐域推进，全程不需要逐项审批；只有上面三条既定边界不会动。</p>
+    <ol>
+      <li><strong>一域一闭环</strong>：每个阶段独立落地 → 真实执行验收（不是桩）→ 同步 Mac → 汇报一次，再进下一阶段；中途可喊停，已落地的部分不回头。</li>
+      <li><strong>汇报是里程碑，不是请示</strong>：每阶段交付说明含「做了什么、怎么验的、Mac 上如何启用」，与 TS 执行服务第一步的交付格式一致。</li>
+      <li><strong>判定权不外包</strong>：所有域的通过/失败由阈值、Schema、断言与基线等确定性机制裁决；LLM 只起草与解释，其产出进草稿或审核队列，不直接成案、不自动改判。</li>
+      <li><strong>开放问题明示，不猜</strong>：各报告的存疑项（见页末）保持原样标注，后续落地遇到时按报告给定的核查动作处理（如 Pact JS 先查 LICENSE 原文、k6 分发前复评 AGPL）。</li>
+    </ol>
+  </div>
+</section>
+
+<footer class="foot">
+  <p><strong>证据与出处说明。</strong>本页数字均来自 2026-11-14 五份国际调研报告（接口 / 性能 / 安全 / 静态 / 系统·兼容·容错），调研方法为 GitHub、官方文档与测试社区论坛实查：工具 stars/许可证/活跃度经 GitHub API 或仓库页逐仓核实（接口与静态为 2026-11-13/14，性能与安全为 2026-11-13，系统·兼容·容错各条已在正文标注抓取时点，stars 会随时间变化）；官方结论引自 Grafana k6、Google SRE、OWASP、Playwright、ZAP 等官方文档。凡厂商自称、单篇博客或二手转述的数字，正文均已就地标注可信度，未作实测结论使用。</p>
+  <p><strong>未覆盖 / 存疑项（保持开放，不臆测）。</strong>① IAST 开源生态无事实标准，未做工具级核查；② 各厂商降噪/检出率数字（Semgrep 平台版、Contrast、XBOW 基准分等）均为厂商自称或单一转述，未采信为结论；③ ZAP 离开 OWASP 的治理细节来自社区转述，许可证与开源状态以仓库为准；④ Prism 数据为 2024-12 快照；⑤ Reddit 原站部分内容未能直达，相关个案经二手转述并已标注；⑥ 设备云与云压测价格为第三方比价抓取的挂牌价，非成交价。</p>
+  <p>方案依据：五份调研报告 + 平台既有状态（TS 执行服务第一步已落地：Playwright Test runner + Django 执行分流 + TS 语义定位 codegen + trace 下载，后端 27 测试全绿、真 Chromium 联调通过）。本页为方案汇报页，不含平台代码改动本身；改造按「落地次序总表」逐阶段进行。</p>
+</footer>
+
+</div>
+<script>
+(function(){
+  var links = Array.prototype.slice.call(document.querySelectorAll('#subnav a'));
+  var map = {};
+  links.forEach(function(a){ map[a.getAttribute('href').slice(1)] = a; });
+  var obs = new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting){
+        links.forEach(function(a){ a.classList.remove('active'); });
+        var a = map[e.target.id]; if(a) a.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  ['principles','roadmap','api','static','perf','security','system','bounds'].forEach(function(id){
+    var el = document.getElementById(id); if(el) obs.observe(el);
+  });
+})();
+</script>
+</body>
+</html>

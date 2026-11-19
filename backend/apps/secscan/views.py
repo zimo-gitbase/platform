@@ -36,6 +36,16 @@ def security_run_ai_analyze_view(request, run_id: int):
     return ok({**services.serialize(run), "ai_message": result["message"]})
 
 
+def ignore_findings_view(request, project_id: int):
+    """批量忽略发现：POST {fingerprints: [...]}，把指纹并入对应引擎基线，之后不再算新增。"""
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "POST":
+        raise ValueError("仅支持 POST")
+    data = parse_body(request)
+    return ok(services.ignore_findings(project, data.get("fingerprints") or [],
+                                       user=current_operator(request)))
+
+
 def security_baseline_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     if request.method == "POST":

@@ -4,7 +4,6 @@ compose 文件落在 platform/.envrecipes/<recipe-id>/ 下，命名空间 platfo
 保证多配方互不干扰；down 默认不带 -v（保留数据卷），显式要求才删卷。
 """
 from __future__ import annotations
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -34,7 +33,8 @@ def parse_services(compose_yaml: str) -> list[str]:
 
 
 def _docker() -> tuple[str | None, str]:
-    exe = shutil.which("docker")
+    from apps.core.engines import find_engine
+    exe = find_engine("DOCKER_BIN", "docker", "docker")
     if not exe:
         return None, "未找到 docker：安装 Docker Desktop（Mac）或 docker engine 后重试"
     probe = subprocess.run([exe, "compose", "version"], capture_output=True, text=True, timeout=20)

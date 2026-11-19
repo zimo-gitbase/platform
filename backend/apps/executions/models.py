@@ -14,6 +14,13 @@ class TestPlan(TimeStampedModel):
     last_run_at = models.DateTimeField(null=True, blank=True)
     next_run_at = models.DateTimeField(null=True, blank=True)
 
+class SchedulerHeartbeat(TimeStampedModel):
+    """调度器心跳（单例行，id=1）：run_due_plans 管理命令每次循环跑完后更新。
+    页面据此判断调度进程是否在跑——没跑时不再只显示 next_run_at。"""
+    last_check_at = models.DateTimeField(null=True, blank=True)
+    last_run_count = models.PositiveIntegerField(default=0)
+    last_error = models.TextField(blank=True)
+
 class ExecutionRun(TimeStampedModel):
     plan = models.ForeignKey(TestPlan, on_delete=models.CASCADE, related_name="runs")
     status = models.CharField(max_length=20, default="queued")
@@ -28,3 +35,5 @@ class ExecutionResult(models.Model):
     status = models.CharField(max_length=20)  # passed/failed/error/skipped
     evidence = models.JSONField(default=dict)  # 日志/截图/响应引用
     created_at = models.DateTimeField(auto_now_add=True)
+    attribution = models.JSONField(default=dict, blank=True)  # 失败归因（environment/product/data/contract/flaky）
+

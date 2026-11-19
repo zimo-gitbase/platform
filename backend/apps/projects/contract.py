@@ -18,7 +18,8 @@ def _endpoints_of(openapi_text: str) -> list[dict] | None:
         return None
     rows = parse_openapi(doc)
     endpoints = [{"method": r["method"], "path": r["path"],
-                  "response_fields": r.get("response_fields") or {}} for r in rows]
+                  "response_fields": r.get("response_fields") or {},
+                  "request_params": r.get("request_params") or {}} for r in rows]
     endpoints.sort(key=lambda e: (e["path"], e["method"]))
     return endpoints
 

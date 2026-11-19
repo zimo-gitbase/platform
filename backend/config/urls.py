@@ -14,6 +14,8 @@ from apps.pipeline import views as pipeline_views
 from apps.elements import views as element_views
 from apps.core import auth_views as core_auth
 from apps.core import assistant_views as core_assistant
+from apps.core import audit_views as core_audit
+from apps.core import ai_views as core_ai
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -48,14 +50,23 @@ urlpatterns = [
     path("api/testcases/<int:case_id>/generate-code", code_views.generate_code_view),
     path("api/testcases/<int:case_id>/run", exec_views.run_testcase_view),
     path("api/executions/results/<int:result_id>/trace", exec_views.result_trace_view),
+    path("api/executions/results/<int:result_id>/ai-attribute", exec_views.ai_attribute_view),
     path("api/code/<int:artifact_id>/", code_views.code_detail),
     path("api/code/<int:artifact_id>/save", code_views.save_code_view),
     path("api/code/<int:artifact_id>/restore", code_views.restore_code_view),
     path("api/code/<int:artifact_id>/debug", code_views.debug_code_view),
     path("api/projects/<int:project_id>/traceability", trace_views.traceability_matrix),
+    path("api/projects/<int:project_id>/traceability/export", trace_views.traceability_export),
+    path("api/projects/<int:project_id>/security-baseline/ignore", secscan_views.ignore_findings_view),
+    path("api/scheduler/status", exec_views.scheduler_status_view),
+    path("api/audit-logs", core_audit.list_audit_logs),
+    path("api/requirements/<int:req_id>/ai-cases", core_ai.ai_cases_view),
+    path("api/defects/<int:defect_id>/ai-triage", core_ai.ai_triage_view),
+    path("api/projects/<int:project_id>/ai-coverage-plan", core_ai.ai_coverage_plan_view),
     path("api/projects/<int:project_id>/discover/", project_views.discover_interfaces),
     path("api/projects/<int:project_id>/api-contract", project_views.api_contract_view),
     path("api/projects/<int:project_id>/api-fuzz", project_views.api_fuzz_view),
+    path("api/projects/<int:project_id>/api-fuzz/<int:run_id>/cancel", project_views.cancel_api_fuzz_view),
     path("api/projects/<int:project_id>/env-recipes", project_views.env_recipes_view),
     path("api/env-recipes/<int:recipe_id>/<str:action>", project_views.env_recipe_action_view),
     path("api/projects/<int:project_id>/discover/generate-cases", project_views.generate_cases_from_apis),
@@ -68,6 +79,7 @@ urlpatterns = [
     path("api/plans/<int:plan_id>/run", exec_views.run_plan_view),
     path("api/plans/<int:plan_id>/schedule", exec_views.set_plan_schedule_view),
     path("api/defects/<int:defect_id>/submit-external", defect_views.submit_external_view),
+    path("api/defects/<int:defect_id>/fix-suggestion", defect_views.refresh_fix_suggestion_view),
     path("api/defects/<int:defect_id>/", defect_views.defect_detail),
     path("api/projects/<int:project_id>/defects/", defect_views.list_project_defects),
     path("api/defects/<int:defect_id>/assign", defect_views.assign_defect_view),

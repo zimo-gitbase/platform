@@ -9,7 +9,6 @@ from __future__ import annotations
 import glob
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -26,23 +25,23 @@ def _tools_dir() -> Path:
 
 
 def find_k6() -> str | None:
-    if "K6_BIN" in os.environ:
-        p = os.environ["K6_BIN"]
-        return p if p and Path(p).exists() else None
-    cand = _tools_dir() / "k6" / "k6"
-    if cand.exists():
-        return str(cand)
-    return shutil.which("k6")
+    from apps.core.engines import find_engine
+    return find_engine("K6_BIN", "k6", "k6")
 
 
 def find_lighthouse() -> str | None:
+    from apps.core.engines import find_engine
+    found = find_engine("LIGHTHOUSE_BIN", "lighthouse", "lighthouse")
+    if found:
+        return found
     if "LIGHTHOUSE_BIN" in os.environ:
-        p = os.environ["LIGHTHOUSE_BIN"]
-        return p if p and Path(p).exists() else None
+        # 环境变量已显式设置但指向无效路径：视为未找到，不再回退旧 npm 路径
+        return None
+    # 兼容旧形态：npm 装在 tools/lighthouse 下的 .bin 入口
     cand = _tools_dir() / "lighthouse" / "node_modules" / ".bin" / "lighthouse"
     if cand.exists():
         return str(cand)
-    return shutil.which("lighthouse")
+    return None
 
 
 def find_chrome() -> str | None:
@@ -62,7 +61,9 @@ def find_chrome() -> str | None:
     mac_chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     if os.path.exists(mac_chrome):
         return mac_chrome
-    return shutil.which("chromium") or shutil.which("google-chrome")
+    from apps.core.engines import find_engine
+    return (find_engine("CHROME_PATH", "chromium", "chromium")
+            or find_engine("CHROME_PATH", "google-chrome", "chromium"))
 
 
 def _clamp_config(kind: str, config: dict) -> dict:

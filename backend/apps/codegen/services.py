@@ -6,33 +6,124 @@ from __future__ import annotations
 from django.db import transaction
 from .models import TestCodeArtifact, CodeVersion
 
+def _split_request_params(request_params: dict | None):
+    """request_params -> (path_params, query_params, headers, body)。
+    path/query 取 example；header/cookie 拼进请求头（cookie 合并为 Cookie 头）；
+    body 只在 body_required 时取用 properties 占位值。"""
+    rp = request_params or {}
+    path_params, query_params, headers, cookies = {}, {}, {}, {}
+    for p in rp.get("parameters") or []:
+        if not isinstance(p, dict) or not p.get("name"):
+            continue
+        val = p.get("example")
+        if val is None:
+            val = 1
+        where = p.get("in", "query")
+        if where == "path":
+            path_params[p["name"]] = val
+        elif where == "query":
+            query_params[p["name"]] = val
+        elif where == "header":
+            headers[p["name"]] = str(val)
+        elif where == "cookie":
+            cookies[p["name"]] = str(val)
+    if cookies:
+        headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    body = dict(rp.get("body") or {})
+    body["body_required"] = bool(rp.get("body_required"))
+    return path_params, query_params, headers, body
+
+
 def generate_api_test_code(*, case_code: str, title: str, method: str, path: str,
-                           expected_status: int = 200, requirement_code: str = "") -> str:
+                           expected_status: int = 200, requirement_code: str = "",
+                           request_params: dict | None = None,
+                           strict_status: bool = True) -> str:
+    import json as _json
+    import re as _re
+    method_any = method.upper() == "ANY"
+    if method_any:
+        method = "GET"
     trace = f"需求: {requirement_code or '未关联'} | 用例: {case_code}"
     func = "test_" + case_code.lower().replace("-", "_")
+    url_path = path
+    note = ""
+    if request_params:
+        path_params, query_params, headers, body = _split_request_params(request_params)
+        for name, val in path_params.items():
+            url_path = url_path.replace("{" + name + "}", str(val))
+        if _re.search(r"\{[^}]+\}", url_path):
+            url_path = _re.sub(r"\{[^}]+\}", "1", url_path)
+            note = "    # 注：路径参数 {..} 未在 OpenAPI 必填参数中找到，已用 1 占位，按被测数据在代码中调整\n"
+        extra = ""
+        kwargs = ""
+        if query_params:
+            extra += f"    params = {_json.dumps(query_params, ensure_ascii=False)}\n"
+            kwargs += ", params=params"
+        if headers:
+            extra += f"    headers = {_json.dumps(headers, ensure_ascii=False)}\n"
+            kwargs += ", headers=headers"
+        body_props = (body or {}).get("properties") or {}
+        if body.get("body_required") and body_props:
+            extra += f"    payload = {_json.dumps(body_props, ensure_ascii=False)}\n"
+            kwargs += ", json=payload"
+    else:
+        extra, kwargs = "", ""
+    if method_any:
+        note = "    # 注：源码未声明 HTTP 方法，按 GET 生成\n" + note
+    if strict_status:
+        assertion = f"    assert response.status_code == {expected_status}\n"
+        note += ""
+    else:
+        assertion = ("    # 契约未知（源码扫描）：只断言服务端未 5xx，具体状态码补契约后再收紧\n"
+                     "    assert response.status_code < 500\n")
     return (
         '"""' + title + "\n追溯: " + trace + '\n由平台一键生成，可在页面编辑，每次保存生成新版本。"""\n'
         "import logging\nimport requests\n\nlogger = logging.getLogger(__name__)\n\n\n"
         f"def {func}(base_url: str) -> None:\n"
-        f'    response = requests.request("{method.upper()}", f"{{base_url}}{path}", timeout=10)\n'
+        + note + extra +
+        f'    response = requests.request("{method.upper()}", f"{{base_url}}{url_path}", timeout=10{kwargs})\n'
         "    logger.info('status=%s', response.status_code)\n"
-        f"    assert response.status_code == {expected_status}\n"
+        + assertion
     )
 
 def generate_api_ts_code(*, case_code: str, title: str, method: str, path: str,
                          expected_status: int = 200, requirement_code: str = "",
                          response_fields: dict | None = None,
-                         expect_values: dict | None = None) -> str:
+                         expect_values: dict | None = None,
+                         request_params: dict | None = None,
+                         strict_status: bool = True) -> str:
     """接口用例 TS 代码：Playwright Test 的 APIRequestContext，与 UI 共用执行服务。
     三层断言（接口调研结论）：状态层（状态码）/ 结构层（JSON 可解析 + 契约字段存在与类型，
     字段来自 OpenAPI 发现结果）/ 语义层（关键字段期望值，生成时给定才断言，不臆造）。
-    BASE_URL 由平台执行时经环境变量注入。路径中的 {参数} 以 1 占位（注释标明）。"""
+    BASE_URL 由平台执行时经环境变量注入。路径中的 {参数} 优先用 OpenAPI 必填参数的
+    example 替换，找不到时以 1 占位（注释标明）；必填 query/header/body 同样带上。"""
     import json as _json
     import re as _re
+    from urllib.parse import quote as _quote
     trace = f"需求: {requirement_code or '未关联'} | 用例: {case_code}"
     test_name = _json.dumps(f"{case_code} {title}", ensure_ascii=False)
-    url_path = _re.sub(r"\{[^}]+\}", "1", path)
-    placeholder_note = "  // 注：路径参数 {..} 已用 1 占位，按被测数据在代码中调整\n" if url_path != path else ""
+    url_path = path
+    placeholder_note = ""
+    options_extra = ""
+    if request_params:
+        path_params, query_params, headers, body = _split_request_params(request_params)
+        for name, val in path_params.items():
+            url_path = url_path.replace("{" + name + "}", _quote(str(val), safe=""))
+        if _re.search(r"\{[^}]+\}", url_path):
+            url_path = _re.sub(r"\{[^}]+\}", "1", url_path)
+            placeholder_note = "  // 注：路径参数 {..} 未在 OpenAPI 必填参数中找到，已用 1 占位，按被测数据在代码中调整\n"
+        if query_params:
+            qs = "&".join(f"{_quote(str(k), safe='')}={_quote(str(v), safe='')}"
+                          for k, v in query_params.items())
+            url_path = url_path + ("&" if "?" in url_path else "?") + qs
+        if headers:
+            options_extra += f", headers: {_json.dumps(headers, ensure_ascii=False)}"
+        body_props = (body or {}).get("properties") or {}
+        if body.get("body_required") and body_props:
+            options_extra += f", data: {_json.dumps(body_props, ensure_ascii=False)}"
+    else:
+        url_path = _re.sub(r"\{[^}]+\}", "1", path)
+        placeholder_note = "  // 注：路径参数 {..} 已用 1 占位，按被测数据在代码中调整\n" if url_path != path else ""
     type_map = {"string": "string", "integer": "number", "number": "number", "boolean": "boolean"}
     layer2 = ""
     for key, ftype in (response_fields or {}).items():
@@ -56,10 +147,13 @@ def generate_api_ts_code(*, case_code: str, title: str, method: str, path: str,
         f"test({test_name}, async ({{ request }}) => {{\n"
         + placeholder_note +
         f"  const resp = await request.fetch(BASE_URL + {_json.dumps(url_path, ensure_ascii=False)}, "
-        f"{{ method: {_json.dumps(method.upper())} }});\n"
+        f"{{ method: {_json.dumps(method.upper())}{options_extra} }});\n"
         "  // 第一层 · 状态\n"
-        f"  expect(resp.status(), '状态码不符').toBe({int(expected_status)});\n"
-        "  // 第二层 · 结构（响应须为合法 JSON，契约字段须存在且类型正确）\n"
+        + (f"  expect(resp.status(), '状态码不符').toBe({int(expected_status)});\n"
+           if strict_status else
+           "  // 契约未知（源码扫描）：只断言服务端未 5xx，具体状态码补契约后再收紧\n"
+           "  expect(resp.status(), '服务端 5xx').toBeLessThan(500);\n")
+        + "  // 第二层 · 结构（响应须为合法 JSON，契约字段须存在且类型正确）\n"
         "  const text = await resp.text();\n"
         "  let body: any = null;\n"
         "  try { body = JSON.parse(text); } catch { body = null; }\n"
@@ -140,7 +234,9 @@ def generate_for_testcase(case, user=None, method: str = "GET", path: str = "/",
                           expected_status: int = 200, elements: list[dict] | None = None,
                           page_name: str = "Main", language: str = "py",
                           response_fields: dict | None = None,
-                          expect_values: dict | None = None) -> TestCodeArtifact:
+                          expect_values: dict | None = None,
+                          request_params: dict | None = None,
+                          strict_status: bool = True) -> TestCodeArtifact:
     kind = case.kind if case.kind in ("api", "ui", "app") else "api"
     if kind == "app":
         content = generate_app_test_code(case_code=case.code, title=case.title,
@@ -165,7 +261,9 @@ def generate_for_testcase(case, user=None, method: str = "GET", path: str = "/",
                                        path=path, expected_status=expected_status,
                                        requirement_code=_requirement_code_for(case),
                                        response_fields=response_fields or {},
-                                       expect_values=expect_values or {})
+                                       expect_values=expect_values or {},
+                                       request_params=request_params,
+                                       strict_status=strict_status)
         file_path = f"generated/api/test_{slug}.spec.ts"
         lang = "ts"
     elif kind == "ui" and language == "ts":
@@ -182,7 +280,9 @@ def generate_for_testcase(case, user=None, method: str = "GET", path: str = "/",
     else:
         content = generate_api_test_code(case_code=case.code, title=case.title, method=method,
                                          path=path, expected_status=expected_status,
-                                         requirement_code=_requirement_code_for(case))
+                                         requirement_code=_requirement_code_for(case),
+                                         request_params=request_params,
+                                         strict_status=strict_status)
         file_path = f"generated/api/test_{slug}.py"
     from .gate import enforce_generated
     enforce_generated(content, lang)

@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 import time
@@ -28,13 +27,8 @@ def _tools_dir() -> Path:
 
 
 def _find(env_name: str, tool_sub: str, exe: str) -> str | None:
-    if env_name in os.environ:
-        p = os.environ[env_name]
-        return p if p and Path(p).exists() else None
-    cand = _tools_dir() / tool_sub / exe
-    if cand.exists():
-        return str(cand)
-    return shutil.which(exe)
+    from apps.core.engines import find_engine
+    return find_engine(env_name, exe, tool_sub)
 
 
 def find_semgrep():
@@ -315,18 +309,56 @@ def _run_zap(run, url: str) -> None:
 
 
 # ---------------------------------------------------------------- 编排
-def _create_security_defect(project, finding, user):
+def _aggregate_key(finding: dict) -> tuple:
+    """缺陷风暴治理：同类发现聚合为一个缺陷的分组键。
+    osv 按（漏洞 ID，包名）聚合——同一漏洞打中多个包仍是同一修复动作；
+    gitleaks 按规则聚合（不同文件只是不同位置）；其余引擎按（规则，位置）。"""
+    engine = finding.get("engine", "")
+    rule = finding.get("rule", "")
+    if engine == "osv":
+        loc = finding.get("location", "")
+        # location 形如 "<锁文件> · name@version（ecosystem）"，取包 label 的 name 部分
+        label = loc.split("·")[-1].strip() if "·" in loc else loc
+        pkg = label.split("@")[0].strip() if "@" in label else label
+        return (engine, rule, pkg)
+    if engine == "gitleaks":
+        return (engine, rule, "")
+    return (engine, rule, finding.get("location", ""))
+
+
+def _create_security_defect(project, finding, user, group_locations=None,
+                            group_count: int = 1, group_label: str | None = None):
+    """单条建单（group 参数为空时与旧行为一致）；聚合建单时传 group_*：
+    标题为「[安全] <rule>（<组标签>，共 N 处）」，描述列出组内全部位置（最多 20 条）。"""
     from apps.defects.models import Defect, DefectVersion
     from apps.defects.services import _next_code
-    title = f"[安全] {finding['title']}（{finding['location']}）"[:300]
-    existing = Defect.objects.filter(project=project, title=title).exclude(
-        status__in=["closed", "verified"]).first()
-    if existing is not None:
-        return existing, False
+    if group_locations is not None:
+        label = group_label or finding.get("rule", "")
+        title = f"[安全] {finding['rule']}（{label}，共 {group_count} 处）"[:300]
+        # 聚合去重按「规则+组标签」：同一组复扫时数量变了也不重复建单
+        prefix = f"[安全] {finding['rule']}（{label}，共 "
+        existing = Defect.objects.filter(project=project, title__startswith=prefix).exclude(
+            status__in=["closed", "verified"]).first()
+        if existing is not None:
+            return existing, False
+    else:
+        title = f"[安全] {finding['title']}（{finding['location']}）"[:300]
+        existing = Defect.objects.filter(project=project, title=title).exclude(
+            status__in=["closed", "verified"]).first()
+        if existing is not None:
+            return existing, False
     defect = Defect.objects.create(project=project, code=_next_code(project), title=title,
                                    severity="critical", reporter=user, current_version=1)
-    description = (f"安全扫描（{finding['engine']}）新增高危发现。\n规则：{finding['rule']}\n"
-                   f"位置：{finding['location']}\n标题：{finding['title']}")
+    description = (f"安全扫描（{finding['engine']}）新增高危发现。\n规则：{finding['rule']}\n")
+    if group_locations is not None:
+        lines = [f"位置（共 {group_count} 处）："]
+        for loc in list(group_locations)[:20]:
+            lines.append(f"- {loc}")
+        if group_count > 20:
+            lines.append(f"等共 {group_count} 处")
+        description += "\n".join(lines) + f"\n标题：{finding['title']}"
+    else:
+        description += (f"位置：{finding['location']}\n标题：{finding['title']}")
     if finding.get("description"):
         description += f"\n\n【问题说明】{finding['description']}"
     if finding.get("evidence"):
@@ -341,6 +373,70 @@ def _create_security_defect(project, finding, user):
         description=description,
         reproduce_steps=[f"运行 {finding['engine']} 扫描", "查看 findings 中该指纹条目", "按规则修复后复扫"])
     return defect, True
+
+
+def _auto_create_defects(project, new_high: list[dict], user) -> list[str]:
+    """新增高危聚合建单：按 _aggregate_key 分组，每组一个缺陷；
+    每建一个记一笔审计（defect.auto_create）。返回新建缺陷编号列表。"""
+    from apps.core.audit import log_audit
+    groups: dict[tuple, list[dict]] = {}
+    order: list[tuple] = []
+    for f in new_high:
+        key = _aggregate_key(f)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(f)
+    codes: list[str] = []
+    for key in order:
+        items = groups[key]
+        engine, rule, third = key
+        if engine == "osv":
+            label = third or rule
+        elif engine == "gitleaks":
+            label = rule
+        else:
+            label = items[0].get("location", "") or rule
+        locations = [it.get("location", "") for it in items]
+        defect, created = _create_security_defect(
+            project, items[0], user, group_locations=locations,
+            group_count=len(items), group_label=label)
+        if created:
+            codes.append(defect.code)
+            log_audit(user, "defect.auto_create", "defect", defect.id,
+                      {"project_id": project.id, "engine": engine,
+                       "group_key": list(key), "count": len(items)})
+    return codes
+
+
+def ignore_findings(project, fingerprints, user=None) -> dict:
+    """批量忽略：把指纹合并进对应引擎的 SecBaseline.keys，之后运行不再算新增。
+    指纹本身不含引擎信息，先查最近 20 次运行的 findings 找归属，找不到的归入 "manual" 基线行。"""
+    from apps.core.audit import log_audit
+    from .models import SecBaseline, SecurityRun
+    fps = sorted({str(f) for f in (fingerprints or []) if f})
+    if not fps:
+        return {"ignored": 0}
+    fp_engine: dict[str, str] = {}
+    for run in SecurityRun.objects.filter(project=project).order_by("-created_at")[:20]:
+        for f in (run.findings or []):
+            fp = f.get("fingerprint")
+            if fp in fps and fp not in fp_engine:
+                fp_engine[fp] = run.engine
+    by_engine: dict[str, list[str]] = {}
+    for fp in fps:
+        by_engine.setdefault(fp_engine.get(fp, "manual"), []).append(fp)
+    for engine, keys in by_engine.items():
+        base, _ = SecBaseline.objects.get_or_create(
+            project=project, engine=engine, defaults={"keys": [], "updated_by": user})
+        merged = list(dict.fromkeys(list(base.keys or []) + keys))
+        if len(merged) != len(base.keys or []):
+            base.keys = merged
+            base.updated_by = user
+            base.save(update_fields=["keys", "updated_by", "updated_at"])
+    log_audit(user, "security.baseline_ignore", "project", project.id,
+              {"project_id": project.id, "fingerprints": len(fps)})
+    return {"ignored": len(fps)}
 
 
 def find_nuclei() -> str | None:
@@ -464,12 +560,13 @@ def run_security_scan(project, *, engine: str, target: str, user=None):
                 run.new_finding_keys.append(f["fingerprint"])
                 if f["severity"] == "high":
                     new_high.append(f)
-        for f in new_high:
-            defect, created = _create_security_defect(project, f, user)
-            if created:
-                run.defect_codes.append(defect.code)
+        codes = _auto_create_defects(project, new_high, user)
+        run.defect_codes.extend(codes)
         if new_high:
-            run.note += f"；其中新增高危 {len(new_high)} 条，已自动建缺陷 {len(run.defect_codes)} 个"
+            run.note += f"；其中新增高危 {len(new_high)} 条（聚合为 {len(codes)} 个缺陷）"
+        if len(new_high) >= 10:
+            # SecurityRun 模型无 summary 字段，阈值告警只写 note（见验收修复 C 组汇报）
+            run.note += "；高危新增 >=10 条，已触发阈值告警（请优先处理聚合缺陷）"
     run.save()
     return run
 

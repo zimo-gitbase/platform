@@ -58,7 +58,16 @@ def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None 
             detail["projects"] = projects
         if status == "failed" and case.id in flaky_ids:
             detail["flaky_note"] = "flaky 隔离：不自动建 BUG"
-        if status == "failed" and case.id not in flaky_ids:
+        if status == "failed":
+            from . import attribution as attribution_mod
+            att = attribution_mod.classify(outcome)
+            result.attribution = att
+            result.save(update_fields=["attribution"])
+            detail["attribution"] = att
+            if att.get("category") == "environment":
+                detail["environment_note"] = "环境类失败，未自动建 BUG：" + att.get("reason", "")
+        if status == "failed" and case.id not in flaky_ids and \
+                (detail.get("attribution") or {}).get("category") != "environment":
             from apps.defects.services import create_defect_from_failure
             defect, created, fp = create_defect_from_failure(
                 project=case.project, testcase=case, execution_result=result,

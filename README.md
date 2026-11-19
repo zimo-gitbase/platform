@@ -310,3 +310,17 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 - **现象**：ZAP API 已通（能走到 accessUrl 一步）后，扫 `http://localhost:3008/` 报 `ZAP 扫描过程出错：500 ... /JSON/core/action/accessUrl?url=http://localhost:3008/`。
 - **原因**：accessUrl 是 **ZAP 自己**去访问目标；ZAP 在容器里运行时，它的 `localhost` 指容器自身，而被测应用跑在 Mac 宿主机上，容器内访问宿主机的 `localhost:3008` 无人应答，ZAP 返回 500。
 - **解决**：扫宿主机应用时目标改用 Docker 的宿主机别名：`http://host.docker.internal:3008/`。平台白名单已同步放行该别名（`host_allowed` 把 `host.docker.internal` 与 `localhost` 同等对待，均属本机范围）。注意区分两个方向：平台后端在宿主机上调 ZAP 用 `127.0.0.1:8090` 没问题；只有「容器里的 ZAP 反过来访问宿主机应用」这一步要换别名。
+
+### 7.7 2026-11-19 验收修复（DeepSeek 全量验收，66 项中 4 未通过 + 3 部分）
+
+- **追溯矩阵导出 404**：README 宣称的导出当时根本不存在。已补 `GET /api/projects/<id>/traceability/export`（CSV 下载，含孤儿缺陷段），矩阵页加「导出 CSV」按钮。
+- **审计日志 0 条**：AuditLog 模型早有但无处写入。已补 `apps/core/audit.py` 的 `log_audit`，缺陷指派/状态变更/外部提交/修复建议刷新、Fuzz 取消与异常、安全聚合建单与基线忽略均记审计；新增 `GET /api/audit-logs?project_id=&action=&limit=` 查询。
+- **缺陷详情 12–20 秒**：详情接口同步调 LLM。已改：详情立即返回规则版建议（实测 0.02 秒），大模型分析走「用大模型重新分析」按钮，结果缓存 24 小时（Defect 新增 fix_suggestion/fix_suggestion_at 字段，迁移 0002）。
+- **Fuzz 找不到引擎时 500 + 僵尸记录**：subprocess.run 未捕获 FileNotFoundError。已包 OSError 兜底（记 error 不留 running），新增取消接口 `POST /api/projects/<id>/api-fuzz/<run_id>/cancel`（running → cancelled，终态不变）。
+- **生成用例缺必填参数**：OpenAPI 的 required 参数与 requestBody 以前直接丢掉，生成用例 400。已补 DiscoveredApi.request_params（迁移 0007）+ 快照带参，py/ts 生成代码自动带上 query/path/header/body 必填参数。
+- **引擎查找不含 venv**：新建 `apps/core/engines.py` 的 find_engine，顺序：环境变量 → platform/tools/ → backend/.venv/bin → sys.executable 所在目录 → PATH；k6/Lighthouse/Chrome/Semgrep/OSV/Gitleaks/Nuclei/Toxiproxy/Docker/Schemathesis 全部改走它。
+- **阶段间健康门禁**：全流程里 execute_plan/perf/chaos 执行前先探活目标，探活失败则该阶段 skipped 并标注「已隔离，未产生执行结果」，不再产假失败；Fuzz 后也探活一次记入汇总。
+- **缺陷风暴**：安全高危逐条建单（一次 OSV 27 + Gitleaks 70）。已改为按（引擎，规则，包名/规则）聚合建单，描述列出全部位置；新增批量忽略接口 `POST /api/projects/<id>/security-baseline/ignore`（指纹并入基线）；新增高危 ≥10 条阈值告警写进运行 note。
+- **调度器可观测性**：新增 SchedulerHeartbeat（迁移 0003，心跳由 run_due_plans 每次循环写），`GET /api/scheduler/status` 如实报 running/最近检查/下次到期/到期未跑数；计划页顶部加状态条，未运行时直接提示启动命令。start-scheduler.sh 改为优先用 backend/.venv/bin/python。
+- **同类扫查**：api.ts 重复的 `elements` 键已删（构建 Duplicate key 警告消除）；聚合标题去重改按「规则+组标签」前缀，避免复扫数量变化重复建单。
+- 验证：后端全量 92/92 绿（含新增 26 个验收测试）；真实后端 + rig 真实数据走 HTTP 实测通过（导出/详情 0.02s/取消/调度状态/必填参数提取）。TS 新后端（api/）本次未同步移植——上述修复目前只在 Django 后端，切换到新后端前需另做一轮移植。

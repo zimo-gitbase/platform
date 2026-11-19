@@ -78,7 +78,16 @@
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="step-badge">3</span><span class="panel-title">定时回归</span></div></div>
+          <div class="panel-head">
+            <div class="left"><span class="step-badge">3</span><span class="panel-title">定时回归</span></div>
+            <el-tag v-if="schedStatus" size="small" :type="schedStatus.running ? 'success' : 'warning'">
+              {{ schedStatus.running ? '调度器运行中' : '调度器未运行' }}
+            </el-tag>
+          </div>
+          <div v-if="schedStatus && !schedStatus.running" class="callout warn" style="margin-bottom:12px">
+            <el-icon class="ico"><WarningFilled /></el-icon>
+            <span>{{ schedStatus.message }}<template v-if="schedStatus.overdue">（有 {{ schedStatus.overdue }} 个计划已到期）</template></span>
+          </div>
           <el-form label-position="top">
             <el-form-item label="计划">
               <el-select v-model="sched.planId" placeholder="选择计划" style="width:100%" @change="fillSched">
@@ -155,7 +164,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusLabel } from '../status'
 import PageHeader from '../components/PageHeader.vue'
-import { Tickets, Search } from '@element-plus/icons-vue'
+import { Tickets, Search, WarningFilled } from '@element-plus/icons-vue'
 
 const route = useRoute(); const pid = Number(route.params.projectId)
 const cases = ref<any[]>([]); const selected = ref<number[]>([])
@@ -188,6 +197,8 @@ async function run() {
 const plansList = ref<any[]>([])
 const sched = ref<any>({ planId: null, enabled: false, type: 'daily', time: '02:00', interval: 24, baseUrl: '', next: '', last: '' })
 const sMsg = ref(''); const sErr = ref(false)
+const schedStatus = ref<any>(null)
+async function loadSchedulerStatus() { try { schedStatus.value = await api.schedulerStatus() } catch { schedStatus.value = null } }
 async function loadPlans() { const r = await api.listPlans(pid); plansList.value = r.plans }
 function fillSched() {
   const pl = plansList.value.find((x: any) => x.id === sched.value.planId)
@@ -206,7 +217,7 @@ async function saveSchedule() {
     await loadPlans()
   } catch (e: any) { sErr.value = true; sMsg.value = e.message }
 }
-onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.testcases; await loadPlans() })
+onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.testcases; await loadPlans(); await loadSchedulerStatus() })
 </script>
 
 <style scoped>

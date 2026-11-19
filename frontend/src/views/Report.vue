@@ -2,6 +2,7 @@
   <div v-if="r">
     <PageHeader :crumb="'质量结论 · ' + r.project.key" :title="'测试报告 · ' + r.project.name"
       sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。先看结论，再看趋势，最后下钻到用例。">
+      <el-button :loading="planLoading" @click="openPlan"><el-icon><MagicStick /></el-icon>AI 覆盖计划</el-button>
       <el-button @click="$router.push('/matrix/' + r.project.id)"><el-icon><Share /></el-icon>追溯矩阵</el-button>
       <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>全流程测试</el-button>
     </PageHeader>
@@ -106,6 +107,23 @@
       </el-table>
     </div>
 
+    <el-dialog v-model="planDlg" title="AI 覆盖计划" width="720px">
+      <div v-if="planData">
+        <div class="row" style="margin-bottom:12px">
+          <span class="chip">需求 {{ planData.total_requirements }}</span>
+          <span class="chip">未覆盖 {{ planData.uncovered }}</span>
+          <span class="chip">{{ planData.source === 'llm' ? '大模型 ' + (planData.model || '') : '规则回退' }}</span>
+        </div>
+        <div v-for="(p, i) in planData.plan" :key="p.code" class="planrow">
+          <div class="planhead"><b>{{ p.code }}</b><span class="dim">{{ p.why }}</span></div>
+          <div class="plancases">
+            <span v-for="c in (p.cases || [])" :key="c.title" class="chip">{{ c.title }}<i v-if="c.priority"> · {{ c.priority }}</i></span>
+          </div>
+        </div>
+      </div>
+      <div v-if="planError" class="callout danger">{{ planError }}</div>
+    </el-dialog>
+
     <div class="panel" style="margin-top:18px">
       <div class="panel-head">
         <div class="left"><span class="panel-title">最近执行结果</span></div>
@@ -160,6 +178,14 @@ const health = computed(() => {
   }
   return { tone: 'warn', icon: InfoFilled, title: '有条件可用', desc: `通过率 ${Math.round(rate * 100)}%，需求覆盖 ${Math.round(cov * 100)}%。建议补齐覆盖缺口后再发布。` }
 })
+const planDlg = ref(false); const planLoading = ref(false); const planData = ref<any>(null); const planError = ref('')
+async function openPlan() {
+  planLoading.value = true; planError.value = ''
+  try {
+    planData.value = await api.aiCoveragePlan(Number(route.params.projectId), { limit: 10, create: false })
+    planDlg.value = true
+  } catch (e: any) { planError.value = e.message } finally { planLoading.value = false }
+}
 onMounted(async () => { r.value = await api.report(Number(route.params.projectId)) })
 </script>
 
@@ -216,6 +242,12 @@ onMounted(async () => { r.value = await api.report(Number(route.params.projectId
 .trendrate.zero { color: var(--ink-4); font-weight: 400; }
 .trendfoot { margin-top: 12px; font-size: 11.5px; color: var(--ink-3); }
 .trendfoot b { color: var(--ink-2); }
+.planrow { padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.planrow:first-of-type { border-top: none; }
+.planhead { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+.planhead b { color: var(--brand-ink); flex-shrink: 0; }
+.plancases { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.plancases .chip i { font-style: normal; color: var(--ink-3); }
 .num-ok { color: var(--ok); font-weight: 600; }
 .num-bad { color: var(--danger); font-weight: 600; }
 </style>

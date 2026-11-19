@@ -24,6 +24,15 @@ export async function fetchPipelineReport(runId: number, format: 'html' | 'md'):
   const blob = await resp.blob()
   return { blob, filename: format === 'md' ? `pipeline-report-${runId}.md` : `pipeline-report-${runId}.html` }
 }
+export async function exportTraceability(pid: number): Promise<void> {
+  const resp = await fetch(`/api/projects/${pid}/traceability/export`, {
+    headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!resp.ok) throw new Error('追溯矩阵导出失败')
+  const url = URL.createObjectURL(await resp.blob())
+  const a = document.createElement('a')
+  a.href = url; a.download = `traceability-${pid}.csv`; a.click()
+  URL.revokeObjectURL(url)
+}
 export function saveSession(token: string, username: string) {
   localStorage.setItem('platform_token', token)
   localStorage.setItem('platform_username', username)
@@ -85,6 +94,13 @@ export const api = {
   crawlJob: (pid: number, jid: number) => req(`/api/projects/${pid}/elements/crawl/${jid}`),
   crawlCancel: (pid: number, jid: number) => req(`/api/projects/${pid}/elements/crawl/${jid}/cancel`, { method: 'POST', body: '{}' }),
   discover: (pid: number, body: any) => req(`/api/projects/${pid}/discover/`, { method: 'POST', body: JSON.stringify(body) }),
+  discoverPath: (pid: number, path: string) => req(`/api/projects/${pid}/discover/`, { method: 'POST', body: JSON.stringify({ path }) }),
+  aiCases: (reqId: number, body: any = {}) => req(`/api/requirements/${reqId}/ai-cases`, { method: 'POST', body: JSON.stringify(body) }),
+  aiTriage: (defectId: number, body: any = {}) => req(`/api/defects/${defectId}/ai-triage`, { method: 'POST', body: JSON.stringify(body) }),
+  aiCoveragePlan: (pid: number, body: any = {}) => req(`/api/projects/${pid}/ai-coverage-plan`, { method: 'POST', body: JSON.stringify(body) }),
+  aiAttribute: (resultId: number) => req(`/api/executions/results/${resultId}/ai-attribute`, { method: 'POST', body: '{}' }),
+  auditLogs: (params: string) => req('/api/audit-logs?' + params),
+  refreshFixSuggestion: (defectId: number) => req(`/api/defects/${defectId}/fix-suggestion`, { method: 'POST', body: '{}' }),
   listDiscovered: (pid: number) => req(`/api/projects/${pid}/discover/`),
   apiContract: (pid: number) => req(`/api/projects/${pid}/api-contract`),
   listPerfRuns: (pid: number) => req(`/api/projects/${pid}/perf-runs`),
@@ -97,6 +113,8 @@ export const api = {
   assistantChat: (body: any) => req('/api/assistant/chat', { method: 'POST', body: JSON.stringify(body) }),
   listApiFuzz: (pid: number) => req(`/api/projects/${pid}/api-fuzz`),
   createApiFuzz: (pid: number, body: any) => req(`/api/projects/${pid}/api-fuzz`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelApiFuzz: (pid: number, runId: number) => req(`/api/projects/${pid}/api-fuzz/${runId}/cancel`, { method: 'POST', body: '{}' }),
+  schedulerStatus: () => req(`/api/scheduler/status`),
   listEnvRecipes: (pid: number) => req(`/api/projects/${pid}/env-recipes`),
   createEnvRecipe: (pid: number, body: any) => req(`/api/projects/${pid}/env-recipes`, { method: 'POST', body: JSON.stringify(body) }),
   envRecipeAction: (rid: number, action: string, body: any = {}) => req(`/api/env-recipes/${rid}/${action}`, { method: 'POST', body: JSON.stringify(body) }),
@@ -113,7 +131,6 @@ export const api = {
   authLogout: () => req('/api/auth/logout', { method: 'POST', body: '{}' }),
   authUsers: () => req('/api/auth/users'),
   createUser: (body: any) => req('/api/auth/users', { method: 'POST', body: JSON.stringify(body) }),
-  elements: (pid: number) => req(`/api/projects/${pid}/elements/`),
   generateCaseFromElements: (pid: number, body: any) => req(`/api/projects/${pid}/elements/generate-case`, { method: 'POST', body: JSON.stringify(body) }),
   importPostman: (pid: number, collection: string) => req(`/api/projects/${pid}/discover/postman`, { method: 'POST', body: JSON.stringify({ collection }) }),
   testdataList: (pid: number) => req(`/api/projects/${pid}/testdata/`),
@@ -136,4 +153,8 @@ export const api = {
   pipelineRun: (id: number) => req(`/api/pipeline-runs/${id}`),
   createSupervisorBrief: (pid: number, body: any) => req(`/api/projects/${pid}/supervisor/brief`, { method: 'POST', body: JSON.stringify(body) }),
   listSupervisorBriefs: (pid: number) => req(`/api/projects/${pid}/supervisor/briefs`),
+  listAuditLogs: (params: Record<string, any> = {}) => {
+    const q = new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))).toString()
+    return req(q ? `/api/audit-logs?${q}` : '/api/audit-logs')
+  },
 }

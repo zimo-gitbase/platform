@@ -38,6 +38,10 @@ class DiscoveredApi(TimeStampedModel):
     path = models.CharField(max_length=500)
     summary = models.CharField(max_length=300, blank=True)
     response_fields = models.JSONField(default=dict, blank=True)  # OpenAPI 成功响应字段 {名: 类型}，供结构断言与契约 diff
+    request_params = models.JSONField(default=dict, blank=True)
+    framework = models.CharField(max_length=40, blank=True, default="")
+    language = models.CharField(max_length=20, blank=True, default="")
+    location = models.CharField(max_length=300, blank=True, default="")  # 必填请求参数 {parameters:[{name,in,type,example}], body:{required:[...], properties:{字段:占位值}}, body_required:bool}，供生成用例带参调用
     source = models.CharField(max_length=20, choices=[("openapi", "OpenAPI"), ("source", "源码解析"), ("manual", "手工")], default="openapi")
     fingerprint = models.CharField(max_length=64)
     class Meta:
@@ -63,7 +67,7 @@ class ApiFuzzRun(TimeStampedModel):
     对真实服务做属性化测试（自动生成边界/异常输入，校验状态码与响应结构）。
     只对白名单目标；失败里只有 5xx 崩溃类自动建缺陷，其余作为报告项分诊。"""
     STATUS = [("running", "执行中"), ("passed", "通过"), ("failed", "有失败"),
-              ("skipped", "已跳过"), ("error", "执行错误")]
+              ("skipped", "已跳过"), ("error", "执行错误"), ("cancelled", "已取消")]
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="api_fuzz_runs")
     spec_version = models.PositiveIntegerField(default=0)
     base_url = models.CharField(max_length=600)

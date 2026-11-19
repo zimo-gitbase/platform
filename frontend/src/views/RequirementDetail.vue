@@ -49,9 +49,12 @@
           <div class="quickgen">
             <div class="qg-main">
               <div class="qg-title">智能生成用例</div>
-              <div class="qg-desc">按需求内容生成正向 / 异常 / 权限 / 边界四类用例，自动挂到当前版本。</div>
+              <div class="qg-desc">规则版出四类骨架；AI 版读需求正文，产出带步骤与期望的结构化用例，失败自动回退规则版。</div>
             </div>
-            <el-button type="success" :loading="genBusy" @click="smartGen"><el-icon><MagicStick /></el-icon>智能生成</el-button>
+            <div class="qgbtns">
+              <el-button type="success" :loading="genBusy" @click="smartGen"><el-icon><MagicStick /></el-icon>规则生成</el-button>
+              <el-button type="primary" :loading="aiBusy" @click="aiGen"><el-icon><Cpu /></el-icon>AI 生成用例</el-button>
+            </div>
           </div>
           <div v-if="genMsg" class="callout" style="margin-top:10px">{{ genMsg }}</div>
           <div class="manual">
@@ -116,7 +119,7 @@ import { Tickets, Warning, Right, MagicStick, WarningFilled } from '@element-plu
 
 const r = ref<any>(null); const content = ref(''); const note = ref('')
 const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref(''); const genMsg = ref('')
-const genBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const upMsg = ref('')
+const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
 async function createCase() {
@@ -133,6 +136,14 @@ async function smartGen() {
     const res = await api.genCasesFromRequirement(Number(route.params.id))
     genMsg.value = '已生成 ' + res.created.length + ' 条用例（已挂钩本需求当前版本）'; await load()
   } catch (e: any) { genMsg.value = e.message } finally { genBusy.value = false }
+}
+async function aiGen() {
+  aiBusy.value = true; genMsg.value = ''
+  try {
+    const r = await api.aiCases(Number(route.params.id), { create: true, limit: 8 })
+    genMsg.value = `AI 生成 ${r.count} 条用例（来源：${r.source === 'llm' ? '大模型 ' + (r.model || '') : '规则回退'}）`
+    await load()
+  } catch (e: any) { genMsg.value = e.message } finally { aiBusy.value = false }
 }
 async function upgrade() {
   if (!content.value.trim()) { upMsg.value = '新版本内容不能为空'; return }
@@ -169,6 +180,7 @@ onMounted(load)
 .hintbox { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; color: var(--ink-3); }
 .quickgen { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 12px; background: var(--ok-soft); }
 .qg-main { flex: 1; min-width: 0; }
+.qgbtns { display: flex; gap: 8px; flex-shrink: 0; }
 .qg-title { font-size: 13.5px; font-weight: 650; color: var(--ok-ink); }
 .qg-desc { font-size: 11.8px; color: #3f6b4e; margin-top: 2px; line-height: 1.55; }
 .manual { margin-top: 14px; }

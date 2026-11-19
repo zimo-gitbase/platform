@@ -16,6 +16,11 @@ class Defect(TimeStampedModel):
     current_version = models.PositiveIntegerField(default=1)
     external_system = models.CharField(max_length=50, blank=True)  # 来自 {{bug_system_api}} 配置
     external_id = models.CharField(max_length=100, blank=True)
+    # 修复建议缓存：刷新接口（大模型）写入；详情默认读规则版，不阻塞在 LLM 上
+    fix_suggestion = models.JSONField(null=True, default=None)
+    fix_suggestion_at = models.DateTimeField(null=True, blank=True, default=None)
+    ai_triage = models.JSONField(default=dict, blank=True)  # AI 分诊：定级/根因/影响/复现/补丁建议
+    ai_triage_at = models.DateTimeField(null=True, blank=True, default=None)
     class Meta:
         unique_together = ("project", "code")
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 
+import requests
 from django.db import connection
 from django.utils import timezone
 
@@ -88,6 +89,26 @@ def _stages_skeleton() -> list[dict]:
     return [{"key": key, "name": name, "status": "pending", "summary": {},
              "note": "", "started_at": None, "finished_at": None}
             for key, name in STAGE_DEFS]
+
+
+# ---------------- 阶段间健康门禁 ----------------
+
+def _target_alive(url: str, timeout: int = 5) -> tuple[bool, str]:
+    """目标探活：服务还在响应即算活着（2xx/3xx/4xx 都算，说明进程在）；
+    只有连接失败/超时/5xx 算不活。无 url 时返回活着（本阶段不依赖外部目标）。"""
+    if not url:
+        return True, ""
+    try:
+        resp = requests.get(url, timeout=timeout)
+        if resp.status_code < 500:
+            return True, f"HTTP {resp.status_code}"
+        return False, f"HTTP {resp.status_code}"
+    except requests.RequestException as exc:
+        return False, str(exc)[:200]
+
+
+# 门禁阶段 -> 取目标地址的 config 键
+_GATED_TARGETS = {"execute_plan": "base_url", "perf": "perf_target", "chaos": "chaos_target"}
 
 
 # ---------------- 各阶段实现（只调用既有域服务） ----------------
@@ -258,6 +279,10 @@ def compute_verdict(summary: dict) -> tuple[str, list[str]]:
         fail_reasons.append(f"阶段执行失败：{names}")
     if fail_reasons:
         return "fail", fail_reasons
+    # 被健康门禁隔离的阶段：不判 fail（未执行、无假失败），但如实记为次级风险
+    for key, val in summary.items():
+        if isinstance(val, dict) and val.get("gated"):
+            cond_reasons.append(f"{STAGE_NAMES.get(key, key)}因目标探活失败被隔离，未执行")
     if ex.get("flaky", 0) > 0:
         cond_reasons.append(f"存在 Flaky 用例 {ex['flaky']} 条（时好时坏，需治理）")
     if sec.get("new_medium", 0) > 0:
@@ -319,11 +344,33 @@ def run_pipeline(run_id: int) -> PipelineRun:
                 stage["status"] = "skipped"
                 run.save(update_fields=["stages", "updated_at"])
                 continue
+            # 健康门禁：执行/性能/演练三阶段跑之前先探活目标，挂了就隔离、不产生假失败
+            if key in _GATED_TARGETS:
+                target = config.get(_GATED_TARGETS[key], "")
+                alive, reason = _target_alive(target)
+                if not alive:
+                    stage["status"] = "skipped"
+                    stage["note"] = (f"健康门禁：目标 {target} 探活失败（{reason}），"
+                                     "已隔离本阶段，未产生执行结果")
+                    gated = {"gated": True, "target": target, "reason": reason}
+                    stage["summary"] = gated
+                    summary[key] = gated
+                    stage["finished_at"] = timezone.now().isoformat()
+                    run.stages = stages
+                    run.summary = summary
+                    run.save(update_fields=["stages", "summary", "updated_at"])
+                    continue
             stage["status"] = "running"
             stage["started_at"] = timezone.now().isoformat()
             run.save(update_fields=["stages", "updated_at"])
             try:
                 stage_summary = _STAGE_FUNCS[key](project, config, user)
+                # Fuzz 跑完立刻再探活一次：Fuzz/Nuclei 可能把被测系统打挂，
+                # 后续阶段的门禁靠这次结果标注，问题可追溯到 Fuzz
+                if key == "fuzz":
+                    alive, reason = _target_alive(config.get("base_url", ""))
+                    stage_summary["target_alive_after"] = alive
+                    stage_summary["target_alive_reason"] = reason
                 stage["summary"] = stage_summary
                 stage["status"] = "done"
                 summary[key] = stage_summary

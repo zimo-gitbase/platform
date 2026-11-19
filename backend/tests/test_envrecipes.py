@@ -41,7 +41,7 @@ class EnvRecipeTest(DjangoTestCase):
     def test_up_without_docker_is_unavailable(self):
         body = self.post(f"/api/projects/{self.project_id}/env-recipes",
                          {"name": "冒烟环境", "compose_yaml": COMPOSE}).json()
-        with mock.patch("apps.projects.envrecipes.shutil.which", return_value=None):
+        with mock.patch("apps.core.engines.find_engine", return_value=None):
             resp = self.post(f"/api/env-recipes/{body['id']}/up", {})
         self.assertEqual(resp.json()["status"], "unavailable")
         self.assertIn("docker", resp.json()["last_note"].lower())

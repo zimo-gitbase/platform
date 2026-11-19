@@ -7,9 +7,7 @@ spec）对真实服务自动生成边界/异常输入，校验状态码与响应
 """
 from __future__ import annotations
 import json
-import os
 import re
-import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -21,10 +19,8 @@ FIVE_XX = re.compile(r"\b5\d\d\b|Internal Server Error|服务器内部错误|ST1
 
 
 def find_schemathesis() -> str | None:
-    if "SCHEMATHESIS_BIN" in os.environ:
-        p = os.environ["SCHEMATHESIS_BIN"]
-        return p if p and Path(p).exists() else None
-    return shutil.which("schemathesis")
+    from apps.core.engines import find_engine
+    return find_engine("SCHEMATHESIS_BIN", "schemathesis", "schemathesis")
 
 
 def _spec_document(snapshot) -> tuple[str, str]:
@@ -89,22 +85,60 @@ def _create_fuzz_defect(project, failure, user):
     return defect, True
 
 
+def _audit_fuzz_error(run, project, user):
+    """error/skipped 终态记审计（只追加，失败不阻断主流程）。"""
+    from apps.core.audit import log_audit
+    log_audit(user, "fuzz.run_error", "ApiFuzzRun", run.id,
+              {"project_id": project.id, "status": run.status, "note": (run.note or "")[:300]})
+
+
+def cancel_fuzz_run(run_id, user=None):
+    """取消一次 Fuzz 运行：仅 running 状态改为 cancelled 并写 note；
+    已终态的原样返回，不报错。"""
+    from .models import ApiFuzzRun
+    from apps.core.audit import log_audit
+    run = ApiFuzzRun.objects.get(id=run_id)
+    if run.status == "running":
+        run.status = "cancelled"
+        run.note = "已由用户取消"
+        run.save()
+        log_audit(user, "fuzz.cancelled", "ApiFuzzRun", run.id,
+                  {"project_id": run.project_id})
+    return run
+
+
 def run_fuzz(project, *, base_url: str, max_examples: int = 30, user=None):
     from .models import ApiFuzzRun
     max_examples = max(1, min(200, int(max_examples or 30)))
     run = ApiFuzzRun.objects.create(project=project, base_url=base_url,
                                     max_examples=max_examples, status="running", created_by=user)
+    try:
+        return _run_fuzz_body(project, run, base_url, max_examples, user)
+    except Exception as exc:
+        # 兜底：任何未预料的异常都不能留下 running 僵尸记录；先落库 error 再
+        # 往上抛，让视图层仍能返回 500，但库里不再有僵尸。
+        if run.status == "running":
+            run.status = "error"
+            run.note = f"Fuzz 执行出现未预料的异常：{exc}"[:600]
+            run.save()
+            _audit_fuzz_error(run, project, user)
+        raise
+
+
+def _run_fuzz_body(project, run, base_url: str, max_examples: int, user=None):
     snapshot = project.spec_snapshots.order_by("-version_no").first()
     if snapshot is None:
         run.status = "error"
         run.note = "尚无契约快照：先在接口发现页导入一次 OpenAPI（发现即生成快照），再运行 Fuzz"
         run.save()
+        _audit_fuzz_error(run, project, user)
         return run
     run.spec_version = snapshot.version_no
     if not host_allowed(project, base_url):
         run.status = "skipped"
         run.note = "目标不在授权白名单内：Fuzz 只允许项目 allowed_hosts 中的域名或本机/内网测试地址"
         run.save()
+        _audit_fuzz_error(run, project, user)
         return run
     binary = find_schemathesis()
     if not binary:
@@ -112,6 +146,7 @@ def run_fuzz(project, *, base_url: str, max_examples: int = 30, user=None):
         run.note = ("未找到 Schemathesis：在后端环境 pip install schemathesis，"
                     "或设置 SCHEMATHESIS_BIN 指向可执行文件")
         run.save()
+        _audit_fuzz_error(run, project, user)
         return run
     filename, text = _spec_document(snapshot)
     with tempfile.TemporaryDirectory(prefix="platform-fuzz-") as tmp:
@@ -127,12 +162,21 @@ def run_fuzz(project, *, base_url: str, max_examples: int = 30, user=None):
             run.status = "error"
             run.note = "Schemathesis 执行超时（900s）：接口过多或样例过大，请调小样例数后重试"
             run.save()
+            _audit_fuzz_error(run, project, user)
+            return run
+        except (OSError, subprocess.SubprocessError) as exc:
+            # 二进制不存在/不可执行/启动失败：记 error 而不是抛 500 留僵尸。
+            run.status = "error"
+            run.note = f"Fuzz 执行器启动失败：{exc}（二进制：{binary}）"[:600]
+            run.save()
+            _audit_fuzz_error(run, project, user)
             return run
         if not junit_path.exists():
             run.status = "error"
             run.note = ("Schemathesis 未产出报告（退出码 " + str(proc.returncode) + "）："
                         + (proc.stderr or proc.stdout or "")[-600:])
             run.save()
+            _audit_fuzz_error(run, project, user)
             return run
         total, failures = _parse_junit(junit_path)
     run.failures = failures

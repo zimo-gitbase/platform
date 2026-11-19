@@ -25,11 +25,15 @@ def run_testcase_view(request, case_id: int):
     outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
     req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
                 for l in case.requirement_links.select_related("requirement").all()]
+    from . import attribution as attribution_mod
+    attribution = None
+    if not outcome.get("passed") and not outcome.get("skipped"):
+        attribution = attribution_mod.classify(outcome)
     result = ExecutionResult.objects.create(
         run=run, testcase=case, testcase_version=case.current_version,
         code_version=artifact.current_version, requirement_refs=req_refs,
         status="skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed"),
-        evidence=services.evidence_of(outcome))
+        evidence=services.evidence_of(outcome), attribution=attribution or {})
     run.status = "finished"
     run.save(update_fields=["status"])
     payload = {"result_id": result.id, "status": result.status,
@@ -38,7 +42,11 @@ def run_testcase_view(request, case_id: int):
                "requirement_refs": req_refs, "auto_provisioned": bool(outcome.get("auto_provisioned"))}
     if result.status == "failed" and is_flaky:
         payload["flaky_note"] = "该用例历史结果存在翻转（flaky），本次失败已隔离：不自动建 BUG，结果照实记录"
-    if result.status == "failed" and not is_flaky:
+    env_failure = bool(attribution and attribution.get("category") == "environment")
+    if env_failure:
+        payload["attribution"] = attribution
+        payload["environment_note"] = "环境类失败，未自动建 BUG：" + attribution.get("reason", "")
+    if result.status == "failed" and not is_flaky and not env_failure:
         from apps.defects.services import create_defect_from_failure
         defect, created, fp = create_defect_from_failure(
             project=case.project, testcase=case, execution_result=result,
@@ -46,6 +54,24 @@ def run_testcase_view(request, case_id: int):
             description=outcome["output"][:2000], user=operator)
         payload["defect"] = {"id": defect.id, "code": defect.code, "created": created, "fingerprint": fp}
     return ok(payload)
+
+
+@csrf_exempt
+def ai_attribute_view(request, result_id: int):
+    """POST：对一条失败结果做 AI 归因（规则兜底），写回 attribution。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    result = get_object_or_404(ExecutionResult, id=result_id)
+    from . import attribution as attribution_mod
+    outcome = {"passed": result.status == "passed", "output": (result.evidence or {}).get("output", "")}
+    context = f"用例：{result.testcase.code}《{result.testcase.title}》\n状态：{result.status}"
+    att = attribution_mod.classify(outcome, use_llm=True, context=context)
+    result.attribution = att
+    result.save(update_fields=["attribution"])
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "result.ai_attribute", "execution_result", result.id,
+              {"project_id": result.testcase.project_id, "category": att.get("category")})
+    return ok({"attribution": att})
 
 
 def result_trace_view(request, result_id: int):
@@ -115,3 +141,28 @@ def set_plan_schedule_view(request, plan_id: int):
     plan.next_run_at = compute_next_run(plan) if plan.schedule_enabled else None
     plan.save()
     return ok({"plan_id": plan.id, **plan_schedule_dict(plan)})
+
+
+@csrf_exempt
+def scheduler_status_view(request):
+    """调度器可观测性：心跳在 150 秒内视为运行中；无心跳时明确提示未运行，
+    而不是只显示 next_run_at。status 查询本身不记审计（心跳写库已是记录）。"""
+    from django.utils import timezone
+    from .models import SchedulerHeartbeat, TestPlan
+    now = timezone.now()
+    hb = SchedulerHeartbeat.objects.filter(id=1).first()
+    last_check = hb.last_check_at if hb else None
+    running = bool(last_check and (now - last_check).total_seconds() <= 150)
+    next_due = (TestPlan.objects.filter(schedule_enabled=True, next_run_at__isnull=False)
+                .order_by("next_run_at").values_list("next_run_at", flat=True).first())
+    overdue = TestPlan.objects.filter(schedule_enabled=True,
+                                      next_run_at__lte=now).count()
+    return ok({
+        "running": running,
+        "last_check_at": last_check.isoformat() if last_check else None,
+        "last_run_count": hb.last_run_count if hb else 0,
+        "last_error": hb.last_error if hb else "",
+        "next_due_at": next_due.isoformat() if next_due else None,
+        "overdue": overdue,
+        "message": "" if running else "调度器未运行：请在项目根执行 sh start-scheduler.sh（与 TS 版二选一）",
+    })

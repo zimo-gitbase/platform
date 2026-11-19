@@ -34,14 +34,34 @@ def health(request):
 def discover_interfaces(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     if request.method == "GET":
-        rows = [{"id": a.id, "method": a.method, "path": a.path, "summary": a.summary, "source": a.source}
+        rows = [{"id": a.id, "method": a.method, "path": a.path, "summary": a.summary, "source": a.source,
+                 "framework": a.framework, "language": a.language, "location": a.location}
                 for a in project.discovered_apis.all().order_by("path")]
         return ok({"apis": rows})
     data = parse_body(request)
+    path = (data.get("path") or "").strip()
+    if path:
+        import os
+        if not os.path.isdir(path):
+            return fail(f"代码目录不存在：{path}", status=400)
+        from . import archscan
+        try:
+            scan_meta = archscan.scan_path(path)
+        except ValueError as exc:
+            return fail(str(exc), status=400)
+    else:
+        scan_meta = None
     saved = discovery.discover(project, openapi_text=data.get("openapi", ""),
-                               source_code=data.get("source_code", ""))
+                               source_code=data.get("source_code", ""), path=path)
     payload = {"discovered": len(saved),
-               "apis": [{"id": a.id, "method": a.method, "path": a.path} for a in saved]}
+               "apis": [{"id": a.id, "method": a.method, "path": a.path, "framework": a.framework,
+                         "language": a.language, "location": a.location} for a in saved]}
+    if scan_meta is not None:
+        payload["scan"] = {"root": scan_meta["root"], "files_scanned": scan_meta["files_scanned"],
+                           "files_skipped": scan_meta["files_skipped"],
+                           "frameworks": scan_meta["frameworks"],
+                           "duration_ms": scan_meta["duration_ms"],
+                           "errors": scan_meta["errors"]}
     if (data.get("openapi") or "").strip():
         from . import contract
         info = contract.record_snapshot(project, data["openapi"], user=current_operator(request))
@@ -111,6 +131,18 @@ def api_fuzz_view(request, project_id: int):
     return ok({"runs": [fuzz.serialize(r) for r in runs]})
 
 @csrf_exempt
+def cancel_api_fuzz_view(request, project_id: int, run_id: int):
+    """取消一次接口 Fuzz 运行（仅 POST；running 改为 cancelled，已终态原样返回）。"""
+    project = get_object_or_404(Project, id=project_id)
+    from .models import ApiFuzzRun
+    run = get_object_or_404(ApiFuzzRun, id=run_id, project=project)
+    if request.method != "POST":
+        return fail("仅支持 POST")
+    from . import fuzz
+    run = fuzz.cancel_fuzz_run(run.id, user=current_operator(request))
+    return ok(fuzz.serialize(run))
+
+@csrf_exempt
 def import_postman_view(request, project_id: int):
     """导入 Postman 集合 -> 接口清单（之后可一键生成用例）。"""
     import hashlib, json as _json
@@ -146,14 +178,24 @@ def generate_cases_from_apis(request, project_id: int):
     from apps.codegen.services import generate_for_testcase
     created = []
     for api in project.discovered_apis.filter(id__in=api_ids):
-        title = api.summary or f"{api.method} {api.path} 接口验证"
+        default_title = f"{api.method} {api.path} 接口验证"
+        if not api.summary or api.summary.startswith("方法未声明"):
+            title = default_title + ("（方法未声明）" if api.method == "ANY" else "")
+        else:
+            title = api.summary
+        strict = api.source == "openapi"
+        expect_text = "状态码 200（OpenAPI 契约）" if strict else "服务端非 5xx（源码扫描，契约待补）"
         case = create_testcase(project, title, kind="api", user=operator,
-                               steps=[{"step": f"{api.method} {api.path}", "expect": "状态码 200"}])
+                               steps=[{"step": f"{api.method} {api.path}", "expect": expect_text}])
         artifact_id = None
         if data.get("auto_code", True):
-            artifact = generate_for_testcase(case, user=operator, method=api.method, path=api.path,
+            artifact = generate_for_testcase(case, user=operator,
+                                             method="GET" if api.method == "ANY" else api.method,
+                                             path=api.path,
                                              language=data.get("language") or "py",
-                                             response_fields=api.response_fields or {})
+                                             response_fields=api.response_fields or {},
+                                             request_params=api.request_params or {},
+                                             strict_status=strict)
             artifact_id = artifact.id
         created.append({"case_id": case.id, "code": case.code, "artifact_id": artifact_id})
     return ok({"created": created}, status=201)
@@ -197,9 +239,10 @@ def collect_environment_checks(base_url: str = "") -> list:
     checks.append({"name": "UI 执行环境（Playwright+Chromium）",
                    "ok": ps["playwright"] and ps["chromium"],
                    "note": "缺失时点下方「自动补齐环境」安装"})
-    import shutil as _shutil
-    checks.append({"name": "Docker", "ok": bool(_shutil.which("docker")),
-                   "note": "已安装，可用 start-prod.sh 起 MySQL 生产形态" if _shutil.which("docker") else "未安装，生产形态不可用（开发模式不受影响）"})
+    from apps.core.engines import find_engine as _find_engine
+    _docker_bin = _find_engine("DOCKER_BIN", "docker", "docker")
+    checks.append({"name": "Docker", "ok": bool(_docker_bin),
+                   "note": "已安装，可用 start-prod.sh 起 MySQL 生产形态" if _docker_bin else "未安装，生产形态不可用（开发模式不受影响）"})
     from django.conf import settings as _s
     db_engine = _s.DATABASES["default"]["ENGINE"]
     checks.append({"name": "数据库模式", "ok": True,

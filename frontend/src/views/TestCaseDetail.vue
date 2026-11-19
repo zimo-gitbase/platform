@@ -133,6 +133,8 @@ async function run() {
     const lines = ['执行结果：' + r.status + '（用例 v' + r.testcase_version + '，代码 v' + r.code_version + '，引擎 ' + (r.engine || 'pytest') + '）']
     if (r.engine === 'playwright-ts' && r.result_id) lastTsResultId.value = r.result_id
     if (r.flaky_note) lines.push('🎲 ' + r.flaky_note)
+    if (r.attribution) lines.push('归因：' + r.attribution.category + '（' + Math.round((r.attribution.confidence || 0) * 100) + '%）· ' + (r.attribution.reason || ''))
+    if (r.environment_note) lines.push(r.environment_note)
     if (r.defect) lines.push('已自动生成 BUG：' + r.defect.code + (r.defect.created ? '（新建）' : '（与历史失败为同一缺陷，已去重）'))
     if (r.status === 'skipped') lines.push('说明：运行环境缺少依赖被跳过，属环境问题，未建 BUG。装好依赖后重新执行。')
     runResult.value = lines.join('\n')

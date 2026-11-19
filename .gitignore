@@ -48,3 +48,7 @@ test-results/
 .vscode/
 *.iml
 .DS_Store
+
+# 运行期目录（验收/扫描产物）
+backend/.envrecipes/
+backend/.schemathesis/

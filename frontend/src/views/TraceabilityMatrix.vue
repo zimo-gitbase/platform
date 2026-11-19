@@ -2,6 +2,7 @@
   <div>
     <PageHeader crumb="质量结论 · 追溯矩阵" title="追溯矩阵"
       sub="每条需求覆盖了哪些用例、产生了哪些 BUG，一屏看清。点编号进详情，未覆盖的会标红。">
+      <el-button :loading="exporting" @click="exportCsv"><el-icon><Download /></el-icon>导出 CSV</el-button>
       <el-button @click="$router.push('/report/' + route.params.projectId)"><el-icon><DataAnalysis /></el-icon>测试报告</el-button>
     </PageHeader>
 
@@ -79,11 +80,17 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { api } from '../api'
+import { api, exportTraceability } from '../api'
 import PageHeader from '../components/PageHeader.vue'
-import { DataAnalysis, Share, Search, WarningFilled } from '@element-plus/icons-vue'
+import { DataAnalysis, Share, Search, WarningFilled, Download } from '@element-plus/icons-vue'
 
-const data = ref<any>({ rows: [] }); const route = useRoute()
+const data = ref<any>({ rows: [] }); const route = useRoute(); const exporting = ref(false)
+async function exportCsv() {
+  exporting.value = true
+  try { await exportTraceability(Number(route.params.projectId)) }
+  catch (e: any) { alert(e.message) }
+  finally { exporting.value = false }
+}
 const q = ref(''); const onlyUncovered = ref(false)
 const percent = computed(() => data.value.coverage ? Math.round(data.value.coverage.rate * 100) : 0)
 const uncovered = computed(() => (data.value.rows || []).filter((r: any) => !r.covered).length)

@@ -4,6 +4,9 @@
       <el-tag size="large" :type="statusType(d.status)">{{ statusLabel(d.status) }}</el-tag>
       <el-tag size="large" type="danger">{{ severityLabel(d.severity) }}</el-tag>
       <span class="chip">v{{ d.current_version }}</span>
+      <el-button type="primary" :loading="triageBusy" @click="runTriage">
+        <el-icon><MagicStick /></el-icon>AI 分诊
+      </el-button>
     </PageHeader>
 
     <div class="cols">
@@ -49,6 +52,32 @@
       </div>
 
       <div class="side">
+        <div class="panel" v-if="triage">
+          <div class="panel-head">
+            <div class="left"><span class="panel-title">AI 分诊</span></div>
+            <el-tag size="small" :type="triage.source === 'llm' ? 'primary' : 'info'">
+              {{ triage.source === 'llm' ? '大模型' : '规则回退' }}
+            </el-tag>
+          </div>
+          <div class="triage-tags">
+            <el-tag :type="triage.severity === 'critical' ? 'danger' : triage.severity === 'major' ? 'warning' : 'info'">{{ triage.severity }}</el-tag>
+            <el-tag type="primary">{{ triage.priority }}</el-tag>
+            <el-tag type="info">{{ triage.category }}</el-tag>
+            <span v-if="triage.file_hint" class="mono dim">{{ triage.file_hint }}</span>
+          </div>
+          <div class="triage-block"><div class="tb-h">根因判断</div><p>{{ triage.root_cause }}</p></div>
+          <div class="triage-block" v-if="triage.impact"><div class="tb-h">影响面</div><p>{{ triage.impact }}</p></div>
+          <div class="triage-block" v-if="triage.reproduce"><div class="tb-h">最短复现</div><pre class="tb-pre">{{ triage.reproduce }}</pre></div>
+          <div class="triage-block" v-if="triage.fix_plan && triage.fix_plan.length">
+            <div class="tb-h">修复计划</div>
+            <ol class="fix-ol"><li v-for="s in triage.fix_plan" :key="s">{{ s }}</li></ol>
+          </div>
+          <div class="triage-block" v-if="triage.patch">
+            <div class="tb-h">补丁建议（仅建议，不会自动写入）</div>
+            <pre class="tb-pre patch">{{ triage.patch }}</pre>
+          </div>
+        </div>
+
         <div class="panel" v-if="d.fix_suggestion">
           <div class="panel-head">
             <div class="left"><span class="panel-title">修复建议</span></div>
@@ -72,6 +101,7 @@
           </div>
 
           <div class="fixactions">
+            <el-button :loading="fixBusy" @click="refreshFix"><el-icon><MagicStick /></el-icon>用大模型刷新建议</el-button>
             <el-button type="primary" :loading="extBusy" @click="submitExternal">提交到外部缺陷系统（免审批）</el-button>
             <span v-if="extMsg" class="panel-note">{{ extMsg }}</span>
           </div>
@@ -94,11 +124,29 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel, severityLabel } from '../status'
 import PageHeader from '../components/PageHeader.vue'
-import { Document, Tickets, Right, Warning } from '@element-plus/icons-vue'
+import { Document, Tickets, Right, Warning, MagicStick } from '@element-plus/icons-vue'
 
 const d = ref<any>(null); const assignee = ref(''); const extMsg = ref(''); const route = useRoute()
 const assignBusy = ref(false); const extBusy = ref(false)
-async function load() { d.value = await api.defect(Number(route.params.id)) }
+const triage = ref<any>(null); const triageBusy = ref(false); const fixBusy = ref(false)
+async function load() {
+  d.value = await api.defect(Number(route.params.id))
+  triage.value = d.value.ai_triage || null
+}
+async function runTriage() {
+  triageBusy.value = true
+  try {
+    const r = await api.aiTriage(Number(route.params.id), { refresh: true, use_llm: true })
+    triage.value = r.triage
+  } catch (e: any) { extMsg.value = e.message }
+  finally { triageBusy.value = false }
+}
+async function refreshFix() {
+  fixBusy.value = true
+  try { await api.refreshFixSuggestion(Number(route.params.id)); await load() }
+  catch (e: any) { extMsg.value = e.message }
+  finally { fixBusy.value = false }
+}
 async function assign() {
   assignBusy.value = true
   try { await api.assignDefect(Number(route.params.id), assignee.value); await load() } finally { assignBusy.value = false }
@@ -127,6 +175,17 @@ onMounted(load)
 .lisub { font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
 .ligo { color: var(--ink-4); opacity: 0; transform: translateX(-3px); transition: all .18s var(--ease); }
 .hintbox { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); font-size: 12.5px; color: var(--ink-3); }
+.triage-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.triage-tags .mono { font-size: 11px; }
+.triage-block { margin-top: 12px; }
+.tb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 5px; }
+.triage-block p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--ink-2); }
+.tb-pre {
+  margin: 0; background: #1c1c1e; color: #f2f2f7; border-radius: 10px; padding: 10px 12px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto;
+}
+.tb-pre.patch { background: #0f1a14; color: #c8f7d4; }
 .fix-summary { font-size: 13.5px; line-height: 1.75; color: var(--ink); margin: 0 0 6px; }
 .fixblock { margin-top: 16px; }
 .fix-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 6px; }

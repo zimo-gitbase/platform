@@ -297,7 +297,15 @@ class LLMIntegrationTest(DjangoTestCase):
             did = resp.json()["defect"]["id"]
         finally:
             srv.shutdown()
+        # R61 修复后：详情默认返回规则版（不调 LLM），大模型版走刷新接口写缓存后再读
         detail = self.client.get(f"/api/defects/{did}/").json()
+        self.assertEqual(detail["fix_suggestion_source"], "rule")
+        self.assertIn("规则分析", detail["fix_suggestion"]["summary"])
+        refresh = self.post(f"/api/defects/{did}/fix-suggestion", {})
+        self.assertEqual(refresh.status_code, 200)
+        self.assertEqual(refresh.json()["fix_suggestion_source"], "llm")
+        detail = self.client.get(f"/api/defects/{did}/").json()
+        self.assertEqual(detail["fix_suggestion_source"], "cache")
         self.assertIn("大模型分析", detail["fix_suggestion"]["summary"])
         self.assertTrue(any("LLM根因" in c for c in detail["fix_suggestion"]["possible_causes"]))
         # 补齐 dry_run
