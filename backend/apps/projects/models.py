@@ -8,6 +8,7 @@ class Project(TimeStampedModel):
     description = models.TextField(blank=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_projects")
     allowed_hosts = models.JSONField(default=list, blank=True)  # 安全扫描白名单域名，空=仅允许本机/内网测试地址
+    db_url = models.CharField(max_length=500, blank=True, default="")  # 被测库 DSN（执行数据断言用，只读）
 
 class Iteration(TimeStampedModel):
     """迭代/版本：需求、用例、BUG、代码版本共同挂靠的迭代维度。"""
@@ -123,3 +124,13 @@ class BusinessFlow(TimeStampedModel):
     source = models.CharField(max_length=10, default="rule")  # rule / llm
     flows = models.JSONField(default=list)
     model = models.CharField(max_length=100, blank=True, default="")
+
+
+class ReleaseDecision(TimeStampedModel):
+    """发布判断快照：结论 + 理由 + 证据，用于回查“当时为什么放/不放”。"""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="release_decisions")
+    verdict = models.CharField(max_length=10)  # go / review / block
+    reasons = models.JSONField(default=list)
+    evidence = models.JSONField(default=list)
+    summary = models.TextField(blank=True, default="")
+    source = models.CharField(max_length=10, default="rule")

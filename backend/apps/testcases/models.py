@@ -57,3 +57,11 @@ class CoverageJob(TimeStampedModel):
     error = models.TextField(blank=True, default="")
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
     finished_at = models.DateTimeField(null=True, blank=True)
+
+
+class CaseReview(TimeStampedModel):
+    """用例评审记录：AI 生成/人工修改后的接受、退回、待复核，用于反哺质量。"""
+    case = models.ForeignKey(TestCase, on_delete=models.CASCADE, related_name="reviews")
+    action = models.CharField(max_length=12)  # approve / reject / needs_review
+    note = models.CharField(max_length=500, blank=True, default="")
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

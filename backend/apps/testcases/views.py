@@ -75,6 +75,24 @@ def cleanup_testdata_view(request, project_id: int):
 
 
 @csrf_exempt
+def review_case_view(request, case_id: int):
+    """用例评审：approve/reject/needs_review，记录评审人与备注。"""
+    case = get_object_or_404(TestCase, id=case_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    data = parse_body(request)
+    from apps.projects.loop import review_case
+    try:
+        review_case(case, data.get("action", ""), data.get("note", ""), current_operator(request))
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "testcase.review", "testcase", case.id,
+              {"project_id": case.project_id, "action": data.get("action")})
+    return ok({"id": case.id, "status": case.status})
+
+
+@csrf_exempt
 def coverage_jobs_view(request, project_id: int):
     """POST：启动「未覆盖需求补齐用例」任务；GET：列出该项目最近任务。"""
     from apps.projects.models import Project

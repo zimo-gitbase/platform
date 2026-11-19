@@ -35,7 +35,9 @@ CASE_SYSTEM = """你是资深测试工程师。把一条产品需求拆成可执
 6) 只输出 JSON，不要 markdown：
 {"cases":[{"title":"同步码 · 输入超长码 · 拒绝绑定并提示长度限制","kind":"api|ui|app","priority":"P0|P1|P2",
  "preconditions":"...","steps":[{"action":"...","expected":"..."}],"tags":["正向"],
- "data_checks":[{"table":"public.tracks","assert":"owner_token 与当前用户一致"}]}]}"""
+ "data_checks":[{"table":"public.tracks","assert":"同步后新增一行","expect_rows_min":1,
+   "sql":"select count(*) from public.tracks where owner_token = 'X'"}]}]}
+   注意：sql 只允许单条 SELECT；不确定就省略 sql（只做设计，不执行）。"""
 
 TRIAGE_SYSTEM = """你是资深测试架构师，负责缺陷分诊。根据缺陷、证据、关联用例与需求，输出严格 JSON：
 {"severity":"critical|major|minor|trivial",
@@ -112,8 +114,18 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
                     continue
                 table = str(chk.get("table") or "")
                 assertion = str(chk.get("assert") or chk.get("assertion") or "").strip()
-                if table in known_tables and assertion:
-                    checks.append({"table": table, "assert": assertion[:300]})
+                if table not in known_tables or not assertion:
+                    continue
+                item = {"table": table, "assert": assertion[:300]}
+                sql = str(chk.get("sql") or "").strip()
+                if sql:
+                    try:
+                        from apps.executions.dbcheck import validate_sql
+                        item["sql"] = validate_sql(sql)[:1000]
+                        item["expect_rows_min"] = int(chk.get("expect_rows_min") or 1)
+                    except Exception:
+                        pass
+                checks.append(item)
             c["data_checks"] = checks
     if not cases:
         cases = _fallback_cases(requirement)

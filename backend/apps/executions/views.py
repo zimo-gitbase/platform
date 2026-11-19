@@ -29,17 +29,45 @@ def run_testcase_view(request, case_id: int):
     attribution = None
     if not outcome.get("passed") and not outcome.get("skipped"):
         attribution = attribution_mod.classify(outcome)
+    evidence = services.evidence_of(outcome)
     result = ExecutionResult.objects.create(
         run=run, testcase=case, testcase_version=case.current_version,
         code_version=artifact.current_version, requirement_refs=req_refs,
         status="skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed"),
-        evidence=services.evidence_of(outcome), attribution=attribution or {})
+        evidence=evidence, attribution=attribution or {})
+
+    # 数据断言执行：只读 SELECT，失败则把结果改判为 data 类失败
+    try:
+        from apps.executions.dbcheck import run_checks
+        version = case.versions.filter(version_no=case.current_version).first()
+        checks = ((version.test_data or {}).get("data_checks") if version else None) or []
+        runnable = [c for c in checks if isinstance(c, dict) and c.get("sql")]
+        if runnable:
+            results = run_checks(case.project, runnable)
+            evidence = dict(result.evidence or {})
+            evidence["data_checks"] = results
+            result.evidence = evidence
+            failed_checks = [c for c in results if not c.get("passed")]
+            if failed_checks and result.status == "passed":
+                result.status = "failed"
+                result.attribution = {"category": "data", "confidence": 0.85,
+                                      "reason": f"{len(failed_checks)} 条数据断言未通过",
+                                      "action": "检查写入/事务/幂等逻辑，修复后重跑"}
+            result.save(update_fields=["evidence", "status", "attribution"])
+    except Exception as exc:
+        evidence = dict(result.evidence or {})
+        evidence["data_check_error"] = str(exc)[:300]
+        result.evidence = evidence
+        result.save(update_fields=["evidence"])
     run.status = "finished"
     run.save(update_fields=["status"])
+    data_checks = (result.evidence or {}).get("data_checks") or []
     payload = {"result_id": result.id, "status": result.status,
                "testcase_version": case.current_version, "code_version": artifact.current_version,
                "engine": outcome.get("engine", "pytest"), "flaky": is_flaky,
-               "requirement_refs": req_refs, "auto_provisioned": bool(outcome.get("auto_provisioned"))}
+               "requirement_refs": req_refs, "auto_provisioned": bool(outcome.get("auto_provisioned")),
+               "data_checks": [{"table": c.get("table"), "passed": c.get("passed"),
+                                "row_count": c.get("row_count"), "error": c.get("error")} for c in data_checks]}
     if result.status == "failed" and is_flaky:
         payload["flaky_note"] = "该用例历史结果存在翻转（flaky），本次失败已隔离：不自动建 BUG，结果照实记录"
     env_failure = bool(attribution and attribution.get("category") == "environment")
@@ -54,6 +82,41 @@ def run_testcase_view(request, case_id: int):
             description=outcome["output"][:2000], user=operator)
         payload["defect"] = {"id": defect.id, "code": defect.code, "created": created, "fingerprint": fp}
     return ok(payload)
+
+
+@csrf_exempt
+def log_check_view(request, project_id: int):
+    """日志断言：POST {path, patterns[]}，在服务日志尾部找证据。"""
+    from apps.projects.models import Project
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    data = parse_body(request)
+    from .logcheck import check_log
+    try:
+        out = check_log(data.get("path", ""), data.get("patterns") or [])
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    out["project_id"] = project.id
+    return ok(out)
+
+
+@csrf_exempt
+def run_concurrent_view(request, case_id: int):
+    """并发/幂等探测：同一接口并发 N 次，返回状态分布与响应差异。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    case = get_object_or_404(TestCase, id=case_id)
+    data = parse_body(request)
+    base_url = (data.get("base_url") or "").strip()
+    if not base_url:
+        return fail("base_url 必填", status=400)
+    from .concurrency import run_concurrent
+    try:
+        out = run_concurrent(case, base_url, n=int(data.get("n") or 5))
+    except ValueError as exc:
+        return fail(str(exc), status=409)
+    return ok(out)
 
 
 @csrf_exempt

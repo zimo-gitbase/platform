@@ -105,6 +105,9 @@
             <el-button type="success" size="large" :loading="runBusy" :disabled="!c.code_artifacts.length" @click="run" style="flex:1">
               <el-icon><VideoPlay /></el-icon>{{ runBusy ? '执行中…' : '执行（失败自动建 BUG）' }}
             </el-button>
+            <el-button :loading="ccBusy" :disabled="!c.code_artifacts.length || !baseUrl" @click="probeConcurrent">
+              <el-icon><Connection /></el-icon>并发探测
+            </el-button>
             <el-button v-if="lastTsResultId" @click="trace" title="下载本次 Playwright trace"><el-icon><Download /></el-icon>Trace</el-button>
           </div>
           <p v-if="!c.code_artifacts.length" class="panel-note" style="margin-top:8px">生成代码后执行按钮才会亮。</p>
@@ -159,7 +162,7 @@ function originLabel(o: string) {
 } const path = ref('/api/health/'); const method = ref('GET')
 const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
-const genBusy = ref(false); const runBusy = ref(false)
+const genBusy = ref(false); const runBusy = ref(false); const ccBusy = ref(false)
 const route = useRoute()
 async function load() { c.value = await api.testcase(Number(route.params.id)) }
 async function gen() {
@@ -181,12 +184,27 @@ async function run() {
     if (r.flaky_note) lines.push('🎲 ' + r.flaky_note)
     if (r.attribution) lines.push('归因：' + r.attribution.category + '（' + Math.round((r.attribution.confidence || 0) * 100) + '%）· ' + (r.attribution.reason || ''))
     if (r.environment_note) lines.push(r.environment_note)
+    for (const d of (r.data_checks || [])) {
+      lines.push(`数据断言 ${d.table}：${d.passed ? '通过' : '未通过'}` + (d.error ? '（' + d.error + '）' : (d.row_count !== undefined ? '（行数 ' + d.row_count + '）' : '')))
+    }
     if (r.defect) lines.push('已自动生成 BUG：' + r.defect.code + (r.defect.created ? '（新建）' : '（与历史失败为同一缺陷，已去重）'))
     if (r.status === 'skipped') lines.push('说明：运行环境缺少依赖被跳过，属环境问题，未建 BUG。装好依赖后重新执行。')
     runResult.value = lines.join('\n')
     await load()
   } catch (e: any) { runResult.value = '执行没有成功：' + e.message }
   finally { runBusy.value = false }
+}
+async function probeConcurrent() {
+  ccBusy.value = true
+  try {
+    const r = await api.runConcurrent(Number(route.params.id), baseUrl.value, 5)
+    const lines = [`并发探测 ${r.method} ${r.path} × ${r.n}`,
+      `状态码：${(r.statuses || []).join('、')}；不同响应体：${r.distinct_bodies}；平均 ${r.avg_ms}ms / 最慢 ${r.max_ms}ms`]
+    if (r.signals?.length) lines.push('信号：' + r.signals.join('；'))
+    lines.push(r.idempotent_hint ? '判定：写接口并发响应一致（仍需数据断言确认无重复写入）' : '判定：需要人工复核（状态不一致或多响应）')
+    runResult.value = lines.join('\n')
+  } catch (e: any) { runResult.value = '并发探测失败：' + e.message }
+  finally { ccBusy.value = false }
 }
 onMounted(load)
 </script>

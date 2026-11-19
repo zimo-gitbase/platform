@@ -2,6 +2,8 @@
   <div v-if="r">
     <PageHeader :crumb="'质量结论 · ' + r.project.key" :title="'测试报告 · ' + r.project.name"
       sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。先看结论，再看趋势，最后下钻到用例。">
+      <el-button :loading="gateBusy" @click="checkGate"><el-icon><CircleCheck /></el-icon>门禁检查</el-button>
+      <el-button type="warning" :loading="releaseBusy" @click="makeRelease"><el-icon><Promotion /></el-icon>发布判断</el-button>
       <el-button :loading="planLoading" @click="openPlan"><el-icon><MagicStick /></el-icon>AI 覆盖计划</el-button>
       <el-button @click="$router.push('/matrix/' + r.project.id)"><el-icon><Share /></el-icon>追溯矩阵</el-button>
       <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>全流程测试</el-button>
@@ -107,6 +109,40 @@
       </el-table>
     </div>
 
+    <el-dialog v-model="gateDlg" title="质量门禁" width="620px">
+      <div v-if="gateData">
+        <el-tag size="large" :type="gateData.passed ? 'success' : 'danger'">{{ gateData.passed ? '通过' : '未通过' }}</el-tag>
+        <span class="chip" style="margin-left:8px">覆盖 {{ Math.round((gateData.coverage?.rate || 0) * 100) }}% / 门禁 {{ Math.round((gateData.coverage?.min || 0) * 100) }}%</span>
+        <div class="sb-h" style="margin-top:12px">阻断项</div>
+        <ul class="rellist"><li v-for="b in gateData.blockers" :key="b">{{ b }}</li><li v-if="!gateData.blockers.length" class="dim">无</li></ul>
+        <div class="sb-h">提醒</div>
+        <ul class="rellist"><li v-for="w in gateData.warnings" :key="w">{{ w }}</li><li v-if="!gateData.warnings.length" class="dim">无</li></ul>
+      </div>
+      <template #footer><el-button @click="gateDlg = false">关闭</el-button></template>
+    </el-dialog>
+
+    <el-dialog v-model="releaseDlg" title="发布判断" width="680px">
+      <div v-if="releaseData">
+        <div class="relhead">
+          <el-tag size="large" :type="releaseData.verdict === 'go' ? 'success' : releaseData.verdict === 'block' ? 'danger' : 'warning'">
+            {{ releaseData.verdict === 'go' ? '可发布' : releaseData.verdict === 'block' ? '阻断' : '需复核' }}
+          </el-tag>
+          <span class="chip">{{ releaseData.source === 'llm' ? '大模型摘要' : '规则判定' }}</span>
+        </div>
+        <div v-if="releaseData.summary" class="relsum">{{ releaseData.summary }}</div>
+        <div class="sb-h" style="margin-top:14px">理由</div>
+        <ul class="rellist"><li v-for="r in releaseData.reasons" :key="r">{{ r }}</li></ul>
+        <div class="sb-h" style="margin-top:12px">证据</div>
+        <div v-for="(e, i) in releaseData.evidence" :key="i" class="evev">
+          <b>{{ e.type }}</b>
+          <span>{{ JSON.stringify(e.detail) }}</span>
+          <div v-if="e.refs?.length" class="dim">{{ e.refs.join('、') }}</div>
+        </div>
+      </div>
+      <div v-else class="dim">还没有判断结果。</div>
+      <template #footer><el-button @click="releaseDlg = false">关闭</el-button></template>
+    </el-dialog>
+
     <el-dialog v-model="planDlg" title="AI 覆盖计划" width="720px">
       <div v-if="planData">
         <div class="row" style="margin-bottom:12px">
@@ -178,7 +214,19 @@ const health = computed(() => {
   }
   return { tone: 'warn', icon: InfoFilled, title: '有条件可用', desc: `通过率 ${Math.round(rate * 100)}%，需求覆盖 ${Math.round(cov * 100)}%。建议补齐覆盖缺口后再发布。` }
 })
-const planDlg = ref(false); const planLoading = ref(false); const planData = ref<any>(null); const planError = ref('')
+const planDlg = ref(false); const planLoading = ref(false)
+const releaseBusy = ref(false); const releaseDlg = ref(false); const releaseData = ref<any>(null)
+const gateBusy = ref(false); const gateDlg = ref(false); const gateData = ref<any>(null)
+async function checkGate() {
+  gateBusy.value = true
+  try { gateData.value = await api.gate(Number(route.params.projectId), 0.8); gateDlg.value = true }
+  catch (e: any) { alert(e.message) } finally { gateBusy.value = false }
+}
+async function makeRelease() {
+  releaseBusy.value = true
+  try { releaseData.value = await api.releaseDecision(Number(route.params.projectId), { use_llm: true }); releaseDlg.value = true }
+  catch (e: any) { alert(e.message) } finally { releaseBusy.value = false }
+}; const planData = ref<any>(null); const planError = ref('')
 async function openPlan() {
   planLoading.value = true; planError.value = ''
   try {
@@ -242,6 +290,11 @@ onMounted(async () => { r.value = await api.report(Number(route.params.projectId
 .trendrate.zero { color: var(--ink-4); font-weight: 400; }
 .trendfoot { margin-top: 12px; font-size: 11.5px; color: var(--ink-3); }
 .trendfoot b { color: var(--ink-2); }
+.relhead { display: flex; align-items: center; gap: 10px; }
+.relsum { margin-top: 10px; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+.rellist { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); line-height: 1.8; }
+.evev { font-size: 12px; color: var(--ink-2); padding: 4px 0; }
+.evev b { color: var(--ink); margin-right: 8px; }
 .planrow { padding: 10px 0; border-top: 1px solid var(--line-soft); }
 .planrow:first-of-type { border-top: none; }
 .planhead { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }

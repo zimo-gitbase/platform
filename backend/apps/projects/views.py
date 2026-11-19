@@ -382,6 +382,67 @@ def design_matrix_view(request, project_id: int):
     return ok({"factors": factors or [], "rows": rows, "count": len(rows)})
 
 
+@csrf_exempt
+@csrf_exempt
+def assistant_tool_view(request, project_id: int):
+    """只读工具调用：POST {tool, args}；每次调用落审计。"""
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    data = parse_body(request)
+    name = str(data.get("tool") or "")
+    from apps.core.tools import call_tool, TOOLS
+    try:
+        out = call_tool(project, name, data.get("args") or {})
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "assistant.tool", "project", project.id,
+              {"project_id": project.id, "tool": name})
+    return ok({"tool": name, "result": out, "available": TOOLS})
+
+
+def drift_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .loop import drift
+    return ok(drift(project))
+
+
+def ai_quality_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .loop import ai_quality
+    return ok(ai_quality(project))
+
+
+def gate_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .loop import gate
+    try:
+        min_cov = float(request.GET.get("min_coverage", 0.8))
+    except ValueError:
+        return fail("min_coverage 必须是 0-1 的小数", status=400)
+    return ok(gate(project, min_coverage=min_cov))
+
+
+def release_decision_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .release import decide
+    from .models import ReleaseDecision
+    if request.method == "POST":
+        data = parse_body(request)
+        out = decide(project, use_llm=bool(data.get("use_llm")))
+        from apps.core.audit import log_audit
+        log_audit(current_operator(request), "project.release_decision", "project", project.id,
+                  {"project_id": project.id, "verdict": out["verdict"]})
+        return ok(out, status=201)
+    row = ReleaseDecision.objects.filter(project=project).first()
+    if not row:
+        return ok({"verdict": "", "reasons": [], "evidence": [], "note": "还没有发布判断"})
+    return ok({"verdict": row.verdict, "reasons": row.reasons, "evidence": row.evidence,
+               "summary": row.summary, "source": row.source,
+               "created_at": row.created_at.isoformat()})
+
+
 def risk_ranking_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from .risk import rank
