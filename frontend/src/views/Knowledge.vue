@@ -120,6 +120,47 @@
             <div v-else class="dim" style="font-size:12.5px">重建时填代码目录后会生成调用链（静态启发式）。</div>
           </el-tab-pane>
 
+          <el-tab-pane :label="'实体 / 风险'" name="risk">
+            <div class="grid grid-2">
+              <div>
+                <div class="sb-h">实体关系（表 → 表）</div>
+                <div v-if="sections.entity_graph?.edges?.length" class="edges">
+                  <div v-for="(e, i) in sections.entity_graph.edges" :key="i" class="edgerow">
+                    <span class="mono">{{ e.from }}</span>
+                    <span class="carrow">—{{ e.via }}→</span>
+                    <span class="mono">{{ e.to }}</span>
+                  </div>
+                </div>
+                <div v-else class="dim" style="font-size:12.5px">没有外键约定可推导（或数据模型为空）。</div>
+                <div class="sb-h" style="margin-top:16px; display:flex; align-items:center; gap:10px">
+                  业务流 / 状态机（{{ flows.length }}）
+                  <el-button size="small" :loading="flowBusy" @click="makeFlows">AI 生成业务流</el-button>
+                </div>
+                <div v-if="flows.length" class="flowlist">
+                  <div v-for="f in flows" :key="f.name" class="flowcard">
+                    <div class="fname">{{ f.name }}<span class="dim">{{ f.source }}</span></div>
+                    <div class="fstates"><span v-for="s in f.states" :key="s" class="chip">{{ s }}</span></div>
+                    <div v-if="f.risks?.length" class="frisk">风险：{{ f.risks.join('；') }}</div>
+                  </div>
+                </div>
+                <div class="sb-h" style="margin-top:16px">状态候选需求（{{ (sections.state_candidates || []).length }}）</div>
+                <div class="row">
+                  <span v-for="s in (sections.state_candidates || []).slice(0, 12)" :key="s.code" class="chip">{{ s.code }} · {{ s.states.join('/') }}</span>
+                </div>
+              </div>
+              <div>
+                <div class="sb-h">风险排序（先测什么）</div>
+                <div v-if="riskRows.length" class="risks">
+                  <div v-for="r in riskRows" :key="r.requirement.code" class="riskrow">
+                    <div class="rhead"><span class="mono">{{ r.requirement.code }}</span><b>{{ r.requirement.title.slice(0, 36) }}</b><span class="score">{{ r.score }}</span></div>
+                    <div class="rwhy">{{ (r.reasons || []).join('；') || '—' }}</div>
+                  </div>
+                </div>
+                <div v-else class="dim" style="font-size:12.5px">暂无风险数据。</div>
+              </div>
+            </div>
+          </el-tab-pane>
+
           <el-tab-pane :label="'元素 / 历史'" name="history">
             <div class="grid grid-2">
               <div>
@@ -185,6 +226,9 @@ const sections = ref<any>({})
 const hits = ref<any[]>([])
 const q = ref('')
 const tab = ref('apis')
+const riskRows = ref<any[]>([])
+const flows = ref<any[]>([])
+const flowBusy = ref(false)
 const dlg = ref(false)
 const rebuilding = ref(false)
 const codePath = ref('')
@@ -231,7 +275,18 @@ async function doSearch() {
   const r = await api.knowledgeSearch(pid, q.value.trim())
   hits.value = r.hits || []
 }
-onMounted(load)
+async function loadRisk() {
+  try { riskRows.value = (await api.riskRanking(pid, 12)).rows || [] } catch { riskRows.value = [] }
+}
+async function loadFlows() {
+  try { flows.value = (await api.aiFlows(pid)).flows || [] } catch { flows.value = [] }
+}
+async function makeFlows() {
+  flowBusy.value = true
+  try { flows.value = (await api.generateFlows(pid, { use_llm: true })).flows || [] }
+  catch (e: any) { alert(e.message) } finally { flowBusy.value = false }
+}
+onMounted(async () => { await load(); await loadRisk(); await loadFlows() })
 </script>
 
 <style scoped>
@@ -257,6 +312,21 @@ onMounted(load)
 .cmrow span { width: 90px; color: var(--ink-3); flex-shrink: 0; }
 .cmrow b { font-weight: 550; color: var(--ink); }
 .small { font-size: 11.5px; color: var(--ink-2) !important; }
+.edges { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
+.edgerow { font-size: 11.5px; color: var(--ink-2); }
+.carrow { color: var(--ink-3); }
+.flowlist { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+.flowcard { padding: 8px 10px; border-radius: 9px; background: var(--surface-2); }
+.fname { font-size: 12.5px; font-weight: 600; display: flex; gap: 8px; }
+.fname .dim { font-weight: 400; font-size: 10.5px; }
+.fstates { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.frisk { font-size: 11px; color: var(--ink-3); margin-top: 3px; }
+.risks { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; }
+.riskrow { padding: 7px 10px; border-radius: 9px; background: var(--surface-2); }
+.rhead { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; }
+.rhead b { font-weight: 550; }
+.score { margin-left: auto; font-weight: 700; color: var(--danger); }
+.rwhy { font-size: 11px; color: var(--ink-3); margin-top: 2px; }
 .chains { display: flex; flex-direction: column; gap: 6px; max-width: 900px; }
 .chain { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 7px 10px; border-radius: 9px; background: var(--surface-2); flex-wrap: wrap; }
 .cep { color: var(--brand-ink); }

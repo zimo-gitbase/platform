@@ -558,6 +558,11 @@ def build(project, *, code_path: str = "", db_path: str = "", user=None, increme
                 f"数据模型来自 SQL/代码（{len(sections['data_model'])} 张表），但调用链未发现对任何表的引用："
                 "可能该 schema 未被当前代码使用，或通过外部服务访问")
 
+    # 实体关系与状态候选（阶段 2 设计器地基）
+    from .flows import build_entity_graph, state_like_requirements
+    sections["entity_graph"] = build_entity_graph(sections["data_model"], sections["apis"])
+    sections["state_candidates"] = state_like_requirements(sections["requirements"])
+
     # 角色 / 术语
     owner = getattr(project, "owner", None)
     sections["roles"] = [{"username": owner.username, "role": "Owner"}] if owner else []

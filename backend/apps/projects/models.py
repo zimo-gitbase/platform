@@ -115,3 +115,11 @@ class ProjectKnowledge(TimeStampedModel):
 
     class Meta:
         ordering = ["-version"]
+
+
+class BusinessFlow(TimeStampedModel):
+    """业务流/状态机模型：由实体关系 + 需求状态语义 + 接口推导，可 AI 深化。"""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="business_flows")
+    source = models.CharField(max_length=10, default="rule")  # rule / llm
+    flows = models.JSONField(default=list)
+    model = models.CharField(max_length=100, blank=True, default="")

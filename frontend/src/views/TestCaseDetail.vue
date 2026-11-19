@@ -20,6 +20,12 @@
         <div class="sb-h">前置条件</div>
         <p>{{ c.preconditions || '—' }}</p>
       </div>
+      <div class="specblock" v-if="dataChecks.length">
+        <div class="sb-h">数据断言（设计）</div>
+        <div v-for="(c, i) in dataChecks" :key="i" class="datacheck">
+          <span class="mono">{{ c.table }}</span><span>{{ c.assert }}</span>
+        </div>
+      </div>
       <div class="specblock" v-if="knowledgeRefs.length">
         <div class="sb-h">生成依据（项目知识库）</div>
         <div class="row">
@@ -147,6 +153,7 @@ import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Downloa
 
 const c = ref<any>(null)
 const knowledgeRefs = computed(() => (c.value?.test_data?.knowledge_refs || []) as string[])
+const dataChecks = computed(() => (c.value?.test_data?.data_checks || []) as any[])
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
 } const path = ref('/api/health/'); const method = ref('GET')
@@ -194,6 +201,8 @@ onMounted(load)
 .specblock { margin-top: 14px; }
 .sb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 6px; }
 .specblock p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+.datacheck { display: flex; gap: 10px; font-size: 12.5px; color: var(--ink-2); padding: 3px 0; }
+.datacheck .mono { color: var(--brand-ink); }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .steps li { display: flex; gap: 10px; align-items: flex-start; }
 .snum { width: 20px; height: 20px; border-radius: 6px; background: var(--brand-soft); color: var(--brand-ink); font-size: 11px; font-weight: 700; display: grid; place-items: center; flex-shrink: 0; }

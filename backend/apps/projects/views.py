@@ -346,6 +346,60 @@ def knowledge_view(request, project_id: int):
     return ok(data)
 
 
+@csrf_exempt
+def regression_pick_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .regression import pick
+    data = parse_body(request) if request.method == "POST" else {}
+    days = int(data.get("since_days") or request.GET.get("since_days") or 14)
+    limit = min(int(data.get("limit") or request.GET.get("limit") or 40), 200)
+    req_ids = data.get("requirement_ids") or None
+    return ok(pick(project, since_days=days, requirement_ids=req_ids, limit=limit))
+
+
+@csrf_exempt
+def design_matrix_view(request, project_id: int):
+    """组合设计：POST factors / api_id / requirement_id，返回两两覆盖的组合行。"""
+    project = get_object_or_404(Project, id=project_id)
+    from .combos import pairwise, factors_from_requirement
+    data = parse_body(request) if request.method == "POST" else {}
+    factors = data.get("factors")
+    api_id = data.get("api_id")
+    if not factors and api_id:
+        api = project.discovered_apis.filter(id=api_id).first()
+        if not api:
+            return fail("接口不存在", status=404)
+        req_names = [p.get("name") for p in (api.request_params or {}).get("parameters", [])
+                     if isinstance(p, dict) and p.get("name")]
+        factors = [{"name": name, "values": ["正常", "缺失", "空值", "超长"]} for name in req_names[:6]]
+    if not factors and data.get("requirement_id"):
+        from apps.requirements_mgmt.models import Requirement
+        req = Requirement.objects.filter(id=data["requirement_id"], project=project).first()
+        if not req:
+            return fail("需求不存在", status=404)
+        factors = factors_from_requirement(req)
+    rows = pairwise(factors or [], limit=min(int(data.get("limit") or 60), 200))
+    return ok({"factors": factors or [], "rows": rows, "count": len(rows)})
+
+
+def risk_ranking_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .risk import rank
+    limit = min(int(request.GET.get("limit", 30)), 200)
+    return ok({"rows": rank(project, limit=limit)})
+
+
+def entity_graph_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from . import knowledge
+    snap = knowledge.latest(project)
+    if snap is None:
+        return ok({"nodes": [], "edges": [], "note": "尚未构建项目知识库"})
+    sec = snap.sections or {}
+    return ok({"entity_graph": sec.get("entity_graph") or {"nodes": [], "edges": []},
+               "state_candidates": sec.get("state_candidates") or []})
+
+
 def knowledge_search_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from . import knowledge
@@ -362,3 +416,23 @@ def knowledge_versions_view(request, project_id: int):
     rows = ProjectKnowledge.objects.filter(project=project)[:20]
     return ok({"versions": [{"id": s.id, "version": s.version, "built_at": s.created_at.isoformat(),
                              "stats": s.stats, "sources": s.sources} for s in rows]})
+
+
+@csrf_exempt
+def ai_flows_view(request, project_id: int):
+    """业务流/状态机模型：POST 生成（可 use_llm），GET 取最近一次。"""
+    project = get_object_or_404(Project, id=project_id)
+    from .flows import generate_flows
+    from .models import BusinessFlow
+    if request.method == "POST":
+        data = parse_body(request)
+        out = generate_flows(project, use_llm=bool(data.get("use_llm", True)))
+        from apps.core.audit import log_audit
+        log_audit(current_operator(request), "project.ai_flows", "project", project.id,
+                  {"project_id": project.id, "source": out["source"], "flows": len(out["flows"])})
+        return ok(out, status=201)
+    row = BusinessFlow.objects.filter(project=project).first()
+    if not row:
+        return ok({"flows": [], "source": "", "note": "还没有业务流模型"})
+    return ok({"id": row.id, "source": row.source, "model": row.model, "flows": row.flows,
+               "created_at": row.created_at.isoformat()})

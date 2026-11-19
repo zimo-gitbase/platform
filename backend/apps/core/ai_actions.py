@@ -30,9 +30,12 @@ CASE_SYSTEM = """你是资深测试工程师。把一条产品需求拆成可执
 2) 标题必须三段式：‘<被测对象> · <场景/条件> · <可观察预期>’，用「 · 」分隔；
 3) 每条用例必须有可观察的期望结果，步骤具体到操作与数据；
 4) 不臆造需求里没有的业务规则；不确定的写成「待确认」；
-5) 只输出 JSON，不要 markdown：
+5) 如果【项目知识库】给出了相关数据表，为写操作补充 data_checks（每项指明表与断言）；
+   只能使用知识库里出现的表名，没有表就不要编造；
+6) 只输出 JSON，不要 markdown：
 {"cases":[{"title":"同步码 · 输入超长码 · 拒绝绑定并提示长度限制","kind":"api|ui|app","priority":"P0|P1|P2",
- "preconditions":"...","steps":[{"action":"...","expected":"..."}],"tags":["正向"]}]}"""
+ "preconditions":"...","steps":[{"action":"...","expected":"..."}],"tags":["正向"],
+ "data_checks":[{"table":"public.tracks","assert":"owner_token 与当前用户一致"}]}]}"""
 
 TRIAGE_SYSTEM = """你是资深测试架构师，负责缺陷分诊。根据缺陷、证据、关联用例与需求，输出严格 JSON：
 {"severity":"critical|major|minor|trivial",
@@ -94,8 +97,24 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
     data = _chat_json(CASE_SYSTEM, user_prompt)
     source = "llm"
     cases = []
+    known_tables = set()
+    try:
+        snap_sec = (_kb.latest(requirement.project).sections or {})
+        known_tables = {t.get("name") for t in (snap_sec.get("data_model") or [])}
+    except Exception:
+        pass
     if isinstance(data, dict) and isinstance(data.get("cases"), list):
         cases = [c for c in data["cases"] if isinstance(c, dict) and c.get("title")][:limit]
+        for c in cases:
+            checks = []
+            for chk in (c.get("data_checks") or [])[:5]:
+                if not isinstance(chk, dict):
+                    continue
+                table = str(chk.get("table") or "")
+                assertion = str(chk.get("assert") or chk.get("assertion") or "").strip()
+                if table in known_tables and assertion:
+                    checks.append({"table": table, "assert": assertion[:300]})
+            c["data_checks"] = checks
     if not cases:
         cases = _fallback_cases(requirement)
         source = "rule"
@@ -112,14 +131,19 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
                                    kind=kind, user=user, steps=steps,
                                    preconditions=(c.get("preconditions") or "")[:500],
                                    requirement=requirement, origin=("llm" if source == "llm" else "rule"))
-            if kb_refs:
+            extra = {"knowledge_refs": kb_refs, "knowledge_version": kb_version}
+            checks = c.get("data_checks") or []
+            if checks:
+                extra["data_checks"] = checks
+            if kb_refs or checks:
                 version = case.versions.order_by("-version_no").first()
                 if version:
-                    version.test_data = {"knowledge_refs": kb_refs, "knowledge_version": kb_version}
+                    version.test_data = extra
                     version.save(update_fields=["test_data"])
             created.append({"id": case.id, "code": case.code, "title": case.title,
                             "kind": kind, "priority": c.get("priority", ""),
-                            "tags": c.get("tags") or [], "knowledge_refs": kb_refs})
+                            "tags": c.get("tags") or [], "knowledge_refs": kb_refs,
+                            "data_checks": c.get("data_checks") or []})
     return {"requirement": {"id": requirement.id, "code": requirement.code},
             "cases": created if create else cases,
             "source": source, "model": llm.resolve_model() if llm.configured() else "",
@@ -202,13 +226,21 @@ def coverage_plan(project, *, limit: int = 10, create_cases: bool = False, user=
 
     covered = set(RequirementCaseLink.objects.filter(requirement__project=project)
                   .values_list("requirement_id", flat=True))
-    uncovered = [r for r in Requirement.objects.filter(project=project).order_by("code")
-                 if r.id not in covered]
-    total = Requirement.objects.filter(project=project).count()
-    sample = [{"code": r.code, "title": r.title} for r in uncovered[:200]]
+    by_id = {r.id: r for r in Requirement.objects.filter(project=project)}
+    from apps.projects.risk import rank as _risk_rank
+    risk_rows = _risk_rank(project, limit=10000)
+    risk_by_id = {row["requirement"]["id"]: row for row in risk_rows}
+    uncovered = [by_id[row["requirement"]["id"]] for row in risk_rows
+                 if row["requirement"]["id"] not in covered and row["requirement"]["id"] in by_id]
+    uncovered += [r for r in by_id.values() if r.id not in covered and r.id not in risk_by_id]
+    total = len(by_id)
+    sample = [{"code": r.code, "title": r.title,
+               "risk": risk_by_id.get(r.id, {}).get("score", 0),
+               "why": "；".join(risk_by_id.get(r.id, {}).get("reasons", [])[:3])}
+              for r in uncovered[:200]]
     data = _chat_json(PLAN_SYSTEM,
                          f"项目：{project.name}\n需求总数：{total}，未覆盖：{len(uncovered)}\n"
-                         f"未覆盖需求（编号+标题）：\n" + json.dumps(sample, ensure_ascii=False),
+                         f"未覆盖需求（编号+标题+风险分+原因）：\n" + json.dumps(sample, ensure_ascii=False),
                          timeout=120)
     plan = []
     source = "llm"
@@ -217,7 +249,8 @@ def coverage_plan(project, *, limit: int = 10, create_cases: bool = False, user=
     if not plan:
         source = "rule"
         for r in uncovered[:limit]:
-            plan.append({"code": r.code, "why": "未覆盖且按编号优先", "cases": [
+            reasons = risk_by_id.get(r.id, {}).get("reasons") or ["未覆盖"]
+            plan.append({"code": r.code, "why": "；".join(reasons[:3]), "cases": [
                 {"title": f"{r.title} · 冒烟", "kind": "api", "priority": "P1"}]})
 
     created = []
