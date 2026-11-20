@@ -118,6 +118,7 @@ export const api = {
   runTaskCheck: (id: number) => req(`/api/task-checks/${id}/run`, { method: 'POST', body: '{}' }),
   deleteTaskCheck: (id: number) => req(`/api/task-checks/${id}`, { method: 'DELETE' }),
   entityGraph: (pid: number) => req(`/api/projects/${pid}/entity-graph`),
+  stackProfile: (pid: number) => req(`/api/projects/${pid}/stack-profile`),
   aiFlows: (pid: number) => req(`/api/projects/${pid}/ai-flows`),
   generateFlows: (pid: number, body: any = {}) => req(`/api/projects/${pid}/ai-flows`, { method: 'POST', body: JSON.stringify(body) }),
   aiAttribute: (resultId: number) => req(`/api/executions/results/${resultId}/ai-attribute`, { method: 'POST', body: '{}' }),

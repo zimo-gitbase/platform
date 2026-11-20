@@ -120,6 +120,50 @@
             <div v-else class="dim" style="font-size:12.5px">重建时填代码目录后会生成调用链（静态启发式）。</div>
           </el-tab-pane>
 
+          <el-tab-pane :label="'技术栈'" name="stack">
+            <div v-if="stackProfile" class="grid grid-2">
+              <div>
+                <div class="sb-h">平台</div>
+                <div class="row">
+                  <span v-for="pf in stackProfile.platforms" :key="pf" class="chip">{{ pf }}</span>
+                  <span v-if="!stackProfile.platforms?.length" class="dim">未识别</span>
+                </div>
+                <div class="sb-h" style="margin-top:14px">框架</div>
+                <div class="row">
+                  <span v-for="fw in stackProfile.frameworks" :key="fw" class="chip">{{ fw }}</span>
+                  <span v-if="!stackProfile.frameworks?.length" class="dim">未识别</span>
+                </div>
+                <div class="sb-h" style="margin-top:14px">能力（技术栈 → 适配器）</div>
+                <div v-for="cap in ['database','queue','scheduler','cache']" :key="cap" class="caprow">
+                  <span class="capname">{{ capLabel(cap) }}</span>
+                  <span v-for="item in (stackProfile.capabilities?.[cap] || [])" :key="cap + item.tech" class="chip">
+                    {{ item.tech }}<i v-if="adapterOf(cap, item.tech)"> · {{ adapterOf(cap, item.tech) }}</i>
+                  </span>
+                  <span v-if="!(stackProfile.capabilities?.[cap] || []).length" class="dim">未识别</span>
+                </div>
+              </div>
+              <div>
+                <div class="sb-h">能力缺口（没有适配器，运行时会明确报不支持）</div>
+                <div v-if="stackMatrix?.gaps?.length" class="gaps">
+                  <div v-for="g in stackMatrix.gaps" :key="g.capability + g.tech" class="gaprow">
+                    <el-tag size="small" type="danger">{{ g.capability_label }}</el-tag>
+                    <b>{{ g.tech }}</b>
+                    <span class="dim">{{ (g.evidence || [])[0]?.file }}</span>
+                  </div>
+                </div>
+                <div v-else class="dim" style="font-size:12.5px">没有缺口，或尚未识别到能力。</div>
+                <div class="sb-h" style="margin-top:14px">已支持</div>
+                <div class="row">
+                  <span v-for="s in stackMatrix?.supported || []" :key="s.capability + s.tech" class="chip">
+                    {{ s.tech }} · {{ s.adapter }}
+                  </span>
+                  <span v-if="!stackMatrix?.supported?.length" class="dim">—</span>
+                </div>
+              </div>
+            </div>
+            <div v-else class="dim">重建知识库后生成技术栈画像。</div>
+          </el-tab-pane>
+
           <el-tab-pane :label="'实体 / 风险'" name="risk">
             <div class="grid grid-2">
               <div>
@@ -227,6 +271,8 @@ const hits = ref<any[]>([])
 const q = ref('')
 const tab = ref('apis')
 const riskRows = ref<any[]>([])
+const stackProfile = ref<any>(null)
+const stackMatrix = ref<any>(null)
 const flows = ref<any[]>([])
 const flowBusy = ref(false)
 const dlg = ref(false)
@@ -275,6 +321,15 @@ async function doSearch() {
   const r = await api.knowledgeSearch(pid, q.value.trim())
   hits.value = r.hits || []
 }
+const CAP_LABEL: any = { database: '数据库', queue: '消息队列', scheduler: '定时任务', cache: '缓存' }
+function capLabel(c: string) { return CAP_LABEL[c] || c }
+function adapterOf(cap: string, tech: string) {
+  const hit = (stackMatrix.value?.supported || []).find((s: any) => s.capability === cap && s.tech === tech)
+  return hit?.adapter || ''
+}
+async function loadStack() {
+  try { const r = await api.stackProfile(pid); stackProfile.value = r.profile; stackMatrix.value = r.matrix } catch { /* ignore */ }
+}
 async function loadRisk() {
   try { riskRows.value = (await api.riskRanking(pid, 12)).rows || [] } catch { riskRows.value = [] }
 }
@@ -286,7 +341,7 @@ async function makeFlows() {
   try { flows.value = (await api.generateFlows(pid, { use_llm: true })).flows || [] }
   catch (e: any) { alert(e.message) } finally { flowBusy.value = false }
 }
-onMounted(async () => { await load(); await loadRisk(); await loadFlows() })
+onMounted(async () => { await load(); await loadRisk(); await loadFlows(); await loadStack() })
 </script>
 
 <style scoped>
@@ -315,6 +370,11 @@ onMounted(async () => { await load(); await loadRisk(); await loadFlows() })
 .edges { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
 .edgerow { font-size: 11.5px; color: var(--ink-2); }
 .carrow { color: var(--ink-3); }
+.caprow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 0; font-size: 12px; }
+.capname { width: 64px; color: var(--ink-3); flex-shrink: 0; }
+.caprow .chip i { font-style: normal; color: var(--ink-3); font-size: 10px; }
+.gaps { display: flex; flex-direction: column; gap: 5px; max-height: 260px; overflow: auto; }
+.gaprow { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .flowlist { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
 .flowcard { padding: 8px 10px; border-radius: 9px; background: var(--surface-2); }
 .fname { font-size: 12.5px; font-weight: 600; display: flex; gap: 8px; }

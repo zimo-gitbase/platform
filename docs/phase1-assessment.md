@@ -46,3 +46,30 @@
 ## 4. 是否进入阶段 2
 
 阶段 1 的交付目标（可查询、可追溯、可驱动生成的世界模型）已经达成，保留项属于环境/深度问题，不阻塞设计器。**判定：阶段 1 完成，进入阶段 2（设计器）。**
+
+---
+
+## 2026-11-20 · v1.1 重新拆分后的阶段 1（技术栈画像与能力矩阵）
+
+| 小任务 | 状态 | 证据 |
+|---|---|---|
+| 技术栈识别（清单/依赖/容器/平台文件） | ✅ | `stack.py`：package.json / requirements / pyproject / go.mod / pom / gradle / Gemfile / composer / csproj / Cargo / compose / k8s / Podfile / AndroidManifest / schema.prisma / *.sql |
+| 平台识别 | ✅ | web（index.html/前端依赖）、desktop（Electron/Tauri）、android（AndroidManifest）、ios（Podfile）；mobile 与具体平台并存时自动收敛 |
+| 能力矩阵 | ✅ | `capabilities.py`：数据库/队列/调度/缓存/平台 → 适配器；无适配器即 `gap` |
+| 落库与 API | ✅ | 知识库 `sections.stack_profile` / `capability_matrix`；`GET /api/projects/{id}/stack-profile` |
+| 前端 | ✅ | 知识页「技术栈」页签：平台、框架、能力→适配器、缺口（红）、已支持 |
+| 单测 | ✅ | 3 条：识别、缺口、知识/API；全量 186 通过 |
+
+真实项目（BMUSIC）实测：平台 `web/desktop/android/ios`，框架 `Tauri/Node http`，数据库 `postgresql`（来自 supabase SQL），已支持 `postgresql→dbcheck.postgres`、`web→playwright`；缺口 `desktop/android/ios`（移动/桌面执行未实现，明确标注）。
+
+### 老博/老巴对抗测试（本轮修复）
+
+| 发现 | 处理 |
+|---|---|
+| 平台列表出现重复 `android`（Manifest + gradle 双证据） | 识别时去重、最终再保序去重 |
+| 项目有 SQL schema 却识别不到数据库 | 增加 `*.sql` 特征识别（timestamptz/uuid/jsonb→postgres；auto_increment→mysql；autoincrement→sqlite） |
+| 泛化 `mobile` 与 android/ios 同时出现，缺口重复计数 | 有具体平台时收敛掉 `mobile` |
+| 开发依赖（devDependencies）是否算技术栈 | 记录 `scope=dev`，不隐藏证据；缺口按能力展示，不按依赖类型武断过滤 |
+| 没清单的项目会不会“猜” | 不会：无证据则平台/能力为空，接口明确“未识别” |
+
+**阶段 1 判定：完成（v1.1 口径）**——世界模型含技术栈画像与能力矩阵，缺口显式；桌面/移动执行属于阶段 3/6，未做不冒充。

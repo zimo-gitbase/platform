@@ -541,6 +541,20 @@ def risk_ranking_view(request, project_id: int):
     return ok({"rows": rank(project, limit=limit)})
 
 
+def stack_profile_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from . import knowledge
+    from .capabilities import evaluate
+    snap = knowledge.latest(project)
+    if snap is None:
+        return ok({"profile": {}, "matrix": {"supported": [], "gaps": []},
+                   "note": "尚未构建项目知识库"})
+    sec = snap.sections or {}
+    profile = sec.get("stack_profile") or {}
+    return ok({"profile": profile, "matrix": evaluate(profile),
+               "built_at": snap.created_at.isoformat()})
+
+
 def entity_graph_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from . import knowledge

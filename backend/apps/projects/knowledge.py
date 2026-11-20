@@ -558,6 +558,13 @@ def build(project, *, code_path: str = "", db_path: str = "", user=None, increme
                 f"数据模型来自 SQL/代码（{len(sections['data_model'])} 张表），但调用链未发现对任何表的引用："
                 "可能该 schema 未被当前代码使用，或通过外部服务访问")
 
+    # 技术栈画像与能力矩阵（阶段 1）
+    from .stack import build_stack
+    from .capabilities import evaluate as evaluate_caps
+    profile = build_stack(code_path, frameworks=(sections.get("code_map") or {}).get("frameworks"))
+    sections["stack_profile"] = profile
+    sections["capability_matrix"] = evaluate_caps(profile)
+
     # 实体关系与状态候选（阶段 2 设计器地基）
     from .flows import build_entity_graph, state_like_requirements
     sections["entity_graph"] = build_entity_graph(sections["data_model"], sections["apis"])
@@ -569,6 +576,8 @@ def build(project, *, code_path: str = "", db_path: str = "", user=None, increme
     sections["glossary"] = []
 
     stats = {
+        "stack_gaps": len((sections.get("capability_matrix") or {}).get("gaps") or []),
+        "platforms": len((sections.get("stack_profile") or {}).get("platforms") or []),
         "requirements": len(sections["requirements"]),
         "apis": len(sections["apis"]),
         "tables": len(sections["data_model"]),
