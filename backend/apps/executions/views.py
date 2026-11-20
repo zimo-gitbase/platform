@@ -514,3 +514,72 @@ def scheduler_status_view(request):
         "overdue": overdue,
         "message": "" if running else "调度器未运行：请在项目根执行 sh start-scheduler.sh（与 TS 版二选一）",
     })
+
+
+def _int_in_range(data: dict, key: str, default: int, lo: int, hi: int) -> int:
+    """取整型请求参数并夹到 [lo, hi]；非法值回退默认（探索式参数不是产品失败点）。"""
+    try:
+        value = int(data.get(key, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(lo, min(value, hi))
+
+
+@csrf_exempt
+def run_ui_explore_view(request, case_id: int):
+    """UI 层探索式测试：生成 Playwright 随机/边界操作 spec，交执行服务真实运行。
+
+    补齐概念图纸「探索式测试」只有接口层（HTTP 变异）的缺口：这里跑真实浏览器页面，
+    采集 pageerror / console error / requestfailed / 5xx 作为证据，返回
+    {status, output, errors, engine}。只接受 platform:web 用例。
+
+    服务不可达（未配置 EXECUTOR_TS_URL 或连不上）按 skipped 处理：属环境问题，
+    不误报产品失败、也不建缺陷。真正失败只回证据，由人判断后再决定是否建单。
+    """
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    case = get_object_or_404(TestCase, id=case_id)
+    data = parse_body(request)
+    base_url = str(data.get("base_url") or "").strip()
+    if not base_url:
+        return fail("base_url 必填（UI 探索式测试必须打到真实页面）")
+    platforms = [t.split(":", 1)[1] for t in (case.tags or [])
+                 if isinstance(t, str) and t.startswith("platform:")]
+    if "web" not in platforms:
+        return fail("仅支持 platform:web 用例：UI 探索式测试需要浏览器页面（当前标签："
+                    + ("、".join(platforms) or "无 platform 标签") + "）")
+    clicks = _int_in_range(data, "clicks", 10, 1, 50)
+    seed = _int_in_range(data, "seed", 1, 0, 2 ** 31 - 1)
+    timeout = _int_in_range(data, "timeout", 120, 10, 600)
+
+    from apps.codegen.services import generate_ui_explore_ts
+    spec = generate_ui_explore_ts(base_url, seed=seed, clicks=clicks)
+
+    from . import ts_client
+    outcome = ts_client.run_ts_spec(spec, base_url=base_url, timeout=timeout)
+    if outcome is None:  # 未配置执行服务：环境跳过，不建缺陷
+        return ok({"status": "skipped", "engine": "playwright-ts", "errors": [],
+                   "skipped": True, "skipped_reason": "unconfigured",
+                   "output": "[环境跳过] 未配置 TS 执行服务地址（EXECUTOR_TS_URL）。"
+                             "启动 platform/runner 并设置该环境变量后重新执行。",
+                   "base_url": base_url, "seed": seed, "clicks": clicks})
+
+    skipped = bool(outcome.get("skipped"))
+    passed = bool(outcome.get("passed")) and not skipped
+    status = "skipped" if skipped else ("passed" if passed else "failed")
+    output = str(outcome.get("output") or "")
+    errors: list[str] = []
+    if not skipped:
+        for item in outcome.get("tests") or []:
+            err = str(item.get("error") or "").strip()
+            if err:
+                errors.append(err)
+        for line in output.splitlines():
+            text = line.strip()
+            if text.startswith("[ui-explore]"):
+                errors.append(text)
+    return ok({"status": status, "output": output, "errors": errors,
+               "engine": outcome.get("engine") or "playwright-ts",
+               "skipped": skipped, "base_url": base_url, "seed": seed, "clicks": clicks,
+               "runner_job_id": outcome.get("runner_job_id"),
+               "tests": outcome.get("tests") or []})
