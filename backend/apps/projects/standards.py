@@ -133,6 +133,19 @@ def _build_report(project) -> dict:
         if "平台未适配" in tags:
             untested_platform.append(code)
 
+    # 写操作用例是否带数据层验证（硬约束 3：没有数据断言就标“未验证数据”）
+    from django.db.models import F
+    from apps.testcases.models import TestCaseVersion
+    write_unverified = []
+    for code, test_data in (TestCaseVersion.objects.filter(
+            testcase__project=project, testcase__current_version=F("version_no"))
+            .values_list("testcase__code", "test_data")):
+        data = test_data or {}
+        req = data.get("request") or {}
+        if str(req.get("method") or "").upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            if not (data.get("data_checks") or data.get("api_assertions")):
+                write_unverified.append(code)
+
     # 执行：总数与失败数一条聚合出；数据断言只看 evidence 一列
     results = ExecutionResult.objects.filter(testcase__project=project)
     exec_stats = results.aggregate(
@@ -181,6 +194,9 @@ def _build_report(project) -> dict:
          "passed": not untested_platform, "note": "未适配平台的用例没有执行，不能计入通过"},
         {"name": "近 7 天失败执行", "target": "0", "actual": str(failed_exec),
          "passed": failed_exec == 0},
+        {"name": "写操作用例无数据断言", "target": "0", "actual": str(len(write_unverified)),
+         "passed": not write_unverified,
+         "note": "写接口用例必须带数据层验证；没有则标“未验证数据”，不能算验证完成"},
     ]
     exit_passed = all(c["passed"] for c in criteria)
 
@@ -190,7 +206,8 @@ def _build_report(project) -> dict:
         "scope": {"requirements": total_reqs, "covered_requirements": covered,
                   "coverage_rate": coverage, "cases": total_cases,
                   "platforms": platforms, "platform_cases": platform_cases,
-                  "untested_platform_cases": untested_platform},
+                  "untested_platform_cases": untested_platform,
+                  "write_cases_without_data_check": write_unverified},
         "approach": {"levels": LEVELS,
                      "types": [{TYPE_MAP.get(k, k): v} for k, v in sorted(by_type.items())],
                      "untagged_cases": untagged},
@@ -206,7 +223,9 @@ def _build_report(project) -> dict:
         "risks": ([f"未适配平台用例 {len(untested_platform)} 条：{'、'.join(untested_platform[:10])}"]
                   if untested_platform else [])
                  + ([f"存在 {security_high} 个高危安全问题"] if security_high else [])
-                 + ([f"未标注测试类型的用例 {untagged} 条"] if untagged else []),
+                 + ([f"未标注测试类型的用例 {untagged} 条"] if untagged else [])
+                 + ([f"写操作用例缺数据断言 {len(write_unverified)} 条：{'、'.join(write_unverified[:10])}"]
+                    if write_unverified else []),
         "exit_criteria": criteria,
         "exit_passed": exit_passed,
         "release": {"verdict": release["verdict"], "reasons": release["reasons"]},

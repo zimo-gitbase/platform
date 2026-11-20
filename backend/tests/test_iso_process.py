@@ -34,6 +34,18 @@ class IsoProcessTest(DjangoTestCase):
         missing = [r for r in out["rows"] if r["status"] == "missing"]
         self.assertTrue(any("评审" in r["item"] or "测试计划" in r["item"] for r in missing))
 
+    def test_write_case_without_data_check_is_flagged(self):
+        from apps.testcases.models import TestCase, TestCaseVersion
+        from apps.projects.standards import build_report
+        case = TestCase.objects.create(project=self.project, code="W-1", title="写接口",
+                                       kind="api", current_version=1, status="active")
+        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[],
+                                       test_data={"request": {"method": "POST", "path": "/x"}})
+        report = build_report(self.project, use_cache=False)
+        self.assertEqual(report["scope"]["write_cases_without_data_check"], ["W-1"])
+        self.assertFalse([c for c in report["exit_criteria"]
+                          if c["name"] == "写操作用例无数据断言"][0]["passed"])
+
     @override_settings(PLATFORM_AUTH_REQUIRED=False)
     def test_endpoints(self):
         c = Client()
