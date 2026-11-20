@@ -68,6 +68,12 @@ def gate(project, *, min_coverage: float = 0.8) -> dict:
         .values("requirement_id").distinct().count()
     rate = round(covered / total, 4) if total else 0
     blockers = list(release["reasons"]) if release["verdict"] == "block" else []
+    from apps.testcases.models import TestCase
+    untested = sum(1 for c in TestCase.objects.filter(project=project)
+                   if "平台未适配" in (c.tags or []))
+    warnings = list(release["reasons"]) if release["verdict"] == "review" else []
+    if untested:
+        warnings.append(f"{untested} 条用例属于未适配平台，未执行")
     if total == 0 and min_coverage > 0:
         blockers.append("项目没有需求条目，无法计算覆盖率门禁")
     elif total and rate < min_coverage:

@@ -152,6 +152,13 @@
                   </div>
                 </div>
                 <div v-else class="dim" style="font-size:12.5px">没有缺口，或尚未识别到能力。</div>
+                <div class="sb-h" style="margin-top:14px">用例分布（按平台 / 类型）</div>
+                <div class="row">
+                  <span v-for="(n, k) in (designSummary?.by_platform || {})" :key="'p' + k" class="chip">{{ k }} · {{ n }}</span>
+                  <span v-for="(n, k) in (designSummary?.by_type || {})" :key="'t' + k" class="chip">类型:{{ k }} · {{ n }}</span>
+                  <span v-if="designSummary?.untagged_cases" class="chip">未标注 · {{ designSummary.untagged_cases }}</span>
+                  <span v-if="designSummary?.unsupported_platform_cases" class="chip" style="color: var(--danger)">未适配 · {{ designSummary.unsupported_platform_cases }}</span>
+                </div>
                 <div class="sb-h" style="margin-top:14px">已支持</div>
                 <div class="row">
                   <span v-for="s in stackMatrix?.supported || []" :key="s.capability + s.tech" class="chip">
@@ -273,6 +280,7 @@ const tab = ref('apis')
 const riskRows = ref<any[]>([])
 const stackProfile = ref<any>(null)
 const stackMatrix = ref<any>(null)
+const designSummary = ref<any>(null)
 const flows = ref<any[]>([])
 const flowBusy = ref(false)
 const dlg = ref(false)
@@ -329,6 +337,7 @@ function adapterOf(cap: string, tech: string) {
 }
 async function loadStack() {
   try { const r = await api.stackProfile(pid); stackProfile.value = r.profile; stackMatrix.value = r.matrix } catch { /* ignore */ }
+  try { designSummary.value = await api.designSummary(pid) } catch { designSummary.value = null }
 }
 async function loadRisk() {
   try { riskRows.value = (await api.riskRanking(pid, 12)).rows || [] } catch { riskRows.value = [] }

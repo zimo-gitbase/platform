@@ -31,7 +31,9 @@ CASE_SYSTEM = """你是资深测试工程师。把一条产品需求拆成可执
 3) 每条用例必须有可观察的期望结果，步骤具体到操作与数据；
 4) 不臆造需求里没有的业务规则；不确定的写成「待确认」；
    如果知识库列出「被退回的用例」，不要重复同样的写法与错误；
-5) 如果【项目知识库】给出了相关数据表，为写操作补充 data_checks（每项指明表与断言）；
+5) 【平台与适配】里标为“未适配”的平台：步骤写清该平台的上手路径（安装/权限/后台），
+   预期写“待平台适配后执行”，不要假装已经执行；
+5.1) 如果【项目知识库】给出了相关数据表，为写操作补充 data_checks（每项指明表与断言）；
    只能使用知识库里出现的表名，没有表就不要编造；
 6) 只输出 JSON，不要 markdown：
 {"cases":[{"title":"同步码 · 输入超长码 · 拒绝绑定并提示长度限制","kind":"api|ui|app","priority":"P0|P1|P2",
@@ -88,15 +90,21 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
     text = _requirement_text(requirement)
     from apps.projects import knowledge as _kb
     kb_text, kb_refs = _kb.retrieve(requirement.project, f"{requirement.title}\n{text}")
+    from apps.projects.platforms import platform_plan, infer_test_type
+    plan = platform_plan(requirement.project, requirement)
+    platform_block = (f"【平台与适配】项目平台：{('、'.join(plan['project_platforms']) or '未识别')}；"
+                      f"本条需求涉及：{('、'.join(plan['platforms']) or '未识别')}；"
+                      f"可执行：{('、'.join(plan['supported']) or '无')}；"
+                      f"未适配：{('、'.join(plan['unsupported']) or '无')}（按需求标注，不要假装执行）")
     kb_version = ""
     try:
         snap = _kb.latest(requirement.project)
         kb_version = str(snap.version) if snap else ""
     except Exception:
         pass
-    user_prompt = (f"{kb_text}\n\n需求编号：{requirement.code}\n标题：{requirement.title}\n"
-                   f"内容：\n{text[:6000]}") if kb_text else (
-                   f"需求编号：{requirement.code}\n标题：{requirement.title}\n内容：\n{text[:6000]}")
+    head = f"{platform_block}\n\n"
+    user_prompt = (f"{kb_text}\n\n" if kb_text else "") + head + (
+        f"需求编号：{requirement.code}\n标题：{requirement.title}\n内容：\n{text[:6000]}")
     data = _chat_json(CASE_SYSTEM, user_prompt)
     source = "llm"
     cases = []
@@ -140,15 +148,28 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
             steps = c.get("steps") or []
             if not isinstance(steps, list):
                 steps = []
+            tags = list(c.get("tags") or [])
+            for p in plan["platforms"]:
+                tag = f"platform:{p}"
+                if tag not in tags:
+                    tags.append(tag)
+            test_type = infer_test_type((c.get("title") or "") + " " + text[:500])
+            tags.append(f"类型:{test_type}")
+            if plan["unsupported"]:
+                tags.append("平台未适配")
             case = create_testcase(requirement.project, (c.get("title") or "AI 用例")[:120],
                                    kind=kind, user=user, steps=steps,
                                    preconditions=(c.get("preconditions") or "")[:500],
-                                   requirement=requirement, origin=("llm" if source == "llm" else "rule"))
-            extra = {"knowledge_refs": kb_refs, "knowledge_version": kb_version}
+                                   requirement=requirement, origin=("llm" if source == "llm" else "rule"),
+                                   tags=tags,
+                                   status="needs_review" if plan["unsupported"] else "active")
+            extra = {"knowledge_refs": kb_refs, "knowledge_version": kb_version,
+                     "platforms": plan["platforms"], "platform_basis": plan["basis"],
+                     "unsupported_platforms": plan["unsupported"], "test_type": test_type}
             checks = c.get("data_checks") or []
             if checks:
                 extra["data_checks"] = checks
-            if kb_refs or checks:
+            if kb_refs or checks or plan["platforms"]:
                 version = case.versions.order_by("-version_no").first()
                 if version:
                     version.test_data = extra
@@ -161,6 +182,7 @@ def generate_cases_for_requirement(requirement, *, create: bool = True, limit: i
             "cases": created if create else cases,
             "source": source, "model": llm.resolve_model() if llm.configured() else "",
             "knowledge_refs": kb_refs, "knowledge_version": kb_version,
+            "platforms": plan["platforms"], "unsupported_platforms": plan["unsupported"],
             "count": len(created) if create else len(cases)}
 
 

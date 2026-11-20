@@ -45,6 +45,18 @@ def decide(project, *, use_llm: bool = False, persist: bool = True, source: str 
             "requirements": total_reqs, "covered": covered,
             "rate": round(covered / total_reqs, 4)}})
 
+    from apps.testcases.models import TestCase
+    untested_platforms = [c for c in TestCase.objects.filter(project=project)
+                          if "平台未适配" in (c.tags or [])]
+    if untested_platforms:
+        evidence.append({"type": "platform_gaps",
+                         "detail": {"cases": len(untested_platforms),
+                                    "platforms": sorted({t.split(":", 1)[1]
+                                                         for c in untested_platforms
+                                                         for t in (c.tags or [])
+                                                         if t.startswith("platform:")})},
+                         "refs": [c.code for c in untested_platforms[:10]]})
+
     sec = SecurityRun.objects.filter(project=project).order_by("-id").first()
     if sec:
         highs = [f for f in (sec.findings or []) if f.get("severity") == "high"]
@@ -66,6 +78,9 @@ def decide(project, *, use_llm: bool = False, persist: bool = True, source: str 
     if sec and any(f.get("severity") == "high" for f in (sec.findings or [])):
         verdict = verdict if verdict == "block" else "review"
         reasons.append("最近安全扫描存在高危")
+    if untested_platforms:
+        verdict = verdict if verdict == "block" else "review"
+        reasons.append(f"{len(untested_platforms)} 条用例属于未适配平台，未执行（不能当作通过）")
     if not reasons:
         reasons.append("近 7 天无失败、无 critical/major 缺陷、无高危安全问题")
 

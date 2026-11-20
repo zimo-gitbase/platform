@@ -88,6 +88,8 @@ urlpatterns = [
     path("api/projects/<int:project_id>/ai-flows", project_views.ai_flows_view),
     path("api/projects/<int:project_id>/entity-graph", project_views.entity_graph_view),
     path("api/projects/<int:project_id>/stack-profile", project_views.stack_profile_view),
+    path("api/projects/<int:project_id>/design-summary", project_views.design_summary_view),
+    path("api/projects/<int:project_id>/execution-capabilities", project_views.execution_capabilities_view),
     path("api/projects/<int:project_id>/knowledge/versions", project_views.knowledge_versions_view),
     path("api/projects/<int:project_id>/discover/", project_views.discover_interfaces),
     path("api/projects/<int:project_id>/api-contract", project_views.api_contract_view),

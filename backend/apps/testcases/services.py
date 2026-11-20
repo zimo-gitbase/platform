@@ -12,14 +12,15 @@ def _next_code(project) -> str:
 def create_testcase(project, title: str, kind: str = "api", user=None, steps=None,
                     preconditions: str = "", requirement=None, iteration=None,
                     priority: str | None = None, tags: list | None = None,
-                    subject: str = "", origin: str = "manual") -> TestCase:
+                    subject: str = "", origin: str = "manual", status: str = "active") -> TestCase:
     from .standard import normalize_case
     norm = normalize_case(title, kind, steps=steps, preconditions=preconditions,
                           priority=priority, subject=subject)
     case = TestCase.objects.create(project=project, code=_next_code(project),
                                    title=norm["title"], kind=kind,
                                    maintainer=user, iteration=iteration, current_version=1,
-                                   status="active", priority=norm["priority"], tags=tags or [],
+                                   status=status if status in ("draft", "active", "needs_review", "disabled") else "active",
+                                   priority=norm["priority"], tags=tags or [],
                                    origin=origin if origin in ("manual", "discovery", "rule", "llm") else "manual")
     TestCaseVersion.objects.create(testcase=case, version_no=1,
                                    preconditions=norm["preconditions"],

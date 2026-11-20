@@ -11,6 +11,11 @@ def run_testcase_view(request, case_id: int):
     """执行一条用例的当前代码版本；失败自动建 BUG 并挂钩（免审批）。"""
     case = get_object_or_404(TestCase, id=case_id)
     data = parse_body(request)
+    platforms = [t.split(":", 1)[1] for t in (case.tags or []) if t.startswith("platform:")]
+    unsupported = [p for p in platforms if p not in ("web", "api")]
+    if unsupported:
+        return fail(f"平台未适配：{'、'.join(unsupported)}。平台没有对应执行驱动，"
+                    "不会伪造执行结果；请先补适配器或改用已支持平台的用例", status=409)
     artifact = case.code_artifacts.first()
     if artifact is None:
         return fail("该用例尚未生成代码，请先一键生成代码", status=409)

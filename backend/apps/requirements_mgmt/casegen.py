@@ -54,15 +54,24 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
         selected = [tpl for tpl in TEMPLATES if kinds is None or tpl[0] in kinds]
         plan = [(tpl[1].format(title=req.title)[:300], "api", tpl[2], tpl[3]) for tpl in selected]
     from apps.testcases.standard import normalize_case
+    from apps.projects.platforms import platform_plan, infer_test_type
+    plan_info = platform_plan(req.project, req)
     for title, kind, step, expect in plan:
         norm = normalize_case(title, kind, steps=[{"action": step, "expected": expect}],
                               preconditions=f"来源需求 {req.code} v{req.current_version}")
         if norm["title"] in existing_titles:
             continue
+        tags = ["规则生成"]
+        for p in plan_info["platforms"]:
+            tags.append(f"platform:{p}")
+        tags.append(f"类型:{infer_test_type(title + ' ' + (req.title or ''))}")
+        if plan_info["unsupported"]:
+            tags.append("平台未适配")
         case = TestCase.objects.create(project=req.project, code=_next_code(req.project),
                                        title=norm["title"], kind=kind, maintainer=user,
-                                       iteration=req.iteration, current_version=1, status="draft",
-                                       priority=norm["priority"], tags=["规则生成"],
+                                       iteration=req.iteration, current_version=1,
+                                       status="needs_review" if plan_info["unsupported"] else "draft",
+                                       priority=norm["priority"], tags=tags,
                                        origin="llm" if llm_items else "rule")
         TestCaseVersion.objects.create(
             testcase=case, version_no=1,

@@ -43,6 +43,14 @@ class ReleaseDecisionTest(TestCase):
         self.assertEqual(out["verdict"], "review")
         self.assertTrue(any("数据库断言" in r for r in out["reasons"]))
 
+    def test_platform_gap_forces_review(self):
+        CaseModel.objects.create(project=self.project, code="TC-9", title="Android · 安装 · 成功",
+                                 kind="app", current_version=1, tags=["platform:android", "平台未适配"])
+        out = release.decide(self.project)
+        self.assertEqual(out["verdict"], "review")
+        self.assertTrue(any("未适配平台" in r for r in out["reasons"]))
+        self.assertTrue(any(e["type"] == "platform_gaps" for e in out["evidence"]))
+
     def test_go_when_clean(self):
         req = Requirement.objects.create(project=self.project, code="REQ-1", title="需求", current_version=1)
         RequirementVersion.objects.create(requirement=req, version_no=1, content="x")

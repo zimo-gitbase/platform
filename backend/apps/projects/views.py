@@ -541,6 +541,49 @@ def risk_ranking_view(request, project_id: int):
     return ok({"rows": rank(project, limit=limit)})
 
 
+def execution_capabilities_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from . import knowledge
+    snap = knowledge.latest(project)
+    profile = (snap.sections or {}).get("stack_profile") if snap else {}
+    platforms = (profile or {}).get("platforms") or []
+    drivers = {"web": "playwright", "api": "http"}
+    supported, unsupported = [], []
+    for p in (platforms or ["api"]):
+        if p in drivers:
+            supported.append({"platform": p, "driver": drivers[p], "status": "ready"})
+        else:
+            unsupported.append({"platform": p, "driver": "", "status": "unsupported",
+                                "reason": "该平台执行驱动未实现（阶段 6 目标），不会产生执行结果"})
+    return ok({"supported": supported, "unsupported": unsupported,
+               "note": "" if not unsupported else "未适配平台的用例会被拒绝执行并明确报错，不会伪造通过"})
+
+
+def design_summary_view(request, project_id: int):
+    """设计汇总：用例按平台/测试类型分布，以及未适配平台的用例数。"""
+    project = get_object_or_404(Project, id=project_id)
+    from apps.testcases.models import TestCase
+    from collections import Counter
+    cases = list(TestCase.objects.filter(project=project))
+    platforms, types, gaps, untagged = Counter(), Counter(), 0, 0
+    for c in cases:
+        for tag in (c.tags or []):
+            if tag.startswith("platform:"):
+                platforms[tag.split(":", 1)[1]] += 1
+            elif tag.startswith("类型:"):
+                types[tag.split(":", 1)[1]] += 1
+        if "平台未适配" in (c.tags or []):
+            gaps += 1
+        if not any(t.startswith("platform:") for t in (c.tags or [])):
+            untagged += 1
+    from . import knowledge
+    snap = knowledge.latest(project)
+    stack_gaps = ((snap.sections or {}).get("capability_matrix") or {}).get("gaps", []) if snap else []
+    return ok({"cases": len(cases), "by_platform": dict(platforms), "by_type": dict(types),
+               "unsupported_platform_cases": gaps, "untagged_cases": untagged,
+               "stack_gaps": stack_gaps})
+
+
 def stack_profile_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from . import knowledge
