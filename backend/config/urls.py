@@ -53,6 +53,7 @@ urlpatterns = [
     path("api/testcases/<int:case_id>/generate-code", code_views.generate_code_view),
     path("api/testcases/<int:case_id>/run", exec_views.run_testcase_view),
     path("api/testcases/<int:case_id>/run-concurrent", exec_views.run_concurrent_view),
+    path("api/testcases/<int:case_id>/run-platform", exec_views.run_platform_view),
     path("api/testcases/<int:case_id>/review", case_views.review_case_view),
     path("api/projects/<int:project_id>/log-check", exec_views.log_check_view),
     path("api/executions/results/<int:result_id>/trace", exec_views.result_trace_view),

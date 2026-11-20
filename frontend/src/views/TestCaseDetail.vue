@@ -111,6 +111,17 @@
             <el-button v-if="lastTsResultId" @click="trace" title="下载本次 Playwright trace"><el-icon><Download /></el-icon>Trace</el-button>
           </div>
           <p v-if="!c.code_artifacts.length" class="panel-note" style="margin-top:8px">生成代码后执行按钮才会亮。</p>
+
+          <div v-if="platformTags.length" class="platbox">
+            <div class="sb-h">平台执行（{{ platformTags.join(' / ') }}）</div>
+            <el-input v-model="platformRunJson" type="textarea" :rows="5"
+                      placeholder='{"steps":[{"action":"applescript","script":"return 2+2","expect_contains":"4"}]}' />
+            <div class="row" style="margin-top:8px">
+              <el-button type="warning" :loading="platBusy" @click="runPlatform">平台执行</el-button>
+              <span class="dim" style="font-size:11.5px">驱动不可用或缺少配置会明确报错，不伪造结果。</span>
+            </div>
+          </div>
+
           <pre v-if="runResult" class="out">{{ runResult }}</pre>
         </div>
       </div>
@@ -157,6 +168,28 @@ import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Downloa
 const c = ref<any>(null)
 const knowledgeRefs = computed(() => (c.value?.test_data?.knowledge_refs || []) as string[])
 const dataChecks = computed(() => (c.value?.test_data?.data_checks || []) as any[])
+const platformTags = computed(() => ((c.value?.tags || []) as string[])
+  .filter((t: string) => t.startsWith('platform:'))
+  .map((t: string) => t.split(':')[1])
+  .filter((p: string) => p !== 'web' && p !== 'api'))
+const platformRunJson = ref('')
+const platBusy = ref(false)
+async function runPlatform() {
+  platBusy.value = true
+  try {
+    let cfg: any = null
+    try { cfg = platformRunJson.value.trim() ? JSON.parse(platformRunJson.value) : null }
+    catch { throw new Error('platform_run 必须是合法 JSON') }
+    const r = await api.runPlatform(Number(route.params.id), { platform: platformTags.value[0], platform_run: cfg })
+    const lines = [`平台执行：${r.platform} / ${r.engine} → ${r.status}`]
+    if (r.output) lines.push(r.output)
+    if (r.screenshots?.length) lines.push('截图：' + r.screenshots.join('、'))
+    if (r.defect) lines.push('已建 BUG：' + r.defect.code)
+    runResult.value = lines.join('\n')
+    await load()
+  } catch (e: any) { runResult.value = '平台执行失败：' + e.message }
+  finally { platBusy.value = false }
+}
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
 } const path = ref('/api/health/'); const method = ref('GET')
@@ -219,6 +252,7 @@ onMounted(load)
 .specblock { margin-top: 14px; }
 .sb-h { font-size: 11.5px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 6px; }
 .specblock p { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.7; }
+.platbox { margin-top: 14px; padding-top: 12px; box-shadow: inset 0 1px 0 var(--line-soft); }
 .datacheck { display: flex; gap: 10px; font-size: 12.5px; color: var(--ink-2); padding: 3px 0; }
 .datacheck .mono { color: var(--brand-ink); }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

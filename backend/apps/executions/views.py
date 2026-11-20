@@ -14,8 +14,11 @@ def run_testcase_view(request, case_id: int):
     platforms = [t.split(":", 1)[1] for t in (case.tags or []) if t.startswith("platform:")]
     unsupported = [p for p in platforms if p not in ("web", "api")]
     if unsupported:
-        return fail(f"平台未适配：{'、'.join(unsupported)}。平台没有对应执行驱动，"
-                    "不会伪造执行结果；请先补适配器或改用已支持平台的用例", status=409)
+        from .drivers import driver_for
+        ready = [p for p in unsupported if (driver_for(p) and driver_for(p).available()[0])]
+        if ready:
+            return fail(f"这是{'、'.join(ready)}平台用例，请使用 /api/testcases/{case_id}/run-platform 执行", status=409)
+        return fail(f"平台未适配：{'、'.join(unsupported)}。没有可用执行驱动，不会伪造执行结果", status=409)
     artifact = case.code_artifacts.first()
     if artifact is None:
         return fail("该用例尚未生成代码，请先一键生成代码", status=409)
@@ -143,6 +146,57 @@ def log_check_view(request, project_id: int):
         return fail(str(exc), status=400)
     out["project_id"] = project.id
     return ok(out)
+
+
+@csrf_exempt
+def run_platform_view(request, case_id: int):
+    """桌面/移动平台执行：需要 platform_run 配置 + 驱动可用；无驱动/设备明确报错。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    case = get_object_or_404(TestCase, id=case_id)
+    data = parse_body(request)
+    platforms = [t.split(":", 1)[1] for t in (case.tags or []) if t.startswith("platform:")]
+    platform = str(data.get("platform") or "").strip() or (platforms[0] if platforms else "")
+    if not platform:
+        return fail("无法确定平台：请传 platform 或给用例打 platform:* 标签", status=400)
+    from .drivers import driver_for
+    driver = driver_for(platform)
+    if driver is None:
+        return fail(f"平台 {platform} 没有执行驱动", status=409)
+    available, reason = driver.available()
+    if not available:
+        return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果", status=409)
+    version = case.versions.filter(version_no=case.current_version).first()
+    config = data.get("platform_run") or ((version.test_data or {}).get("platform_run") if version else None)
+    if not config:
+        return fail("缺少 platform_run 配置（steps），无法执行", status=409)
+
+    plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行", defaults={"snapshot": {}})
+    run = ExecutionRun.objects.create(plan=plan, status="running",
+                                      environment=data.get("environment", "test"))
+    outcome = driver.run(case, config, run.id)
+    result = ExecutionResult.objects.create(
+        run=run, testcase=case, testcase_version=case.current_version,
+        requirement_refs=[{"code": l.requirement.code, "version": l.requirement_version}
+                          for l in case.requirement_links.select_related("requirement").all()],
+        status="passed" if outcome.get("passed") else "failed",
+        evidence=outcome.get("evidence") or {},
+        attribution={} if outcome.get("passed") else {"category": "product", "confidence": 0.7,
+                                                     "reason": "平台自动化断言失败",
+                                                     "action": "查看截图与步骤输出后修复"})
+    run.status = "finished"
+    run.save(update_fields=["status"])
+    payload = {"result_id": result.id, "status": result.status, "engine": outcome.get("engine"),
+               "platform": platform, "output": (outcome.get("output") or "")[:2000],
+               "screenshots": (outcome.get("evidence") or {}).get("screenshots")}
+    if result.status == "failed":
+        from apps.defects.services import create_defect_from_failure
+        defect, created, fp = create_defect_from_failure(
+            project=case.project, testcase=case, execution_result=result,
+            title=f"用例 {case.code}《{case.title}》平台执行失败",
+            description=(outcome.get("output") or "")[:2000], user=current_operator(request))
+        payload["defect"] = {"id": defect.id, "code": defect.code, "created": created}
+    return ok(payload)
 
 
 @csrf_exempt

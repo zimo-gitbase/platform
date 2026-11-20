@@ -2,15 +2,23 @@
 from __future__ import annotations
 
 KEYWORDS = {
+    "macos": ("macos", "mac os", "mac", "dmg", "osx"),
+    "windows": ("windows", "win32", "exe", "msi"),
     "android": ("android", "安卓", "apk", "google play"),
-    "ios": ("ios", "iphone", "ipad", "苹果", "app store"),
-    "pad": ("ipad", "平板", "pad", "横屏", "分屏"),
-    "desktop": ("windows", "macos", "mac ", "桌面", "客户端", "安装包", "exe", "dmg"),
+    "ios": ("ios", "iphone", "苹果手机", "app store"),
+    "pad": ("ipad", "平板", "横屏", "分屏"),
+    "desktop": ("桌面", "客户端", "安装包"),
     "web": ("web", "网页", "浏览器", "前端", "h5"),
     "api": ("接口", "api", "服务端", "后端", "http"),
 }
 
-SUPPORTED_EXEC = {"web", "api"}
+
+def _supported(platforms: list[str]) -> list[str]:
+    if not platforms:
+        return []
+    from apps.executions.drivers import available_platforms
+    exec_ok = {"web", "api"} | available_platforms()
+    return [p for p in platforms if p in exec_ok]
 
 
 def requirement_platforms(text: str) -> list[str]:
@@ -58,8 +66,9 @@ def platform_plan(project, requirement) -> dict:
     else:
         platforms = ["api"]
         basis = "默认按接口"
-    unsupported = [p for p in platforms if p not in SUPPORTED_EXEC and p != "api"]
-    return {"platforms": platforms, "supported": [p for p in platforms if p in SUPPORTED_EXEC or p == "api"],
+    supported = _supported(platforms)
+    unsupported = [p for p in platforms if p not in supported]
+    return {"platforms": platforms, "supported": supported,
             "unsupported": unsupported, "basis": basis, "project_platforms": proj}
 
 

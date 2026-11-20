@@ -547,16 +547,21 @@ def execution_capabilities_view(request, project_id: int):
     snap = knowledge.latest(project)
     profile = (snap.sections or {}).get("stack_profile") if snap else {}
     platforms = (profile or {}).get("platforms") or []
-    drivers = {"web": "playwright", "api": "http"}
+    from apps.executions.drivers import status as driver_status
+    ready = {d["platform"]: d for d in driver_status()}
+    web_api = {"web": "playwright", "api": "http"}
     supported, unsupported = [], []
     for p in (platforms or ["api"]):
-        if p in drivers:
-            supported.append({"platform": p, "driver": drivers[p], "status": "ready"})
+        if p in web_api:
+            supported.append({"platform": p, "driver": web_api[p], "status": "ready"})
+        elif p in ready and ready[p]["available"]:
+            supported.append({"platform": p, "driver": ready[p]["engine"], "status": "ready"})
         else:
-            unsupported.append({"platform": p, "driver": "", "status": "unsupported",
-                                "reason": "该平台执行驱动未实现（阶段 6 目标），不会产生执行结果"})
+            reason = (ready.get(p) or {}).get("reason") or "该平台执行驱动未实现"
+            unsupported.append({"platform": p, "driver": "", "status": "unsupported", "reason": reason})
     return ok({"supported": supported, "unsupported": unsupported,
-               "note": "" if not unsupported else "未适配平台的用例会被拒绝执行并明确报错，不会伪造通过"})
+               "drivers": driver_status(),
+               "note": "" if not unsupported else "未适配平台用例会被拒绝执行并明确报错，不会伪造通过"})
 
 
 def design_summary_view(request, project_id: int):

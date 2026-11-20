@@ -80,6 +80,7 @@ export const api = {
   generateCode: (caseId: number, body: object) => req(`/api/testcases/${caseId}/generate-code`, { method: 'POST', body: JSON.stringify(body) }),
   runTestcase: (caseId: number, baseUrl: string) => req(`/api/testcases/${caseId}/run`, { method: 'POST', body: JSON.stringify({ base_url: baseUrl }) }),
   runConcurrent: (caseId: number, baseUrl: string, n = 5) => req(`/api/testcases/${caseId}/run-concurrent`, { method: 'POST', body: JSON.stringify({ base_url: baseUrl, n }) }),
+  runPlatform: (caseId: number, body: any) => req(`/api/testcases/${caseId}/run-platform`, { method: 'POST', body: JSON.stringify(body) }),
   code: (artifactId: number) => req(`/api/code/${artifactId}/`),
   saveCode: (artifactId: number, content: string, note: string) => req(`/api/code/${artifactId}/save`, { method: 'POST', body: JSON.stringify({ content, change_note: note }) }),
   restoreCode: (artifactId: number, versionNo: number) => req(`/api/code/${artifactId}/restore`, { method: 'POST', body: JSON.stringify({ version_no: versionNo }) }),
