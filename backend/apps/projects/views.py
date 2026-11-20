@@ -70,6 +70,26 @@ def discover_interfaces(request, project_id: int):
     return ok(payload, status=201)
 
 
+@csrf_exempt
+def scenarios_view(request, project_id: int):
+    """流程级高阶场景：从业务流生成多步骤用例（规则版，真实接口）。"""
+    project = get_object_or_404(Project, id=project_id)
+    if request.method == "GET":
+        rows = [{"id": c.id, "code": c.code, "title": c.title, "status": c.status,
+                 "current_version": c.current_version}
+                for c in project.testcases.all().order_by("-id")[:300]
+                if "scenario" in (c.tags or [])][:50]
+        return ok({"cases": rows})
+    if request.method != "POST":
+        return fail("仅支持 GET/POST", status=405)
+    data = parse_body(request)
+    from .scenarios import generate_scenarios
+    out = generate_scenarios(project, user=current_operator(request),
+                             use_llm=bool(data.get("use_llm", False)),
+                             limit=int(data.get("limit") or 12))
+    return ok(out, status=201 if out.get("created") else 200)
+
+
 def api_contract_view(request, project_id: int):
     """轻量契约层：OpenAPI 快照版本 + 最近一次破坏性变更与受影响用例。"""
     project = get_object_or_404(Project, id=project_id)

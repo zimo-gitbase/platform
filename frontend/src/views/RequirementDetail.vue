@@ -102,6 +102,9 @@
             <el-form-item label="变更说明"><el-input v-model="note" placeholder="如：补充退款时限" /></el-form-item>
           </el-form>
           <el-button type="primary" style="width:100%" :loading="upBusy" @click="upgrade">发布新版本</el-button>
+          <el-button style="width:100%;margin-top:8px" :loading="regenBusy" @click="regenCases">
+            按变更再生关联用例（规则版）
+          </el-button>
           <div v-if="upMsg" class="callout" style="margin-top:10px">{{ upMsg }}</div>
         </div>
       </div>
@@ -119,7 +122,7 @@ import { Tickets, Warning, Right, MagicStick, WarningFilled } from '@element-plu
 
 const r = ref<any>(null); const content = ref(''); const note = ref('')
 const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref(''); const genMsg = ref('')
-const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const upMsg = ref('')
+const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const regenBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
 async function createCase() {
@@ -149,9 +152,22 @@ async function upgrade() {
   if (!content.value.trim()) { upMsg.value = '新版本内容不能为空'; return }
   upBusy.value = true; upMsg.value = ''
   try {
-    await api.upgradeRequirement(Number(route.params.id), content.value, note.value)
-    content.value = ''; note.value = ''; upMsg.value = '新版本已发布，已触发影响分析'; await load()
+    const r = await api.upgradeRequirement(Number(route.params.id), content.value, note.value)
+    content.value = ''; note.value = ''
+    const regen = r.regen || {}
+    const n = (regen.regenerated || []).length
+    upMsg.value = '新版本已发布，已触发影响分析' + (n ? `；自动再生 ${n} 条关联用例（规则版）` : (regen.note ? '；' + regen.note : ''))
+    await load()
   } catch (e: any) { upMsg.value = e.message } finally { upBusy.value = false }
+}
+async function regenCases() {
+  regenBusy.value = true; upMsg.value = ''
+  try {
+    const r = await api.regenerateRequirement(Number(route.params.id), { use_llm: false })
+    const n = (r.regenerated || []).length
+    upMsg.value = n ? `已再生 ${n} 条用例（规则版），状态置待复核` : (r.note || '没有可再生的用例')
+    await load()
+  } catch (e: any) { upMsg.value = e.message } finally { regenBusy.value = false }
 }
 onMounted(load)
 </script>

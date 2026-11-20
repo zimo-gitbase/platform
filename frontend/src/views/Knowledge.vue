@@ -186,7 +186,9 @@
                 <div class="sb-h" style="margin-top:16px; display:flex; align-items:center; gap:10px">
                   业务流 / 状态机（{{ flows.length }}）
                   <el-button size="small" :loading="flowBusy" @click="makeFlows">AI 生成业务流</el-button>
+                  <el-button size="small" type="success" :loading="scBusy" @click="makeScenarios">生成高阶场景</el-button>
                 </div>
+                <div v-if="scMsg" class="hintbox" style="margin:8px 0;font-size:12px">{{ scMsg }}</div>
                 <div v-if="flows.length" class="flowlist">
                   <div v-for="f in flows" :key="f.name" class="flowcard">
                     <div class="fname">{{ f.name }}<span class="dim">{{ f.source }}</span></div>
@@ -349,6 +351,17 @@ async function makeFlows() {
   flowBusy.value = true
   try { flows.value = (await api.generateFlows(pid, { use_llm: true })).flows || [] }
   catch (e: any) { alert(e.message) } finally { flowBusy.value = false }
+}
+const scBusy = ref(false); const scMsg = ref('')
+async function makeScenarios() {
+  scBusy.value = true; scMsg.value = ''
+  try {
+    const r = await api.generateScenarios(pid, { limit: 12 })
+    const n = (r.created || []).length
+    scMsg.value = n
+      ? `已生成 ${n} 条高阶场景：` + r.created.map((c: any) => `${c.code}（${c.steps} 步）`).join('、')
+      : '没有新场景：' + ((r.skipped || []).map((s: any) => s.flow + '：' + s.reason).join('；') || '业务流为空')
+  } catch (e: any) { scMsg.value = '生成失败：' + e.message } finally { scBusy.value = false }
 }
 onMounted(async () => { await load(); await loadRisk(); await loadFlows(); await loadStack() })
 </script>

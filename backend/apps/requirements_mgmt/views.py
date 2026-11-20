@@ -57,7 +57,25 @@ def upgrade_requirement_view(request, req_id: int):
         return fail("content 必填：新版本需求内容")
     services.upgrade_requirement(req, data["content"], user=operator, change_note=data.get("change_note", ""))
     req.refresh_from_db()
-    return ok({"id": req.id, "code": req.code, "version": req.current_version})
+    payload = {"id": req.id, "code": req.code, "version": req.current_version}
+    if data.get("auto_regen", True):
+        from apps.projects.regen import regenerate_for_requirement
+        payload["regen"] = regenerate_for_requirement(
+            req, use_llm=bool(data.get("use_llm", False)), user=operator)
+    return ok(payload)
+
+
+@csrf_exempt
+def regenerate_cases_view(request, req_id: int):
+    """手动触发：按需求当前版本与上一版差异，再生关联用例。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    req = get_object_or_404(Requirement, id=req_id)
+    data = parse_body(request)
+    from apps.projects.regen import regenerate_for_requirement
+    out = regenerate_for_requirement(req, use_llm=bool(data.get("use_llm", True)),
+                                     user=current_operator(request))
+    return ok(out)
 
 
 @csrf_exempt
