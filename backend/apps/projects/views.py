@@ -441,7 +441,8 @@ def task_checks_view(request, project_id: int):
     data = parse_body(request)
     if not data.get("name"):
         return fail("name 必填", status=400)
-    kind = data.get("kind") if data.get("kind") in ("sql_absent", "redis_len") else "sql_absent"
+    valid_kinds = {k for k, _ in __import__("apps.projects.models", fromlist=["TaskCheck"]).TaskCheck.KIND}
+    kind = data.get("kind") if data.get("kind") in valid_kinds else "sql_absent"
     check = TaskCheck.objects.create(project=project, name=str(data["name"])[:120], kind=kind,
                                      config=data.get("config") or {},
                                      enabled=bool(data.get("enabled", True)),
@@ -539,6 +540,17 @@ def risk_ranking_view(request, project_id: int):
     from .risk import rank
     limit = min(int(request.GET.get("limit", 30)), 200)
     return ok({"rows": rank(project, limit=limit)})
+
+
+def standard_report_view(request, project_id: int):
+    """ISO 29119 对齐报告：JSON 或 markdown（全部数字来自真实数据）。"""
+    project = get_object_or_404(Project, id=project_id)
+    from .standards import build_report
+    report = build_report(project)
+    if request.GET.get("format") == "markdown":
+        from django.http import HttpResponse
+        return HttpResponse(report["markdown"], content_type="text/markdown; charset=utf-8")
+    return ok(report)
 
 
 def execution_capabilities_view(request, project_id: int):

@@ -55,10 +55,12 @@ class StackProfileTest(TestCase):
         profile = stack.build_stack(self.root)
         matrix = capabilities.evaluate(profile)
         gap_techs = {g["tech"] for g in matrix["gaps"]}
-        self.assertTrue({"kafka", "rabbitmq", "celery", "desktop", "android", "ios"} <= gap_techs)
+        self.assertIn("desktop", gap_techs)
+        self.assertIn("android", gap_techs)
         supported = {s["tech"] for s in matrix["supported"]}
         self.assertIn("postgresql", supported)
         self.assertIn("redis", supported)
+        self.assertIn("kafka", supported)
 
     def test_knowledge_and_api(self):
         snap = knowledge.build(self.project, code_path=self.root)

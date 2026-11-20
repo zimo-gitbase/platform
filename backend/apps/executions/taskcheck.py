@@ -85,6 +85,13 @@ def run_check(check) -> dict:
             status = "pass" if len(rows) == 0 else "fail"
             if status == "fail":
                 result["message"] = "存在不该出现的行（积压/超时/重试超限）"
+        elif check.kind in ("grpc_health", "rabbit_depth", "kafka_topics", "sqs_depth", "celery_queue"):
+            from apps.executions import protocols
+            out = protocols.run(check.kind, check.config or {})
+            result = out.get("detail") or {}
+            status = "pass" if out.get("passed") else "fail"
+            if status == "fail":
+                result["message"] = f"{check.kind} 断言未通过"
         elif check.kind == "redis_len":
             cfg = check.config or {}
             length = _redis_command(cfg.get("host", "127.0.0.1"), int(cfg.get("port", 6379)),
