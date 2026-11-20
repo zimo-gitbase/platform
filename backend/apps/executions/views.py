@@ -18,7 +18,8 @@ def run_testcase_view(request, case_id: int):
         ready = [p for p in unsupported if (driver_for(p) and driver_for(p).available()[0])]
         if ready:
             return fail(f"这是{'、'.join(ready)}平台用例，请使用 /api/testcases/{case_id}/run-platform 执行", status=409)
-        return fail(f"平台未适配：{'、'.join(unsupported)}。没有可用执行驱动，不会伪造执行结果", status=409)
+        return fail(f"平台未适配：{'、'.join(unsupported)}。没有可用执行驱动，不会伪造执行结果；"
+                    "可在「环境准备」页查看缺什么与安装命令", status=409)
     artifact = case.code_artifacts.first()
     if artifact is None:
         return fail("该用例尚未生成代码，请先一键生成代码", status=409)
@@ -165,7 +166,8 @@ def run_platform_view(request, case_id: int):
         return fail(f"平台 {platform} 没有执行驱动", status=409)
     available, reason = driver.available()
     if not available:
-        return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果", status=409)
+        return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果；"
+                    "可在「环境准备」页查看安装命令与复检", status=409)
     version = case.versions.filter(version_no=case.current_version).first()
     config = data.get("platform_run") or ((version.test_data or {}).get("platform_run") if version else None)
     if not config:

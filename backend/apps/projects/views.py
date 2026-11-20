@@ -542,6 +542,14 @@ def risk_ranking_view(request, project_id: int):
     return ok({"rows": rank(project, limit=limit)})
 
 
+@csrf_exempt
+def environment_check_view(request, project_id: int):
+    """环境自检：缺什么、怎么装、装完点复检（不自动安装）。"""
+    get_object_or_404(Project, id=project_id)
+    from apps.executions.envcheck import check_all
+    return ok(check_all())
+
+
 def standard_report_view(request, project_id: int):
     """ISO 29119 对齐报告：JSON 或 markdown（全部数字来自真实数据）。"""
     project = get_object_or_404(Project, id=project_id)

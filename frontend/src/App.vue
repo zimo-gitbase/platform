@@ -117,7 +117,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
 import AssistantDrawer from './components/AssistantDrawer.vue'
-import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook } from '@element-plus/icons-vue'
+import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools } from '@element-plus/icons-vue'
 
 const store = usePlatformStore()
 const route = useRoute(); const router = useRouter()
@@ -144,7 +144,8 @@ const navGroups = computed(() => [
   {
     step: '1', title: '概览',
     items: [{ label: '工作台', icon: Monitor, path: '/', tint: 'indigo' },
-            { label: '项目知识', icon: Notebook, path: `/knowledge/${PID.value}`, tint: 'violet' }],
+            { label: '项目知识', icon: Notebook, path: `/knowledge/${PID.value}`, tint: 'violet' },
+            { label: '环境准备', icon: Tools, path: `/environment/${PID.value}`, tint: 'amber' }],
   },
   {
     step: '2', title: '准备资产',
@@ -178,7 +179,7 @@ const TITLES: Record<string, string> = {
   '/': '工作台', '/discovery': '接口发现', '/elements': '元素库', '/testdata': '数据工厂',
   '/plans': '测试计划', '/pipeline': '全流程测试', '/security': '安全扫描', '/perf': '性能检查',
   '/chaos': '故障演练', '/matrix': '追溯矩阵', '/report': '测试报告',
-  '/knowledge': '项目知识', '/requirement': '需求详情', '/testcase': '用例详情', '/defect': '缺陷详情', '/code': '代码编辑器',
+  '/knowledge': '项目知识', '/environment': '环境准备', '/requirement': '需求详情', '/testcase': '用例详情', '/defect': '缺陷详情', '/code': '代码编辑器',
 }
 const pageName = computed(() => {
   const key = '/' + (route.path.split('/')[1] || '')
