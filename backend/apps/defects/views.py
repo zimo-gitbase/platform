@@ -5,6 +5,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from apps.core.api import ok, fail, parse_body, current_operator
+from apps.core.pagination import paginate
 from apps.core.audit import log_audit
 from apps.traceability.services import trace_for_defect
 from .models import Defect, DefectVersion, AssignmentHistory
@@ -99,10 +100,16 @@ def change_status_view(request, defect_id: int):
 def list_project_defects(request, project_id: int):
     from apps.projects.models import Project
     project = get_object_or_404(Project, id=project_id)
+    # 分页：?limit=&offset=（默认 50 条），select_related 消掉关联用户/迭代的 N+1
+    qs = (project.defects
+          .select_related("assignee", "reporter", "iteration_found", "iteration_fixed")
+          .order_by("code"))
+    page = paginate(qs, request)
     rows = [{"id": d.id, "code": d.code, "title": d.title, "status": d.status,
              "severity": d.severity, "assignee_id": d.assignee_id}
-            for d in project.defects.all().order_by("code")]
-    return ok({"defects": rows})
+            for d in page["rows"]]
+    return ok({"defects": rows, "total": page["total"], "limit": page["limit"],
+               "offset": page["offset"], "has_more": page["has_more"]})
 
 
 @csrf_exempt

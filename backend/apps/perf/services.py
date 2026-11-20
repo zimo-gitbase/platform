@@ -113,7 +113,8 @@ def _create_perf_defect(project, run, user):
     if existing is not None:
         return existing, False
     defect = Defect.objects.create(project=project, code=_next_code(project), title=title,
-                                   severity="major", reporter=user, current_version=1)
+                                   severity="major", reporter=user, current_version=1,
+                                   source="perf")
     DefectVersion.objects.create(
         defect=defect, version_no=1, status_snapshot="new", created_by=user,
         description=("性能检查未达标。\n目标：" + run.target_url +

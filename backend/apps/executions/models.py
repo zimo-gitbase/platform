@@ -44,3 +44,18 @@ class SchedulerLock(TimeStampedModel):
     name = models.CharField(max_length=50, unique=True)
     holder = models.CharField(max_length=120, blank=True, default="")
     expires_at = models.DateTimeField(null=True, blank=True)
+
+
+class TestLevelRun(TimeStampedModel):
+    """单元/集成级测试结果：平台不自执行这两级，只导入外部产出的 JUnit 报告并统计。"""
+    LEVELS = [("unit", "单元"), ("integration", "集成"), ("system", "系统"), ("acceptance", "验收")]
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="test_level_runs")
+    level = models.CharField(max_length=20, choices=LEVELS)
+    source = models.CharField(max_length=20, default="junit")
+    total = models.PositiveIntegerField(default=0)
+    passed = models.PositiveIntegerField(default=0)
+    failed = models.PositiveIntegerField(default=0)
+    skipped = models.PositiveIntegerField(default=0)
+    duration_ms = models.PositiveIntegerField(default=0)
+    report = models.JSONField(default=dict, blank=True)  # 套件/失败明细/用例状态（有上限）
+    created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)

@@ -8,6 +8,8 @@ class Defect(TimeStampedModel):
     code = models.CharField(max_length=32)  # BUG-301
     title = models.CharField(max_length=300)
     severity = models.CharField(max_length=20, default="major")
+    # 缺陷来源结构化：execution/fuzz/exploratory/security/perf/taskcheck/manual
+    source = models.CharField(max_length=20, default="manual")
     status = models.CharField(max_length=20, choices=[("new","新建"),("assigned","已指派"),("fixing","修复中"),("fixed","已修复"),("verified","已验证"),("closed","已关闭"),("reopened","重新打开")], default="new")
     reporter = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="reported_defects")
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_defects")

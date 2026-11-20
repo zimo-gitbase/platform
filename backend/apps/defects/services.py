@@ -28,7 +28,7 @@ def create_defect_from_failure(*, project, testcase, execution_result, title: st
         defect = Defect.objects.create(project=project, code=_next_code(project), title=title,
                                        reporter=user, assignee=testcase.maintainer or user,
                                        iteration_found=getattr(testcase, "iteration", None),
-                                       current_version=1)
+                                       current_version=1, source="execution")
         DefectVersion.objects.create(defect=defect, version_no=1,
                                      description=description or title,
                                      reproduce_steps=[f"执行用例 {testcase.code} v{testcase.current_version}",

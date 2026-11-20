@@ -126,7 +126,8 @@ def _create_defect(check, result: dict):
     if existing:
         return existing
     defect = Defect.objects.create(project=check.project, code=_next_code(check.project),
-                                   title=title, severity="major", current_version=1)
+                                   title=title, severity="major", current_version=1,
+                                   source="taskcheck")
     DefectVersion.objects.create(defect=defect, version_no=1, status_snapshot="new",
                                  description=f"定时任务/队列检查未通过：{result}",
                                  reproduce_steps=[f"运行任务断言 {check.name}", "查看 last_result"],

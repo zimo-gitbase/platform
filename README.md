@@ -387,4 +387,12 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 
 ---
 
+### 2026-11-21 补充
+
+- **单元/集成报告导入**：`POST /api/projects/<id>/test-levels`（JUnit XML，≤5MB，禁 DOCTYPE/ENTITY）；ISO 测试计划随之把对应级别标为已覆盖，页面 `/iso/:projectId` 可粘贴导入。
+- **列表分页**：用例/缺陷列表支持 `?limit=&offset=`（默认 50，上限 200），响应新增 total/limit/offset/has_more。
+- **平台压测**：`backend/tools/loadtest.py`（纯标准库，并发/时长可配，输出 p50/p95/p99/rps/错误率）。
+- **NestJS 兼容代理**：新接口经 `api/` parity 转发到 Django（`DJANGO_BASE_URL`），双端可达；原生移植仍待做。
+- **缺陷来源结构化**：Defect.source（execution/fuzz/exploratory/security/perf/taskcheck/manual），效果基准按 source 分组。
+
 真实设备 / 真实 broker / 故障注入召回仍未完成，详见《未完成任务.md》。

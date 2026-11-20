@@ -170,7 +170,7 @@ def build_test_plan(project) -> dict:
     """ISO/IEC/IEEE 29119-3 风格的测试计划（内容来自真实数据，缺口显式列出）。"""
     from apps.requirements_mgmt.models import Requirement
     from apps.testcases.models import TestCase
-    from apps.executions.models import ExecutionResult
+    from apps.executions.models import ExecutionResult, TestLevelRun
     from . import knowledge, risk as risk_mod, release
 
     snap = knowledge.latest(project)
@@ -180,6 +180,11 @@ def build_test_plan(project) -> dict:
     execs = ExecutionResult.objects.filter(testcase__project=project)
     iters = list(project.iterations.all()[:10])
     plans = list(project.test_plans.all()[:10])
+    level_runs = {}
+    for r in TestLevelRun.objects.filter(project=project,
+                                         level__in=("unit", "integration")).order_by("id"):
+        level_runs[r.level] = r  # 同级别多次导入取最新一次
+    unit_run, integ_run = level_runs.get("unit"), level_runs.get("integration")
     stack = sec.get("stack_profile") or {}
     matrix = sec.get("capability_matrix") or {}
     try:
@@ -191,13 +196,20 @@ def build_test_plan(project) -> dict:
     except Exception:
         verdict = {}
 
+    def _junit_evidence(run) -> str:
+        return f"导入 {run.total} 条 JUnit，通过 {run.passed}/失败 {run.failed}"
+
     levels = [
-        {"level": "单元测试", "covered": False,
-         "evidence": "平台不执行 SUT 自身单测（缺口，见未完成任务 #6）",
-         "approach": "由开发侧负责；平台只消费其报告（未接入）"},
-        {"level": "集成测试", "covered": False,
-         "evidence": "通过接口/协议适配间接覆盖；无独立集成测试编排",
-         "approach": "接口链路 + DB/队列检查（部分）"},
+        {"level": "单元测试", "covered": bool(unit_run),
+         "evidence": _junit_evidence(unit_run) if unit_run
+         else "平台不执行 SUT 自身单测（缺口，见未完成任务 #6）",
+         "approach": "开发侧产出 JUnit 报告，平台导入并统计（只消费，不执行）" if unit_run
+         else "由开发侧负责；平台只消费其报告（未接入）"},
+        {"level": "集成测试", "covered": bool(integ_run),
+         "evidence": _junit_evidence(integ_run) if integ_run
+         else "通过接口/协议适配间接覆盖；无独立集成测试编排",
+         "approach": "接口链路 + JUnit 报告导入统计" if integ_run
+         else "接口链路 + DB/队列检查（部分）"},
         {"level": "系统测试", "covered": True,
          "evidence": f"用例 {len(cases)} 条；执行 {execs.count()} 次；接口/UI/桌面/移动平台执行",
          "approach": "用例设计 → 代码执行 → 数据/日志断言 → 归因/建单"},
@@ -245,8 +257,9 @@ def build_test_plan(project) -> dict:
                          "ISO 29119 测试报告", "发布判断"],
         "risks": [{"requirement": r.get("code") or r.get("requirement"), "score": r.get("score"),
                    "reasons": (r.get("reasons") or [])[:3]} for r in risks],
-        "limitations": ["单元/集成级测试未覆盖（缺口）",
-                        "移动/桌面真机未实测时，相关计划项标记为待验证"],
+        "limitations": (["单元/集成级测试未覆盖（缺口）"] if not (unit_run and integ_run)
+                        else ["单元/集成级来自开发侧导入的 JUnit 报告，平台未自行执行该级别用例"])
+                       + ["移动/桌面真机未实测时，相关计划项标记为待验证"],
     }
     plan["markdown"] = render_test_plan(plan)
     return plan
@@ -288,7 +301,7 @@ def render_test_plan(plan: dict) -> str:
 def process_audit(project) -> dict:
     """ISO 29119 过程审计：按过程条款核对平台实际证据，缺就写缺。"""
     from apps.testcases.models import CaseReview, TestCase
-    from apps.executions.models import ExecutionResult
+    from apps.executions.models import ExecutionResult, TestLevelRun
     from apps.defects.models import Defect
     from .standards import build_report
     from . import knowledge
@@ -299,6 +312,17 @@ def process_audit(project) -> dict:
     execs = ExecutionResult.objects.filter(testcase__project=project).count()
     defects = Defect.objects.filter(project=project).count()
     reviews = CaseReview.objects.filter(case__project=project).count()
+    level_runs = {}
+    for r in TestLevelRun.objects.filter(project=project,
+                                         level__in=("unit", "integration")).order_by("id"):
+        level_runs[r.level] = r
+    if level_runs:
+        labels = {"unit": "单元", "integration": "集成"}
+        level_evidence = "；单元/集成测试级别：已导入 JUnit（" + "、".join(
+            f"{labels[k]} {v.total} 条，通过 {v.passed}/失败 {v.failed}"
+            for k, v in level_runs.items()) + "）"
+    else:
+        level_evidence = "；单元/集成测试级别：未导入 JUnit 报告（缺口）"
     checks = [
         ("组织级测试过程", "测试方针与目标", "supported",
          "概念图纸 v1.2 定义目标/硬约束/验收；门禁可配置"),
@@ -312,8 +336,9 @@ def process_audit(project) -> dict:
          f"用例 {cases} 条；自动断言/探索式/高阶场景" if cases else "无用例"),
         ("动态测试过程", "测试环境", "partial",
          "环境页可检测/指南；真实设备与 broker 未全部实测（未完成任务 1/2）"),
-        ("动态测试过程", "测试执行", "supported" if execs else "missing",
-         f"{execs} 次执行，证据可回查" if execs else "未执行"),
+        ("动态测试过程", "测试执行",
+         "supported" if execs else ("partial" if level_runs else "missing"),
+         (f"{execs} 次执行，证据可回查" if execs else "未执行") + level_evidence),
         ("动态测试过程", "事件（缺陷）管理", "partial" if defects else "missing",
          f"{defects} 条缺陷；自动建单/去重/归因，外部系统同步未做（#18）"),
         ("测试报告过程", "报告与沟通", "supported",

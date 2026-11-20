@@ -75,7 +75,8 @@ def _create_fuzz_defect(project, failure, user):
     if existing is not None:
         return existing, False
     defect = Defect.objects.create(project=project, code=_next_code(project), title=title,
-                                   severity="major", reporter=user, current_version=1)
+                                   severity="major", reporter=user, current_version=1,
+                                   source="fuzz")
     DefectVersion.objects.create(
         defect=defect, version_no=1, status_snapshot="new", created_by=user,
         description=(f"Schemathesis 属性化 Fuzz 检出服务端 5xx 崩溃。\n接口：{failure['endpoint']}\n"

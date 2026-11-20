@@ -1,6 +1,7 @@
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from apps.core.api import ok, fail, parse_body, current_operator
+from apps.core.pagination import paginate
 from apps.projects.models import Project
 from apps.requirements_mgmt.models import Requirement
 from apps.traceability.services import trace_for_testcase
@@ -11,10 +12,18 @@ from . import services
 def create_testcase_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     if request.method == "GET":
+        # 分页：?limit=&offset=（默认 50 条，与未分页时的既有断言兼容）；
+        # select_related/prefetch_related 消除序列化时的关联查询 N+1。
+        qs = (project.testcases
+              .select_related("maintainer", "iteration")
+              .prefetch_related("requirement_links")
+              .order_by("code"))
+        page = paginate(qs, request)
         rows = [{"id": c.id, "code": c.code, "title": c.title, "kind": c.kind,
                  "current_version": c.current_version, "status": c.status}
-                for c in project.testcases.all().order_by("code")]
-        return ok({"testcases": rows})
+                for c in page["rows"]]
+        return ok({"testcases": rows, "total": page["total"], "limit": page["limit"],
+                   "offset": page["offset"], "has_more": page["has_more"]})
     operator = current_operator(request)
     data = parse_body(request)
     if not data.get("title"):

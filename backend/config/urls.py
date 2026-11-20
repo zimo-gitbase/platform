@@ -104,6 +104,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/effectiveness", project_views.effectiveness_view),
     path("api/projects/<int:project_id>/members", project_views.project_members_view),
     path("api/projects/<int:project_id>/test-plan", project_views.test_plan_view),
+    path("api/projects/<int:project_id>/test-levels", project_views.test_levels_view),
     path("api/maintenance", project_views.maintenance_view),
     path("api/projects/<int:project_id>/process-audit", project_views.process_audit_view),
     path("api/projects/<int:project_id>/knowledge/versions", project_views.knowledge_versions_view),

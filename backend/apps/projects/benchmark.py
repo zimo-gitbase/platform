@@ -5,7 +5,7 @@
 - 关联召回：缺陷是否挂了用例（溯源链是否成立）；
 - 断言召回：关联用例是否有可执行断言（数据断言/接口断言/代码断言）；
 - 可复现：关联用例是否有代码产物、是否真正执行过；
-- 平台自发现：缺陷是否由平台执行/扫描自动创建（按标题来源分组）。
+- 平台自发现：缺陷是否由平台执行/扫描自动创建（按 Defect.source 结构化分组）。
 
 输出按缺陷来源分组 + 缺口样本，用于指导补用例/补断言/补链路，不冒充真实故障注入。
 """
@@ -13,7 +13,20 @@ from __future__ import annotations
 
 import re
 
-GROUP_PATTERNS = [
+# Defect.source -> 展示用中文标签；未知来源原值展示
+SOURCE_LABELS = {
+    "execution": "执行失败",
+    "fuzz": "接口 Fuzz",
+    "exploratory": "探索式",
+    "security": "安全扫描",
+    "perf": "性能检查",
+    "taskcheck": "任务检查",
+    "manual": "手工/导入",
+}
+DEFAULT_SOURCE = "manual"
+
+# legacy 兜底：source 缺失/为 manual 时才用标题一次性推断（兼容历史数据与外部导入）
+LEGACY_TITLE_PATTERNS = [
     ("执行失败", re.compile(r"^用例 .*执行失败$")),
     ("接口 Fuzz", re.compile(r"^\[接口Fuzz\]")),
     ("探索式", re.compile(r"^\[探索式\]")),
@@ -24,11 +37,28 @@ GROUP_PATTERNS = [
 ]
 
 
-def _group_of(title: str, external_id: str = "") -> str:
-    for name, pattern in GROUP_PATTERNS:
+def _label_for(source: str) -> str:
+    raw = (source or "").strip()
+    return SOURCE_LABELS.get(raw.lower(), raw)
+
+
+def _legacy_group_of(title: str, external_id: str = "") -> str:
+    for name, pattern in LEGACY_TITLE_PATTERNS:
         if pattern.match(title or ""):
             return name
-    return "外部导入" if external_id else "其他"
+    return "外部导入" if external_id else ""
+
+
+def _group_of(defect) -> str:
+    """优先按 Defect.source 结构化分组；source 缺失或 manual 时才回退标题推断。"""
+    raw = (getattr(defect, "source", "") or "").strip()
+    if raw and raw.lower() != DEFAULT_SOURCE:
+        return _label_for(raw)
+    legacy = _legacy_group_of(getattr(defect, "title", "") or "",
+                              getattr(defect, "external_id", "") or "")
+    if legacy:
+        return legacy
+    return _label_for(DEFAULT_SOURCE)
 
 
 def _case_has_assertion(case) -> bool:
@@ -52,7 +82,7 @@ def historical_defect_recall(project) -> dict:
     groups: dict[str, dict] = {}
     rows = []
     for defect in defects:
-        g = _group_of(defect.title, getattr(defect, "external_id", "") or "")
+        g = _group_of(defect)
         stat = groups.setdefault(g, {"total": 0, "with_case": 0, "assertion_backed": 0,
                                      "executed": 0, "has_artifact": 0})
         stat["total"] += 1

@@ -348,7 +348,8 @@ def _create_security_defect(project, finding, user, group_locations=None,
         if existing is not None:
             return existing, False
     defect = Defect.objects.create(project=project, code=_next_code(project), title=title,
-                                   severity="critical", reporter=user, current_version=1)
+                                   severity="critical", reporter=user, current_version=1,
+                                   source="security")
     description = (f"安全扫描（{finding['engine']}）新增高危发现。\n规则：{finding['rule']}\n")
     if group_locations is not None:
         lines = [f"位置（共 {group_count} 处）："]

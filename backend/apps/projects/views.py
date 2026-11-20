@@ -710,6 +710,40 @@ def process_audit_view(request, project_id: int):
 
 
 @csrf_exempt
+def test_levels_view(request, project_id: int):
+    """单元/集成级 JUnit 报告：GET 最近 20 条导入记录；POST {level, xml} 导入并返回摘要。"""
+    project = get_object_or_404(Project, id=project_id)
+    from apps.executions.models import TestLevelRun
+    from apps.executions import testlevels
+
+    if request.method == "GET":
+        rows = [{"id": r.id, "level": r.level, "level_label": testlevels.LEVELS.get(r.level, r.level),
+                 "source": r.source, "total": r.total, "passed": r.passed, "failed": r.failed,
+                 "skipped": r.skipped, "duration_ms": r.duration_ms,
+                 "created_at": r.created_at.isoformat() if r.created_at else ""}
+                for r in TestLevelRun.objects.filter(project=project).order_by("-id")[:20]]
+        return ok({"runs": rows, "levels": [{"code": c, "label": label}
+                                            for c, label in testlevels.LEVELS.items()]})
+
+    if request.method != "POST":
+        return fail("只支持 GET / POST", status=405)
+
+    data = parse_body(request)
+    level = data.get("level")
+    xml = data.get("xml")
+    if not isinstance(level, str) or not level.strip():
+        return fail(f"level 必填，可选 {'/'.join(testlevels.LEVELS)}", status=400)
+    if not isinstance(xml, str) or not xml.strip():
+        return fail("xml 必填，且必须是 JUnit XML 字符串（不接受文件/对象）", status=400)
+    try:
+        summary = testlevels.import_report(project, level.strip(), xml,
+                                           user=current_operator(request))
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    return ok(summary, status=201)
+
+
+@csrf_exempt
 def effectiveness_view(request, project_id: int):
     """效果基准：历史缺陷的可检测性（代理口径）。"""
     project = get_object_or_404(Project, id=project_id)

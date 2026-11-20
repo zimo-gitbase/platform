@@ -92,6 +92,8 @@ export const api = {
   effectiveness: (pid: number) => req(`/api/projects/${pid}/effectiveness`),
   testPlan: (pid: number) => req(`/api/projects/${pid}/test-plan`),
   processAudit: (pid: number) => req(`/api/projects/${pid}/process-audit`),
+  testLevels: (pid: number) => req(`/api/projects/${pid}/test-levels`),
+  importTestLevels: (pid: number, body: any) => req(`/api/projects/${pid}/test-levels`, { method: 'POST', body: JSON.stringify(body) }),
   maintenance: () => req('/api/maintenance'),
   maintenanceBackup: (keep = 7) => req('/api/maintenance', { method: 'POST', body: JSON.stringify({ action: 'backup', keep }) }),
   maintenancePrune: (days = 30) => req('/api/maintenance', { method: 'POST', body: JSON.stringify({ action: 'prune', days }) }),
