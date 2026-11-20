@@ -84,6 +84,11 @@ def _sqs_depth(cfg: dict) -> dict:
     kwargs = {"region_name": cfg.get("region") or "us-east-1"}
     if cfg.get("endpoint_url"):
         kwargs["endpoint_url"] = cfg["endpoint_url"]
+    if cfg.get("access_key") and cfg.get("secret_key"):
+        kwargs["aws_access_key_id"] = cfg["access_key"]
+        kwargs["aws_secret_access_key"] = cfg["secret_key"]
+        if cfg.get("session_token"):
+            kwargs["aws_session_token"] = cfg["session_token"]
     client = boto3.client("sqs", **kwargs)
     attrs = client.get_queue_attributes(QueueUrl=queue_url,
                                         AttributeNames=["ApproximateNumberOfMessages",

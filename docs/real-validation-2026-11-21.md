@@ -68,3 +68,11 @@
 - 用例 `V-POOL-1` 配置 `use_pool=true`，经 `POST /run-platform` 自动租用设备：
   `ExecutionResult#2567`（run 30）→ `passed`；执行后设备状态回到 `idle`、租约清空。
 - 说明：租约/释放/证据（设备名）在真实设备上走通；iOS 设备同理可注册。
+
+## 9. SQS（LocalStack）与 Celery（真实 worker）
+
+- LocalStack `platform-localstack`（SQS，4566）；队列 `platform-verify` 3 条消息：
+  `sqs_depth` max=1 → fail、max=5 → pass；TaskCheck id=8 pass。
+- Celery 5.7 worker 连 RabbitMQ，队列 `celery`：发布任务后深度保持 0（被消费）；
+  `celery_queue` max=0 → pass；TaskCheck pass。
+- 适配器补 SQS `access_key/secret_key/session_token` 配置（LocalStack/AWS 均可）。
