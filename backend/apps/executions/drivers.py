@@ -305,18 +305,90 @@ class IOSDriver(BaseDriver):
 
 
 class WindowsDriver(BaseDriver):
+    """Windows 桌面：WinAppDriver（JSON Wire 协议），可本机或远程地址。
+
+    没有 Windows 执行机时 available() 返回 False 并给出明确原因；
+    有 WinAppDriver 地址（WINAPPDRIVER_URL 或 config）时探测 /status。
+    """
     platform = "windows"
     label = "Windows 桌面"
     engine = "winappdriver"
 
+    def _base(self, config: dict | None = None) -> str:
+        cfg = config or {}
+        return str(cfg.get("winappdriver_url") or os.environ.get("WINAPPDRIVER_URL")
+                   or "http://127.0.0.1:4723").rstrip("/")
+
     def available(self) -> tuple[bool, str]:
-        if sys.platform != "win32":
-            return False, "当前主机不是 Windows"
-        return False, "WinAppDriver 尚未接入（阶段 6 后续）"
+        import requests
+        base = self._base()
+        if sys.platform != "win32" and not os.environ.get("WINAPPDRIVER_URL"):
+            return False, "当前主机不是 Windows；远程执行请设置 WINAPPDRIVER_URL"
+        try:
+            resp = requests.get(base + "/status", timeout=2)
+            if resp.status_code < 500:
+                return True, ""
+            return False, f"WinAppDriver /status HTTP {resp.status_code}"
+        except Exception as exc:
+            return False, f"WinAppDriver 不可达（{base}）：{str(exc)[:100]}"
 
     def run(self, case, config: dict, run_id: int) -> dict:
-        return {"passed": False, "output": "Windows 驱动未实现", "exit_code": 2,
-                "engine": self.engine, "evidence": {"error": "unsupported"}}
+        import base64
+        import requests
+        base = self._base(config)
+        caps = {"app": config.get("app") or config.get("app_path") or ""}
+        caps.update(config.get("capabilities") or {})
+        timeout = float(config.get("timeout") or 30)
+        out_dir = _media_dir(f"run-{run_id}")
+        outputs, errors, shots = [], [], []
+        session = ""
+        try:
+            resp = requests.post(base + "/session", json={"desiredCapabilities": caps}, timeout=timeout + 30)
+            data = resp.json() if resp.content else {}
+            if resp.status_code >= 400 or not data.get("sessionId"):
+                raise RuntimeError(f"创建会话失败 HTTP {resp.status_code}: {str(data)[:200]}")
+            session = str(data["sessionId"])
+            for idx, step in enumerate(config.get("steps") or [], start=1):
+                kind = step.get("action")
+                if kind == "sleep":
+                    time.sleep(float(step.get("seconds") or 1))
+                    outputs.append({"step": idx, "action": kind}); continue
+                if kind == "screenshot":
+                    r = requests.get(f"{base}/session/{session}/screenshot", timeout=timeout)
+                    r.raise_for_status()
+                    path = out_dir / f"winapp-{idx}.png"
+                    path.write_bytes(base64.b64decode((r.json() or {}).get("value") or ""))
+                    shots.append(str(path)); outputs.append({"step": idx, "action": kind, "path": str(path)}); continue
+                if kind in ("find_click", "find_send_keys"):
+                    using = step.get("using") or "id"
+                    r = requests.post(f"{base}/session/{session}/element",
+                                      json={"using": using, "value": step.get("value")}, timeout=timeout)
+                    r.raise_for_status()
+                    value = (r.json() or {}).get("value") or {}
+                    elem = str(value.get("ELEMENT") or value.get("element-6066-11e4-a52e-4f735466cecf") or "")
+                    if not elem:
+                        errors.append(f"step{idx}: 未找到元素"); continue
+                    if kind == "find_click":
+                        requests.post(f"{base}/session/{session}/element/{elem}/click", json={}, timeout=timeout).raise_for_status()
+                    else:
+                        text = str(step.get("text") or "")
+                        requests.post(f"{base}/session/{session}/element/{elem}/value",
+                                      json={"value": list(text)}, timeout=timeout).raise_for_status()
+                    outputs.append({"step": idx, "action": kind, "using": using, "value": step.get("value")}); continue
+                errors.append(f"step{idx}: 未知动作 {kind}")
+        except Exception as exc:
+            errors.append(str(exc)[:400])
+        finally:
+            if session:
+                try:
+                    requests.delete(f"{base}/session/{session}", timeout=10)
+                except Exception:
+                    pass
+        passed = not errors
+        return {"passed": passed, "output": json.dumps(outputs, ensure_ascii=False)[:4000],
+                "exit_code": 0 if passed else 1, "engine": self.engine,
+                "evidence": {"platform": "windows", "winappdriver_url": base, "session": session,
+                             "outputs": outputs, "errors": errors, "screenshots": shots}}
 
 
 class CLIDriver(BaseDriver):
