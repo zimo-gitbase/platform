@@ -79,7 +79,8 @@ class UnsupportedPlatformTest(TestCase):
     def test_windows_409_on_mac(self):
         case = CaseModel.objects.create(project=self.project, code="TC-W1", title="Windows · 安装 · 成功",
                                         kind="app", current_version=1, tags=["platform:windows"])
-        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[])
+        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[],
+                                       test_data={"platform_run": {"steps": [{"action": "sleep", "seconds": 0}]}})
         r = Client().post(f"/api/testcases/{case.id}/run-platform",
                           data=json.dumps({}), content_type="application/json")
         self.assertEqual(r.status_code, 409)

@@ -66,7 +66,8 @@ class EnvCheckTest(TestCase):
         from apps.testcases.models import TestCase as CaseModel, TestCaseVersion
         case = CaseModel.objects.create(project=self.project, code="TC-E", title="Android · 安装 · 成功",
                                         kind="app", current_version=1, tags=["platform:android"])
-        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[])
+        TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[],
+                                       test_data={"platform_run": {"steps": [{"action": "sleep", "seconds": 0}]}})
         r = Client().post(f"/api/testcases/{case.id}/run-platform",
                           data="{}", content_type="application/json")
         self.assertEqual(r.status_code, 409)

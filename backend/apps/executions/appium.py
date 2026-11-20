@@ -1,0 +1,151 @@
+"""Appium 驱动（WebDriver HTTP 协议）：Android / iOS / Windows / macOS。
+
+只需一个 Appium Server 地址 + capabilities；连不上就明确报错，不伪造结果。
+"""
+from __future__ import annotations
+
+import base64
+import os
+import time
+from pathlib import Path
+
+import requests
+
+
+def _base_url(config: dict | None = None) -> str:
+    cfg = config or {}
+    return str(cfg.get("appium_url") or os.environ.get("APPIUM_URL") or "http://127.0.0.1:4723").rstrip("/")
+
+
+def _media_dir(sub: str) -> Path:
+    from django.conf import settings
+    root = Path(getattr(settings, "MEDIA_ROOT", "") or "media")
+    path = root / "evidence" / sub
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+DEFAULT_CAPS = {
+    "android": {"platformName": "Android", "automationName": "UiAutomator2", "deviceName": "Android"},
+    "ios": {"platformName": "iOS", "automationName": "XCUITest", "deviceName": "iPhone"},
+    "windows": {"platformName": "Windows", "automationName": "Windows"},
+    "macos": {"platformName": "Mac", "automationName": "Mac2"},
+}
+
+
+class AppiumDriver:
+    platform = "appium"
+    engine = "appium-webdriver"
+
+    def available(self, config: dict | None = None) -> tuple[bool, str]:
+        url = _base_url(config) + "/status"
+        try:
+            resp = requests.get(url, timeout=2)
+            data = resp.json() if resp.content else {}
+            value = data.get("value") or {}
+            if isinstance(value, dict) and value.get("ready") is False:
+                return False, "Appium 已启动但未就绪"
+            return resp.status_code < 500, "" if resp.status_code < 500 else f"Appium /status HTTP {resp.status_code}"
+        except Exception as exc:
+            return False, f"Appium 不可达（{_base_url(config)}）：{str(exc)[:120]}"
+
+    def _element_id(self, payload: dict) -> str:
+        value = payload.get("value") or {}
+        if isinstance(value, dict):
+            for key in ("element-6066-11e4-a52e-4f735466cecf", "ELEMENT"):
+                if value.get(key):
+                    return str(value[key])
+        return ""
+
+    def run(self, case, config: dict, run_id: int) -> dict:
+        base = _base_url(config)
+        platform = str(config.get("platform") or config.get("platformName") or "").lower()
+        caps = dict(DEFAULT_CAPS.get(platform, {}))
+        caps.update(config.get("capabilities") or {})
+        if not caps:
+            return {"passed": False, "output": "缺少 capabilities（platformName 等）", "exit_code": 2,
+                    "engine": self.engine, "evidence": {"error": "missing capabilities"}}
+        out_dir = _media_dir(f"run-{run_id}")
+        outputs, errors, screenshots = [], [], []
+        session_id = ""
+        timeout = float(config.get("timeout") or 30)
+        try:
+            resp = requests.post(base + "/session", json={
+                "capabilities": {"alwaysMatch": caps, "firstMatch": [{}]}}, timeout=timeout + 30)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"创建会话失败 HTTP {resp.status_code}: {resp.text[:300]}")
+            data = resp.json().get("value") or {}
+            session_id = str(data.get("sessionId") or "")
+            if not session_id:
+                raise RuntimeError(f"创建会话未返回 sessionId：{str(data)[:200]}")
+            outputs.append({"step": 0, "action": "session", "sessionId": session_id, "caps": caps})
+
+            def do(method: str, path: str, body=None, t=None):
+                r = requests.request(method, f"{base}/session/{session_id}{path}", json=body,
+                                     timeout=t or timeout)
+                if r.status_code >= 400:
+                    raise RuntimeError(f"{method} {path} HTTP {r.status_code}: {r.text[:300]}")
+                return r.json().get("value") if r.content else None
+
+            for idx, step in enumerate(config.get("steps") or [], start=1):
+                if not isinstance(step, dict):
+                    continue
+                kind = step.get("action")
+                if kind == "sleep":
+                    time.sleep(float(step.get("seconds") or 1))
+                    outputs.append({"step": idx, "action": kind})
+                    continue
+                if kind == "screenshot":
+                    value = do("GET", "/screenshot")
+                    raw = base64.b64decode(value or "")
+                    path = out_dir / f"appium-{idx}.png"
+                    path.write_bytes(raw)
+                    screenshots.append(str(path))
+                    outputs.append({"step": idx, "action": kind, "path": str(path)})
+                    continue
+                if kind in ("find_click", "find_send_keys", "find_text_contains", "find"):
+                    using = step.get("using") or "accessibility id"
+                    selector = step.get("value")
+                    if not selector:
+                        errors.append(f"step{idx}: 缺少 value（选择器）")
+                        continue
+                    elem = self._element_id({"value": do("POST", "/element", {"using": using, "value": selector})})
+                    if not elem:
+                        errors.append(f"step{idx}: 未找到元素 {using}={selector}")
+                        continue
+                    if kind == "find_click":
+                        do("POST", f"/element/{elem}/click", {})
+                    elif kind == "find_send_keys":
+                        text = str(step.get("text") or "")
+                        do("POST", f"/element/{elem}/value", {"text": text, "value": list(text)})
+                    elif kind == "find_text_contains":
+                        actual = str(do("GET", f"/element/{elem}/text") or "")
+                        expect = str(step.get("expect") or "")
+                        outputs.append({"step": idx, "action": kind, "text": actual, "expect": expect})
+                        if expect and expect not in actual:
+                            errors.append(f"step{idx}: 文本不含 {expect!r}（实际 {actual!r}）")
+                        continue
+                    outputs.append({"step": idx, "action": kind, "using": using, "value": selector})
+                    continue
+                if kind == "page_source":
+                    source = str(do("GET", "/source") or "")[:2000]
+                    outputs.append({"step": idx, "action": kind, "source": source[:400], "length": len(source)})
+                    continue
+                errors.append(f"step{idx}: 未知动作 {kind}")
+        except Exception as exc:
+            errors.append(str(exc)[:500])
+        finally:
+            if session_id:
+                try:
+                    requests.delete(f"{base}/session/{session_id}", timeout=10)
+                except Exception:
+                    pass
+        passed = not errors
+        return {"passed": passed,
+                "output": "\n".join(
+                    [f"step {o.get('step')} {o.get('action')}: {str(o)[:300]}" for o in outputs]
+                    + [f"ERROR: {e}" for e in errors]),
+                "exit_code": 0 if passed else 1, "engine": self.engine,
+                "evidence": {"platform": platform, "appium_url": base, "capabilities": caps,
+                             "session": session_id, "screenshots": screenshots,
+                             "outputs": outputs, "errors": errors}}

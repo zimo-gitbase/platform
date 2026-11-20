@@ -160,22 +160,34 @@ def run_platform_view(request, case_id: int):
     platform = str(data.get("platform") or "").strip() or (platforms[0] if platforms else "")
     if not platform:
         return fail("无法确定平台：请传 platform 或给用例打 platform:* 标签", status=400)
-    from .drivers import driver_for
-    driver = driver_for(platform)
-    if driver is None:
-        return fail(f"平台 {platform} 没有执行驱动", status=409)
-    available, reason = driver.available()
-    if not available:
-        return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果；"
-                    "可在「环境准备」页查看安装命令与复检", status=409)
     version = case.versions.filter(version_no=case.current_version).first()
     config = data.get("platform_run") or ((version.test_data or {}).get("platform_run") if version else None)
     if not config:
         return fail("缺少 platform_run 配置（steps），无法执行", status=409)
 
+    use_appium = bool(config.get("appium_url") or config.get("driver") == "appium")
+    if use_appium:
+        from .appium import AppiumDriver
+        driver = AppiumDriver()
+        available, reason = driver.available(config)
+        if not available:
+            return fail(f"Appium 不可用：{reason}。不会伪造执行结果；"
+                        "可在「环境准备」页填地址并测连通", status=409)
+    else:
+        from .drivers import driver_for
+        driver = driver_for(platform)
+        if driver is None:
+            return fail(f"平台 {platform} 没有执行驱动", status=409)
+        available, reason = driver.available()
+        if not available:
+            return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果；"
+                        "可在「环境准备」页查看安装命令与复检", status=409)
+
     plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行", defaults={"snapshot": {}})
     run = ExecutionRun.objects.create(plan=plan, status="running",
                                       environment=data.get("environment", "test"))
+    if use_appium:
+        config = {**config, "platform": config.get("platform") or platform}
     outcome = driver.run(case, config, run.id)
     result = ExecutionResult.objects.create(
         run=run, testcase=case, testcase_version=case.current_version,

@@ -115,7 +115,7 @@
           <div v-if="platformTags.length" class="platbox">
             <div class="sb-h">平台执行（{{ platformTags.join(' / ') }}）</div>
             <el-input v-model="platformRunJson" type="textarea" :rows="5"
-                      placeholder='{"steps":[{"action":"applescript","script":"return 2+2","expect_contains":"4"}]}' />
+                      :placeholder='platformPlaceholder' />
             <div class="row" style="margin-top:8px">
               <el-button type="warning" :loading="platBusy" @click="runPlatform">平台执行</el-button>
               <span class="dim" style="font-size:11.5px">驱动不可用或缺少配置会明确报错，不伪造结果。</span>
@@ -174,6 +174,9 @@ const platformTags = computed(() => ((c.value?.tags || []) as string[])
   .filter((p: string) => p !== 'web' && p !== 'api'))
 const platformRunJson = ref('')
 const platBusy = ref(false)
+const platformPlaceholder = computed(() => platformTags.value[0] === 'macos'
+  ? '{"steps":[{"action":"applescript","script":"return 2+2","expect_contains":"4"}]}'
+  : '{"driver":"appium","appium_url":"http://127.0.0.1:4723","platform":"android","capabilities":{"platformName":"Android","deviceName":"Pixel"},"steps":[{"action":"find_text_contains","using":"accessibility id","value":"title","expect":"首页"},{"action":"screenshot"}]}')
 async function runPlatform() {
   platBusy.value = true
   try {
