@@ -152,7 +152,7 @@
       <el-form label-position="top">
         <el-form-item label="名称"><el-input v-model="taskForm.name" placeholder="如：订单队列积压" /></el-form-item>
         <el-form-item label="类型">
-          <el-select v-model="taskForm.kind" style="width: 280px">
+          <el-select v-model="taskForm.kind" style="width: 280px" @change="onKindChange">
             <el-option label="SQL 不应存在行" value="sql_absent" />
             <el-option label="Redis 队列长度" value="redis_len" />
             <el-option label="gRPC 健康检查" value="grpc_health" />
@@ -160,6 +160,9 @@
             <el-option label="Kafka 主题/连通性" value="kafka_topics" />
             <el-option label="SQS 队列深度" value="sqs_depth" />
             <el-option label="Celery 队列积压" value="celery_queue" />
+            <el-option label="GraphQL 查询" value="graphql_query" />
+            <el-option label="WebSocket 检查" value="ws_check" />
+            <el-option label="Kafka 消费 lag" value="kafka_lag" />
           </el-select>
         </el-form-item>
         <el-form-item label="检查间隔（分钟）"><el-input-number v-model="taskForm.interval_minutes" :min="1" :max="1440" /></el-form-item>
@@ -174,6 +177,7 @@
         <el-form-item v-else label="协议配置（JSON，只读检查）">
           <el-input v-model="taskForm.proto" type="textarea" :rows="5"
                     :placeholder="protoPlaceholder(taskForm.kind)" />
+          <div v-if="protoHint(taskForm.kind)" class="dim" style="font-size:11.5px;margin-top:4px">{{ protoHint(taskForm.kind) }}</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -309,13 +313,29 @@ const schedBusy = ref(false)
 const taskChecks = ref<any[]>([]); const taskDlg = ref(false); const taskBusy = ref(false)
 const taskForm = ref<any>({ name: '', kind: 'sql_absent', interval_minutes: 15, sql: '',
                            redis: '127.0.0.1:6379/0', queue: 'jobs', max: 0, proto: '' })
+// 新协议类型的默认 config 模板（切换类型时填入 JSON 输入框，用户可改）
+const protoDefaults: Record<string, string> = {
+  graphql_query: '{"url":"http://127.0.0.1:4000/graphql","query":"{ __typename }","expect_json_path":""}',
+  ws_check: '{"url":"ws://127.0.0.1:4000","send_text":"ping","expect_substring":"pong"}',
+  kafka_lag: '{"bootstrap":"127.0.0.1:9092","group":"my-group","max_lag":0}',
+}
 function protoPlaceholder(kind: string) {
+  if (protoDefaults[kind]) return protoDefaults[kind]
   if (kind === 'grpc_health') return '{"target":"127.0.0.1:50051","service":""}'
   if (kind === 'rabbit_depth') return '{"host":"127.0.0.1","port":5672,"queue":"celery","max":10}'
   if (kind === 'kafka_topics') return '{"bootstrap":"127.0.0.1:9092","topics":["orders"]}'
   if (kind === 'sqs_depth') return '{"queue_url":"https://sqs.../q","region":"us-east-1","max":10}'
   if (kind === 'celery_queue') return '{"broker":"rabbitmq","host":"127.0.0.1","port":5672,"queue":"celery","max":10}'
   return '{}'
+}
+function protoHint(kind: string) {
+  if (kind === 'graphql_query') return '字段：url（GraphQL endpoint）、query（查询串）、expect_json_path（可选，响应 JSON 断言路径，如 data.__typename；留空只要求返回无 errors）。'
+  if (kind === 'ws_check') return '字段：url（ws:// 或 wss://）、send_text（建连后发送的文本，可留空）、expect_substring（须在回包中出现的子串）。'
+  if (kind === 'kafka_lag') return '字段：bootstrap（Broker 地址）、group（消费组）、max_lag（允许的最大滞后条数，超过即失败）。'
+  return ''
+}
+function onKindChange(kind: string) {
+  taskForm.value.proto = protoDefaults[kind] || ''
 }
 function fmtTime(s: string) { return s ? s.replace('T', ' ').slice(0, 16) : '' }
 async function loadSchedule() {

@@ -6,6 +6,88 @@ from __future__ import annotations
 from django.db import transaction
 from .models import TestCodeArtifact, CodeVersion
 
+# ---- 平台设备/专项标签（驱动生成差异，不改动生成主流程） ----
+PAD_TAG = "platform:pad"
+_PAD_ALIASES = {PAD_TAG, "pad", "platform:tablet"}
+_A11Y_ALIASES = {"a11y", "test-type:a11y", "platform:a11y"}
+PAD_VIEWPORT = {"width": 1024, "height": 1366}  # 平板竖屏；iPad Pro 11 为 834×1194，按需替换
+A11Y_DEP = "@axe-core/playwright"
+
+
+def _tag_set(tags) -> set[str]:
+    """用例 tags 归一化：兼容 ["a11y"] / "a11y" / [{"name": "a11y"}]，大小写无关。"""
+    if not tags:
+        return set()
+    if isinstance(tags, str):
+        tags = [tags]
+    out: set[str] = set()
+    for raw in tags:
+        if isinstance(raw, dict):
+            raw = raw.get("name") or raw.get("tag") or raw.get("value") or ""
+        text = str(raw).strip().lower()
+        if text:
+            out.add(text)
+    return out
+
+
+def wants_pad(tags) -> bool:
+    """tags 含 platform:pad 时按 Pad 视口生成。"""
+    return bool(_tag_set(tags) & _PAD_ALIASES)
+
+
+def wants_a11y(tags) -> bool:
+    """tags 含 a11y / test-type:a11y 时生成 axe 可访问性断言。"""
+    return bool(_tag_set(tags) & _A11Y_ALIASES)
+
+
+def _ts_pad_block() -> str:
+    return (
+        "// Pad：平板竖屏 1024×1366（iPad Pro 11 为 834×1194，按需替换），移动视口 + 触摸事件\n"
+        "test.use({ viewport: { width: 1024, height: 1366 }, isMobile: true, hasTouch: true });\n\n"
+    )
+
+
+def _ts_a11y_header() -> str:
+    return (
+        "// 可访问性（axe-core）：页面 violations 必须为空；依赖缺失时 test.skip，不假通过。\n"
+        "// 等价静态写法：import AxeBuilder from '@axe-core/playwright';\n"
+        "// 这里用动态导入（非字面量模块名），依赖缺失才能走到 test.skip，而不是编译期直接报错。\n"
+        "const AXE_MODULE = '@axe-core/playwright';\n\n"
+        "function a11ySummary(violations: any[]): string {\n"
+        "  if (!violations || !violations.length) return '未发现可访问性问题';\n"
+        "  return violations\n"
+        "    .map((v: any) => `${v.id}(${v.impact ?? 'n/a'}) 影响 ${v.nodes?.length ?? 0} 处: ${v.help ?? ''}`)\n"
+        "    .join('; ');\n"
+        "}\n\n"
+    )
+
+
+def _ts_a11y_body(*, goto: bool = False) -> str:
+    body = (
+        "  // 可访问性（axe-core）：violations 非空即失败，摘要随附件输出\n"
+        "  let AxeBuilder: any = null;\n"
+        "  try {\n"
+        "    const axeModule: any = await import(AXE_MODULE);\n"
+        "    AxeBuilder = axeModule.default ?? axeModule;\n"
+        "  } catch {\n"
+        "    AxeBuilder = null;\n"
+        "  }\n"
+        "  test.skip(!AxeBuilder, '未安装 @axe-core/playwright，可访问性检查跳过（不算通过）');\n"
+    )
+    if goto:
+        body += "  await page.goto(BASE_URL, { timeout: 15000 });\n"
+    body += (
+        "  const results = await new AxeBuilder({ page }).analyze();\n"
+        "  const a11yViolations = results.violations;\n"
+        "  console.log(`[a11y] ${a11ySummary(a11yViolations)}`);\n"
+        "  await test.info().attach('a11y-violations', {\n"
+        "    body: JSON.stringify(a11yViolations, null, 2),\n"
+        "    contentType: 'application/json',\n"
+        "  });\n"
+        "  expect(a11yViolations, a11ySummary(a11yViolations)).toEqual([]);\n"
+    )
+    return body
+
 def _split_request_params(request_params: dict | None):
     """request_params -> (path_params, query_params, headers, body)。
     path/query 取 example；header/cookie 拼进请求头（cookie 合并为 Cookie 头）；
@@ -91,17 +173,22 @@ def generate_api_ts_code(*, case_code: str, title: str, method: str, path: str,
                          response_fields: dict | None = None,
                          expect_values: dict | None = None,
                          request_params: dict | None = None,
-                         strict_status: bool = True) -> str:
+                         strict_status: bool = True,
+                         tags=None) -> str:
     """接口用例 TS 代码：Playwright Test 的 APIRequestContext，与 UI 共用执行服务。
     三层断言（接口调研结论）：状态层（状态码）/ 结构层（JSON 可解析 + 契约字段存在与类型，
     字段来自 OpenAPI 发现结果）/ 语义层（关键字段期望值，生成时给定才断言，不臆造）。
     BASE_URL 由平台执行时经环境变量注入。路径中的 {参数} 优先用 OpenAPI 必填参数的
-    example 替换，找不到时以 1 占位（注释标明）；必填 query/header/body 同样带上。"""
+    example 替换，找不到时以 1 占位（注释标明）；必填 query/header/body 同样带上。
+    tags 含 platform:pad 注入平板视口；含 a11y/test-type:a11y 追加 axe 可访问性断言。"""
     import json as _json
     import re as _re
     from urllib.parse import quote as _quote
     trace = f"需求: {requirement_code or '未关联'} | 用例: {case_code}"
-    test_name = _json.dumps(f"{case_code} {title}", ensure_ascii=False)
+    pad = wants_pad(tags)
+    a11y = wants_a11y(tags)
+    test_title = f"{case_code} {title}" + (" [Pad]" if pad else "")
+    test_name = _json.dumps(test_title, ensure_ascii=False)
     url_path = path
     placeholder_note = ""
     options_extra = ""
@@ -139,12 +226,22 @@ def generate_api_ts_code(*, case_code: str, title: str, method: str, path: str,
     for key, val in (expect_values or {}).items():
         layer3 += (f"  expect(body[{_json.dumps(key, ensure_ascii=False)}], "
                    f"'字段 {key} 期望值不符').toEqual({_json.dumps(val, ensure_ascii=False)});\n")
+    header_note = ""
+    if pad:
+        header_note += " * Pad：平板视口 1024×1366 + 触摸事件（见 test.use）。\n"
+    if a11y:
+        header_note += " * 可访问性：axe-core 扫描，violations 必须为空（依赖缺失时 skip）。\n"
+    fixture = "{ request, page }" if a11y else "{ request }"
     return (
         "/**\n * " + title + "\n * 追溯: " + trace + "\n"
-        " * 由平台一键生成：Playwright Test 接口用例（三层断言：状态/结构/语义）。\n */\n"
+        " * 由平台一键生成：Playwright Test 接口用例（三层断言：状态/结构/语义）。\n"
+        + header_note +
+        " */\n"
         "import { test, expect } from '@playwright/test';\n\n"
         "const BASE_URL = process.env.BASE_URL ?? '';\n\n"
-        f"test({test_name}, async ({{ request }}) => {{\n"
+        + (_ts_a11y_header() if a11y else "")
+        + (_ts_pad_block() if pad else "") +
+        f"test({test_name}, async ({fixture}) => {{\n"
         + placeholder_note +
         f"  const resp = await request.fetch(BASE_URL + {_json.dumps(url_path, ensure_ascii=False)}, "
         f"{{ method: {_json.dumps(method.upper())}{options_extra} }});\n"
@@ -160,6 +257,7 @@ def generate_api_ts_code(*, case_code: str, title: str, method: str, path: str,
         "  expect(body, '响应应为合法 JSON').not.toBeNull();\n"
         + layer2 +
         ("  // 第三层 · 语义（关键字段期望值）\n" + layer3 if layer3 else "")
+        + (_ts_a11y_body(goto=True) if a11y else "")
         + "});\n"
     )
 
@@ -204,27 +302,42 @@ def _ts_locator_expr(el: dict) -> str:
 
 
 def generate_ui_ts_code(*, case_code: str, title: str, page_name: str,
-                        elements: list[dict], requirement_code: str = "") -> str:
+                        elements: list[dict], requirement_code: str = "",
+                        tags=None) -> str:
     """UI 用例 TS 代码：Playwright Test 规范文件，语义定位优先（getBy* 家族）。
 
     BASE_URL 由平台执行时经环境变量注入（TS 执行服务），指向被测页面地址。
     每个元素生成一条 toBeVisible 断言——元素定位失效即真实失败、走自动 BUG 流。
+    tags 含 platform:pad 注入平板视口；含 a11y/test-type:a11y 追加 axe 可访问性断言。
     """
     import json as _json
     trace = f"需求: {requirement_code or '未关联'} | 用例: {case_code}"
-    test_name = _json.dumps(f"{case_code} {title}", ensure_ascii=False)
+    pad = wants_pad(tags)
+    a11y = wants_a11y(tags)
+    test_title = f"{case_code} {title}" + (" [Pad]" if pad else "")
+    test_name = _json.dumps(test_title, ensure_ascii=False)
     checks = ""
     for el in elements:
         checks += f"  await expect({_ts_locator_expr(el)}).toBeVisible();\n"
+    header_note = ""
+    if pad:
+        header_note += " * Pad：平板视口 1024×1366 + 触摸事件（见 test.use）。\n"
+    if a11y:
+        header_note += " * 可访问性：axe-core 扫描，violations 必须为空（依赖缺失时 skip）。\n"
     return (
         "/**\n * " + title + "\n * 追溯: " + trace + "\n"
-        " * 由平台一键生成：Playwright Test（TypeScript），语义定位优先。\n */\n"
+        " * 由平台一键生成：Playwright Test（TypeScript），语义定位优先。\n"
+        + header_note +
+        " */\n"
         "import { test, expect } from '@playwright/test';\n\n"
         "const BASE_URL = process.env.BASE_URL ?? '';\n\n"
+        + (_ts_a11y_header() if a11y else "")
+        + (_ts_pad_block() if pad else "") +
         f"test({test_name}, async ({{ page }}) => {{\n"
         "  await page.goto(BASE_URL, { timeout: 15000 });\n"
         "  await expect(page.locator('body')).toBeVisible();\n"
         + checks +
+        (_ts_a11y_body() if a11y else "") +
         "});\n"
     )
 
@@ -263,13 +376,15 @@ def generate_for_testcase(case, user=None, method: str = "GET", path: str = "/",
                                        response_fields=response_fields or {},
                                        expect_values=expect_values or {},
                                        request_params=request_params,
-                                       strict_status=strict_status)
+                                       strict_status=strict_status,
+                                       tags=case.tags)
         file_path = f"generated/api/test_{slug}.spec.ts"
         lang = "ts"
     elif kind == "ui" and language == "ts":
         content = generate_ui_ts_code(case_code=case.code, title=case.title,
                                       page_name=page_name, elements=elements or [],
-                                      requirement_code=_requirement_code_for(case))
+                                      requirement_code=_requirement_code_for(case),
+                                      tags=case.tags)
         file_path = f"generated/ui/test_{slug}.spec.ts"
         lang = "ts"
     elif kind == "ui":
