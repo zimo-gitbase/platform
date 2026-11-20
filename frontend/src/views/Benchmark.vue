@@ -1,61 +1,61 @@
 <template>
   <div>
-    <PageHeader title="度量基准" sub="归因准确率/误报率/漏报率 + 历史 BUG 复现，只做度量、不制造结论"
-                crumb="质量结论 · 度量基准" :back="`/effectiveness/${pid}`">
-      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>刷新</el-button>
+    <PageHeader :title="t('bench.title')" :sub="t('bench.sub')"
+                :crumb="t('bench.crumb')" :back="`/effectiveness/${pid}`">
+      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>{{ t('common.refresh') }}</el-button>
     </PageHeader>
 
     <!-- 归因基准 -->
     <div class="panel">
       <div class="panel-head">
         <div class="left">
-          <span class="panel-title">归因准确率基准</span>
-          <span class="panel-note">product / data / environment / contract / flaky 混淆矩阵口径</span>
+          <span class="panel-title">{{ t('bench.attrTitle') }}</span>
+          <span class="panel-note">{{ t('bench.attrNote') }}</span>
         </div>
         <el-button size="small" @click="showImport = !showImport">
-          {{ showImport ? '收起' : '导入人工标签' }}
+          {{ showImport ? t('bench.collapse') : t('bench.importLabels') }}
         </el-button>
       </div>
 
       <div v-if="attr && attr.status === 'ok'" class="stats">
         <div class="stat">
-          <div class="stat-label">准确率</div>
+          <div class="stat-label">{{ t('bench.accuracy') }}</div>
           <div class="stat-num" :class="accClass">{{ pct(attr.accuracy) }}</div>
-          <div class="stat-foot">{{ attr.correct }} / {{ attr.samples }} 条一致</div>
+          <div class="stat-foot">{{ t('bench.agreeFoot', { ok: attr.correct, n: attr.samples }) }}</div>
         </div>
         <div class="stat">
-          <div class="stat-label">误报率</div>
+          <div class="stat-label">{{ t('bench.falsePositiveRate') }}</div>
           <div class="stat-num" :class="rateClass(attr.false_positive_rate, false)">
             {{ pct(attr.false_positive_rate) }}
           </div>
-          <div class="stat-foot">非 product 误判为 product：{{ attr.false_positive }} 条
-            <span v-if="attr.false_positive_rate === null">（无 product 判定，不计算）</span>
+          <div class="stat-foot">{{ t('bench.fpFoot', { n: attr.false_positive }) }}
+            <span v-if="attr.false_positive_rate === null">{{ t('bench.fpNA') }}</span>
           </div>
         </div>
         <div class="stat">
-          <div class="stat-label">漏报率</div>
+          <div class="stat-label">{{ t('bench.falseNegativeRate') }}</div>
           <div class="stat-num" :class="rateClass(attr.false_negative_rate, true)">
             {{ pct(attr.false_negative_rate) }}
           </div>
-          <div class="stat-foot">product 漏判：{{ attr.false_negative }} 条
-            <span v-if="attr.false_negative_rate === null">（无 product 标签，不计算）</span>
+          <div class="stat-foot">{{ t('bench.fnFoot', { n: attr.false_negative }) }}
+            <span v-if="attr.false_negative_rate === null">{{ t('bench.fnNA') }}</span>
           </div>
         </div>
         <div class="stat">
-          <div class="stat-label">样本量</div>
+          <div class="stat-label">{{ t('bench.samples') }}</div>
           <div class="stat-num">{{ attr.samples }}</div>
-          <div class="stat-foot">最近运行 {{ fmt(attr.created_at) }}</div>
+          <div class="stat-foot">{{ t('bench.lastRun', { at: fmt(attr.created_at) }) }}</div>
         </div>
       </div>
 
       <div v-else class="callout warn">
         <el-icon class="ico"><Warning /></el-icon>
         <div>
-          <b>样本不足</b>：{{ attr?.message || '还没有归因基准运行。' }}
+          <b>{{ t('bench.insufficient') }}</b>{{ attr?.message || t('bench.noRunYet') }}
           <div class="hint">
-            先给失败结果打人工标签，再导入：
+            {{ t('bench.importHint') }}
             <code>[{"execution_id": 12, "expected_category": "product"}]</code>
-            （类别仅限 product / data / environment / contract / flaky）
+            {{ t('bench.importHintRange') }}
           </div>
         </div>
       </div>
@@ -64,17 +64,17 @@
         <el-input v-model="labelsText" type="textarea" :rows="6"
                   placeholder='[{"execution_id": 12, "expected_category": "product"}]' />
         <div class="importrow">
-          <span class="dim">样本量低于阈值只返回“样本不足”，不会造指标。</span>
-          <el-button type="primary" :loading="importing" @click="importLabels">导入并计算</el-button>
+          <span class="dim">{{ t('bench.importNote') }}</span>
+          <el-button type="primary" :loading="importing" @click="importLabels">{{ t('bench.importCalc') }}</el-button>
         </div>
       </div>
 
-      <p v-if="attr && attr.definition" class="def"><b>指标口径：</b>{{ attr.definition }}</p>
+      <p v-if="attr && attr.definition" class="def"><b>{{ t('bench.definition') }}</b>{{ attr.definition }}</p>
 
       <div v-if="confusionRows.length" class="confusion">
-        <div class="sb-h">混淆矩阵（行=人工标签，列=平台归因）</div>
+        <div class="sb-h">{{ t('bench.confusionHead') }}</div>
         <el-table :data="confusionRows" size="small" border>
-          <el-table-column prop="expected" label="人工标签" width="130" />
+          <el-table-column prop="expected" :label="t('bench.colExpected')" width="130" />
           <el-table-column v-for="c in categories" :key="c" :prop="c" :label="c" width="96" align="center" />
           <el-table-column prop="other" label="other/unknown" width="130" align="center" />
         </el-table>
@@ -85,22 +85,21 @@
     <div class="panel" style="margin-top: 18px">
       <div class="panel-head">
         <div class="left">
-          <span class="panel-title">历史 BUG 复现基准</span>
-          <span class="panel-note">按 steps 发真实 HTTP，全部步骤满足预期才 passed；失败不建 BUG</span>
+          <span class="panel-title">{{ t('bench.reproTitle') }}</span>
+          <span class="panel-note">{{ t('bench.reproNote') }}</span>
         </div>
         <div class="head-actions">
-          <el-input v-model="fallbackBaseUrl" size="small" placeholder="统一 base_url（用例为空时使用）"
+          <el-input v-model="fallbackBaseUrl" size="small" :placeholder="t('bench.baseUrlPh')"
                     style="width: 260px" />
-          <el-button size="small" :loading="seeding" @click="seedCases">从历史缺陷派生</el-button>
-          <el-button size="small" type="primary" @click="openCreate">新建用例</el-button>
+          <el-button size="small" :loading="seeding" @click="seedCases">{{ t('bench.seed') }}</el-button>
+          <el-button size="small" type="primary" @click="openCreate">{{ t('bench.newCase') }}</el-button>
         </div>
       </div>
 
       <div v-if="cases.length === 0 || needsManual" class="callout warn" style="margin-bottom: 12px">
         <el-icon class="ico"><Warning /></el-icon>
         <div>
-          <b>需人工补充复现步骤</b>：历史缺陷描述里没有可提取的明确接口时不自动生成用例——
-          编出来的步骤会把度量变成噪音。手工补 steps 后可在这里直接运行。
+          <b>{{ t('bench.needManualHead') }}</b>{{ t('bench.needManualDesc') }}
         </div>
       </div>
 
@@ -108,49 +107,53 @@
         <el-table-column type="expand">
           <template #default="s">
             <div class="expandbox">
-              <div class="sb-h">步骤定义</div>
+              <div class="sb-h">{{ t('bench.stepsDef') }}</div>
               <el-table :data="s.row.steps || []" size="small">
-                <el-table-column prop="method" label="方法" width="90" />
-                <el-table-column prop="path" label="路径" min-width="180" />
-                <el-table-column prop="expect_status" label="期望状态" width="100" />
-                <el-table-column prop="expect_json_path" label="期望 JSON 路径" min-width="160" />
+                <el-table-column prop="method" :label="t('bench.colMethod')" width="90" />
+                <el-table-column prop="path" :label="t('bench.colPath')" min-width="180" />
+                <el-table-column prop="expect_status" :label="t('bench.colExpectStatus')" width="100" />
+                <el-table-column prop="expect_json_path" :label="t('bench.colExpectJsonPath')" min-width="160" />
               </el-table>
-              <div class="sb-h" style="margin-top: 14px">上次运行结果</div>
+              <div class="sb-h" style="margin-top: 14px">{{ t('bench.lastResult') }}</div>
               <p v-if="!s.row.last_result || !s.row.last_result.steps" class="dim">
-                还没有运行记录。填好 base_url 后点「运行」。
+                {{ t('bench.noRunRecord') }}
               </p>
               <template v-else>
                 <p class="dim">
-                  {{ s.row.last_result.status }} · {{ s.row.last_result.steps_ok }}/{{
-                    s.row.last_result.steps_total }} 步满足 · {{ fmt(s.row.last_result.ran_at) }}
+                  {{ t('bench.resultLine', {
+                    status: s.row.last_result.status,
+                    ok: s.row.last_result.steps_ok,
+                    total: s.row.last_result.steps_total,
+                    at: fmt(s.row.last_result.ran_at),
+                  }) }}
                 </p>
                 <el-table :data="s.row.last_result.steps" size="small">
                   <el-table-column prop="index" label="#" width="50" />
-                  <el-table-column prop="method" label="方法" width="80" />
-                  <el-table-column prop="path" label="路径" min-width="150" />
-                  <el-table-column label="状态" width="120">
+                  <el-table-column prop="method" :label="t('bench.colMethod')" width="80" />
+                  <el-table-column prop="path" :label="t('bench.colPath')" min-width="150" />
+                  <el-table-column :label="t('bench.colStatus')" width="120">
                     <template #default="r">
                       <span :class="r.row.ok ? 'ok' : 'bad'">
-                        {{ r.row.actual_status ?? '-' }} / 期望 {{ r.row.expected_status }}
+                        {{ t('bench.actualVsExpected', { actual: r.row.actual_status ?? '-', expected: r.row.expected_status }) }}
                       </span>
                     </template>
                   </el-table-column>
-                  <el-table-column prop="snippet" label="响应摘要" min-width="240" show-overflow-tooltip />
-                  <el-table-column prop="error" label="问题" min-width="160" show-overflow-tooltip />
+                  <el-table-column prop="snippet" :label="t('bench.colSnippet')" min-width="240" show-overflow-tooltip />
+                  <el-table-column prop="error" :label="t('bench.colProblem')" min-width="160" show-overflow-tooltip />
                 </el-table>
               </template>
             </div>
           </template>
         </el-table-column>
-        <el-table-column :label="'用例'" min-width="240">
+        <el-table-column :label="t('bench.colCase')" min-width="240">
           <template #default="s">
             <div class="case-name">{{ s.row.name }}</div>
             <div class="dim small">
               <router-link v-if="s.row.defect_id" :to="`/defect/${s.row.defect_id}`" class="codelink">
                 {{ s.row.defect_code || ('#' + s.row.defect_id) }}
               </router-link>
-              <span v-else>无关联缺陷</span>
-              · {{ (s.row.steps || []).length }} 步
+              <span v-else>{{ t('bench.noDefect') }}</span>
+              {{ t('bench.stepsCount', { n: (s.row.steps || []).length }) }}
             </div>
           </template>
         </el-table-column>
@@ -159,15 +162,15 @@
             <el-input v-model="s.row._base" size="small" :placeholder="fallbackBaseUrl || 'http://127.0.0.1:8000'" />
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column :label="t('bench.colStatus')" width="100">
           <template #default="s">
             <el-tag size="small" :type="tagType(s.row.status)" effect="light">{{ statusLabel(s.row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="110" fixed="right">
+        <el-table-column :label="t('common.actions')" width="110" fixed="right">
           <template #default="s">
             <el-button size="small" type="primary" plain :loading="runningId === s.row.id"
-                       @click="runCase(s.row)">运行</el-button>
+                       @click="runCase(s.row)">{{ t('bench.run') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -176,41 +179,41 @@
     <!-- 基准运行记录 -->
     <div class="panel" style="margin-top: 18px">
       <div class="panel-head">
-        <div class="left"><span class="panel-title">基准运行记录</span>
-          <span class="panel-note">每次计算/运行都留一条快照，供回查「当时是多少」</span></div>
+        <div class="left"><span class="panel-title">{{ t('bench.runsTitle') }}</span>
+          <span class="panel-note">{{ t('bench.runsNote') }}</span></div>
       </div>
       <el-table :data="runs" size="small">
-        <el-table-column label="类型" width="130">
+        <el-table-column :label="t('bench.colKind')" width="130">
           <template #default="s">
             <el-tag size="small" effect="light" :type="s.row.kind === 'attribution' ? 'success' : 'warning'">
-              {{ s.row.kind === 'attribution' ? '归因准确率' : '历史缺陷复现' }}
+              {{ s.row.kind === 'attribution' ? t('bench.kindAttr') : t('bench.kindRepro') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="total" label="样本/步骤" width="100" />
-        <el-table-column prop="correct" label="符合" width="80" />
-        <el-table-column prop="false_positive" label="误报" width="80" />
-        <el-table-column prop="false_negative" label="漏报/失败" width="100" />
-        <el-table-column prop="notes" label="说明" min-width="280" show-overflow-tooltip />
-        <el-table-column label="时间" width="150">
+        <el-table-column prop="total" :label="t('bench.colTotal')" width="100" />
+        <el-table-column prop="correct" :label="t('bench.colCorrect')" width="80" />
+        <el-table-column prop="false_positive" :label="t('bench.colFp')" width="80" />
+        <el-table-column prop="false_negative" :label="t('bench.colFn')" width="100" />
+        <el-table-column prop="notes" :label="t('bench.colNotes')" min-width="280" show-overflow-tooltip />
+        <el-table-column :label="t('bench.colTime')" width="150">
           <template #default="s">{{ fmt(s.row.created_at) }}</template>
         </el-table-column>
       </el-table>
     </div>
 
-    <el-dialog v-model="createOpen" title="新建复现用例" width="640px">
+    <el-dialog v-model="createOpen" :title="t('bench.dialogCreate')" width="640px">
       <el-form label-width="92px">
-        <el-form-item label="名称"><el-input v-model="form.name" placeholder="如 BUG-108 · TRACE /api/lyric" /></el-form-item>
-        <el-form-item label="缺陷 ID"><el-input v-model="form.defectId" placeholder="可选，缺陷 id（不填则不关联）" /></el-form-item>
-        <el-form-item label="base_url"><el-input v-model="form.baseUrl" placeholder="http://127.0.0.1:8840（可留空，运行时再填）" /></el-form-item>
+        <el-form-item :label="t('bench.fieldName')"><el-input v-model="form.name" :placeholder="t('bench.fieldNamePh')" /></el-form-item>
+        <el-form-item :label="t('bench.fieldDefectId')"><el-input v-model="form.defectId" :placeholder="t('bench.fieldDefectIdPh')" /></el-form-item>
+        <el-form-item label="base_url"><el-input v-model="form.baseUrl" :placeholder="t('bench.fieldBaseUrlPh')" /></el-form-item>
         <el-form-item label="steps">
           <el-input v-model="form.steps" type="textarea" :rows="7"
                     placeholder='[{"method":"GET","path":"/api/lyric","expect_status":200,"expect_json_path":"ok"}]' />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="createOpen = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="createCase">创建</el-button>
+        <el-button @click="createOpen = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="creating" @click="createCase">{{ t('bench.create') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -221,6 +224,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Refresh, Warning } from '@element-plus/icons-vue'
 
@@ -271,7 +275,7 @@ function rateClass(v: number | null | undefined, badWhenHigh: boolean) {
   return badWhenHigh ? (v > 0.2 ? 'danger' : 'warn') : (v > 0.15 ? 'danger' : 'warn')
 }
 function statusLabel(s: string) {
-  return s === 'passed' ? '通过' : s === 'failed' ? '失败' : '草稿'
+  return s === 'passed' ? t('status.passed') : s === 'failed' ? t('status.failed') : t('status.draft')
 }
 function tagType(s: string) {
   return s === 'passed' ? 'success' : s === 'failed' ? 'danger' : 'info'
@@ -286,7 +290,7 @@ async function load() {
     cases.value = (reps.cases || []).map((c: any) => ({ ...c, _base: c.base_url || '' }))
     needsManual.value = !!reps.needs_manual_steps
   } catch (e: any) {
-    ElMessage.error(e.message || '加载失败')
+    ElMessage.error(e.message || t('bench.loadFailed'))
   } finally {
     busy.value = false
   }
@@ -297,20 +301,20 @@ async function importLabels() {
   try {
     labels = JSON.parse(labelsText.value)
   } catch {
-    ElMessage.error('标签必须是合法 JSON 数组')
+    ElMessage.error(t('bench.labelsInvalid'))
     return
   }
   importing.value = true
   try {
     const out = await api.attributionBenchmark(pid.value, labels)
     if (out.status === 'insufficient') {
-      ElMessage.warning(out.message || '样本不足')
+      ElMessage.warning(out.message || t('bench.insufficient'))
     } else {
-      ElMessage.success(`已计算：准确率 ${pct(out.accuracy)}（${out.total} 条样本）`)
+      ElMessage.success(t('bench.calcDone', { acc: pct(out.accuracy), n: out.total }))
     }
     await load()
   } catch (e: any) {
-    ElMessage.error(e.message || '导入失败')
+    ElMessage.error(e.message || t('bench.importFailed'))
   } finally {
     importing.value = false
   }
@@ -320,10 +324,10 @@ async function seedCases() {
   seeding.value = true
   try {
     const out = await api.seedReproductions(pid.value)
-    ElMessage.success(out.created ? `已从历史缺陷派生 ${out.created} 条用例` : '没有可派生的用例（需人工补充）')
+    ElMessage.success(out.created ? t('bench.seedDone', { n: out.created }) : t('bench.seedNone'))
     await load()
   } catch (e: any) {
-    ElMessage.error(e.message || '派生失败')
+    ElMessage.error(e.message || t('bench.seedFailed'))
   } finally {
     seeding.value = false
   }
@@ -332,20 +336,20 @@ async function seedCases() {
 async function runCase(row: any) {
   const base = (row._base || fallbackBaseUrl.value || '').trim()
   if (!base) {
-    ElMessage.warning('请先填写 base_url（被测服务地址）')
+    ElMessage.warning(t('bench.needBaseUrl'))
     return
   }
   runningId.value = row.id
   try {
     const out = await api.runReproduction(row.id, base)
     if (out.status === 'passed') {
-      ElMessage.success(`复现通过：${out.steps_ok}/${out.steps_total} 步满足预期`)
+      ElMessage.success(t('bench.reproPass', { ok: out.steps_ok, total: out.steps_total }))
     } else {
-      ElMessage.warning(`复现失败：${out.steps_ok}/${out.steps_total} 步满足预期（回归或环境未就绪）`)
+      ElMessage.warning(t('bench.reproFail', { ok: out.steps_ok, total: out.steps_total }))
     }
     await load()
   } catch (e: any) {
-    ElMessage.error(e.message || '运行失败')
+    ElMessage.error(e.message || t('bench.runFailed'))
   } finally {
     runningId.value = null
   }
@@ -358,14 +362,14 @@ function openCreate() {
 
 async function createCase() {
   if (!form.value.name.trim()) {
-    ElMessage.warning('名称必填')
+    ElMessage.warning(t('bench.nameRequired'))
     return
   }
   let steps: any[]
   try {
     steps = JSON.parse(form.value.steps || '[]')
   } catch {
-    ElMessage.error('steps 必须是合法 JSON 数组')
+    ElMessage.error(t('bench.stepsInvalid'))
     return
   }
   creating.value = true
@@ -373,11 +377,11 @@ async function createCase() {
     const body: any = { name: form.value.name.trim(), steps, base_url: form.value.baseUrl.trim() }
     if (form.value.defectId.trim()) body.defect_id = Number(form.value.defectId.trim())
     await api.createReproduction(pid.value, body)
-    ElMessage.success('已创建')
+    ElMessage.success(t('bench.created'))
     createOpen.value = false
     await load()
   } catch (e: any) {
-    ElMessage.error(e.message || '创建失败')
+    ElMessage.error(e.message || t('bench.createFailed'))
   } finally {
     creating.value = false
   }
