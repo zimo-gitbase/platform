@@ -16,7 +16,11 @@ def projects(request):
                                          allowed_hosts=data.get("allowed_hosts", []))
         ProjectMember.objects.create(project=project, user=operator, role="owner")
         return ok({"id": project.id, "name": project.name, "key": project.key}, status=201)
-    rows = [{"id": p.id, "name": p.name, "key": p.key} for p in Project.objects.all().order_by("id")]
+    from django.db.models import Q
+    qs = Project.objects.all()
+    if not getattr(operator, "is_superuser", False):
+        qs = qs.filter(Q(owner=operator) | Q(members__user=operator)).distinct()
+    rows = [{"id": p.id, "name": p.name, "key": p.key} for p in qs.order_by("id")]
     return ok({"projects": rows})
 
 def health(request):
@@ -691,6 +695,14 @@ def ai_flows_view(request, project_id: int):
         return ok({"flows": [], "source": "", "note": "还没有业务流模型"})
     return ok({"id": row.id, "source": row.source, "model": row.model, "flows": row.flows,
                "created_at": row.created_at.isoformat()})
+
+
+@csrf_exempt
+def effectiveness_view(request, project_id: int):
+    """效果基准：历史缺陷的可检测性（代理口径）。"""
+    project = get_object_or_404(Project, id=project_id)
+    from .benchmark import historical_defect_recall
+    return ok(historical_defect_recall(project))
 
 
 # 能力自评（探查/校准）

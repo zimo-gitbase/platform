@@ -37,3 +37,10 @@ class ExecutionResult(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     attribution = models.JSONField(default=dict, blank=True)  # 失败归因（environment/product/data/contract/flaky）
 
+
+
+class SchedulerLock(TimeStampedModel):
+    """调度器分布式锁：DB 行锁 + 过期时间，防止多实例重复跑计划。"""
+    name = models.CharField(max_length=50, unique=True)
+    holder = models.CharField(max_length=120, blank=True, default="")
+    expires_at = models.DateTimeField(null=True, blank=True)

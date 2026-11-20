@@ -3,3 +3,4 @@ mysqlclient>=2.2
 celery>=5.3
 redis>=5.0
 gunicorn>=21.2
+cryptography==50.0.2

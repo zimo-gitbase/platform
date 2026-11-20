@@ -12,7 +12,9 @@ def _dsn(project) -> str:
     if project.db_url:
         return project.db_url
     snap = ProjectKnowledge.objects.filter(project=project).first()
-    return ((snap.sources or {}).get("db_path") if snap else "") or ""
+    raw = ((snap.sources or {}).get("db_path") if snap else "") or ""
+    from apps.core.crypto import decrypt
+    return decrypt(raw)
 
 
 def dsn_for(project) -> str:

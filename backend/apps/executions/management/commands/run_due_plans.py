@@ -12,6 +12,19 @@ class Command(BaseCommand):
     help = "执行所有到期的定时测试计划"
 
     def handle(self, *args, **options):
+        import os
+        import socket
+        from apps.executions.locks import acquire, release
+        holder = f"{socket.gethostname()}:{os.getpid()}"
+        if not acquire("scheduler", holder, ttl=600):
+            self.stdout.write("另一个调度实例持有锁，本轮跳过")
+            return
+        try:
+            return self._run_all(*args, **options)
+        finally:
+            release("scheduler", holder)
+
+    def _run_all(self, *args, **options):
         ran = []
         error = ""
         try:

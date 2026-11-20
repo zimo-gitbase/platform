@@ -1,6 +1,7 @@
 from django.db import models
 from django.conf import settings
 from apps.core.models import TimeStampedModel
+from apps.core.fields import EncryptedTextField
 
 class Project(TimeStampedModel):
     name = models.CharField(max_length=200)
@@ -8,7 +9,7 @@ class Project(TimeStampedModel):
     description = models.TextField(blank=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_projects")
     allowed_hosts = models.JSONField(default=list, blank=True)  # 安全扫描白名单域名，空=仅允许本机/内网测试地址
-    db_url = models.CharField(max_length=500, blank=True, default="")  # 被测库 DSN（执行数据断言用，只读）
+    db_url = EncryptedTextField(max_length=800, blank=True, default="")  # 被测库 DSN（加密落库；执行数据断言用，只读）
     gate_enabled = models.BooleanField(default=False)          # 定时门禁
     gate_interval_hours = models.PositiveIntegerField(default=24)
     gate_min_coverage = models.FloatField(default=0.8)

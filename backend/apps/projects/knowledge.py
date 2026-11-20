@@ -436,6 +436,8 @@ def fingerprints(project) -> dict:
 
 
 def build(project, *, code_path: str = "", db_path: str = "", user=None, incremental: bool = False):
+    from apps.core.crypto import decrypt, encrypt
+    db_path = decrypt(db_path or "")
     from .models import ProjectKnowledge
     from apps.requirements_mgmt.models import Requirement
     from apps.testcases.models import TestCase
@@ -446,7 +448,7 @@ def build(project, *, code_path: str = "", db_path: str = "", user=None, increme
 
     started = time.time()
     sections: dict = {}
-    sources: dict = {"code_path": code_path or "", "db_path": db_path or ""}
+    sources: dict = {"code_path": code_path or "", "db_path": encrypt(db_path) if db_path else ""}
 
     # 需求图谱
     reqs = list(Requirement.objects.filter(project=project).order_by("code")[:MAX_REQUIREMENTS])
