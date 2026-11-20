@@ -402,6 +402,91 @@ def assistant_tool_view(request, project_id: int):
     return ok({"tool": name, "result": out, "available": TOOLS})
 
 
+@csrf_exempt
+def gate_schedule_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    if request.method == "GET":
+        from .models import ReleaseDecision
+        last = ReleaseDecision.objects.filter(project=project).first()
+        return ok({"enabled": project.gate_enabled,
+                   "interval_hours": project.gate_interval_hours,
+                   "min_coverage": project.gate_min_coverage,
+                   "last_gate_at": project.last_gate_at.isoformat() if project.last_gate_at else None,
+                   "last_decision": {"verdict": last.verdict, "at": last.created_at.isoformat()} if last else None})
+    data = parse_body(request)
+    if "enabled" in data:
+        project.gate_enabled = bool(data["enabled"])
+    if "interval_hours" in data:
+        project.gate_interval_hours = max(1, min(int(data["interval_hours"]), 720))
+    if "min_coverage" in data:
+        try:
+            project.gate_min_coverage = max(0.0, min(float(data["min_coverage"]), 1.0))
+        except (TypeError, ValueError):
+            return fail("min_coverage 必须是 0-1 的小数", status=400)
+    project.save(update_fields=["gate_enabled", "gate_interval_hours", "gate_min_coverage", "updated_at"])
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "project.gate_schedule", "project", project.id,
+              {"project_id": project.id, "enabled": project.gate_enabled,
+               "interval_hours": project.gate_interval_hours})
+    return ok({"enabled": project.gate_enabled, "interval_hours": project.gate_interval_hours,
+               "min_coverage": project.gate_min_coverage})
+
+
+@csrf_exempt
+def task_checks_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .models import TaskCheck
+    if request.method == "GET":
+        return ok({"checks": [_task_check_json(c) for c in TaskCheck.objects.filter(project=project)]})
+    data = parse_body(request)
+    if not data.get("name"):
+        return fail("name 必填", status=400)
+    kind = data.get("kind") if data.get("kind") in ("sql_absent", "redis_len") else "sql_absent"
+    check = TaskCheck.objects.create(project=project, name=str(data["name"])[:120], kind=kind,
+                                     config=data.get("config") or {},
+                                     enabled=bool(data.get("enabled", True)),
+                                     interval_minutes=max(1, min(int(data.get("interval_minutes") or 15), 1440)))
+    from apps.core.audit import log_audit
+    log_audit(current_operator(request), "project.task_check_create", "project", project.id,
+              {"project_id": project.id, "check_id": check.id, "kind": check.kind})
+    return ok(_task_check_json(check), status=201)
+
+
+def _task_check_json(c) -> dict:
+    return {"id": c.id, "name": c.name, "kind": c.kind, "config": c.config,
+            "enabled": c.enabled, "interval_minutes": c.interval_minutes,
+            "last_run_at": c.last_run_at.isoformat() if c.last_run_at else None,
+            "last_status": c.last_status, "last_result": c.last_result}
+
+
+@csrf_exempt
+def task_check_detail_view(request, check_id: int):
+    from .models import TaskCheck
+    check = get_object_or_404(TaskCheck, id=check_id)
+    if request.method == "DELETE":
+        check.delete()
+        return ok({"deleted": True})
+    if request.method == "PATCH":
+        data = parse_body(request)
+        if "enabled" in data:
+            check.enabled = bool(data["enabled"])
+        if "interval_minutes" in data:
+            check.interval_minutes = max(1, min(int(data["interval_minutes"]), 1440))
+        if "config" in data:
+            check.config = data["config"] or {}
+        check.save()
+        return ok(_task_check_json(check))
+    return fail("仅支持 PATCH/DELETE", status=405)
+
+
+@csrf_exempt
+def task_check_run_view(request, check_id: int):
+    from .models import TaskCheck
+    check = get_object_or_404(TaskCheck, id=check_id)
+    from apps.executions.taskcheck import run_check
+    return ok(run_check(check))
+
+
 def trend_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from .trend import build as trend_build

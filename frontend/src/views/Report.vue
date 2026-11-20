@@ -109,6 +109,68 @@
       </el-table>
     </div>
 
+    <div class="panel" style="margin-top:18px">
+      <div class="panel-head">
+        <div class="left"><span class="panel-title">定时门禁</span><span class="section-sub">按间隔自动跑门禁，结论写入发布判断</span></div>
+        <el-button size="small" :loading="schedBusy" @click="saveGateSchedule">保存</el-button>
+      </div>
+      <div class="row" style="gap:16px;flex-wrap:wrap">
+        <el-switch v-model="gateSched.enabled" active-text="启用" />
+        <span class="dim">间隔</span>
+        <el-input-number v-model="gateSched.interval_hours" :min="1" :max="720" size="small" /> <span class="dim">小时</span>
+        <span class="dim">覆盖门禁</span>
+        <el-input-number v-model="gateSched.min_coverage" :min="0" :max="1" :step="0.05" :precision="2" size="small" />
+        <span class="dim" v-if="gateSched.last_gate_at">上次：{{ fmtTime(gateSched.last_gate_at) }}</span>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:18px">
+      <div class="panel-head">
+        <div class="left"><span class="panel-title">任务 / 队列断言</span><span class="section-sub">积压、超时、消费是否跟上</span></div>
+        <el-button size="small" @click="taskDlg = true">新增检查</el-button>
+      </div>
+      <el-table :data="taskChecks" size="small">
+        <el-table-column prop="name" label="名称" min-width="150" />
+        <el-table-column prop="kind" label="类型" width="120" />
+        <el-table-column label="最近状态" width="110">
+          <template #default="s"><el-tag size="small" :type="s.row.last_status === 'pass' ? 'success' : s.row.last_status === 'fail' ? 'danger' : s.row.last_status === 'error' ? 'warning' : 'info'">{{ s.row.last_status || '未运行' }}</el-tag></template>
+        </el-table-column>
+        <el-table-column label="最近运行" width="160"><template #default="s">{{ fmtTime(s.row.last_run_at) || '—' }}</template></el-table-column>
+        <el-table-column label="操作" width="140">
+          <template #default="s">
+            <el-button size="small" @click="runTask(s.row.id)">运行</el-button>
+            <el-button size="small" text type="danger" @click="delTask(s.row.id)">删除</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <div v-if="!taskChecks.length" class="dim" style="font-size:12.5px;padding:8px 0">还没有任务断言。示例：SQL 查 jobs 表里 pending 超过阈值的行，0 行才算通过；或 Redis 队列长度不超过 N。</div>
+    </div>
+
+    <el-dialog v-model="taskDlg" title="新增任务断言" width="640px">
+      <el-form label-position="top">
+        <el-form-item label="名称"><el-input v-model="taskForm.name" placeholder="如：订单队列积压" /></el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="taskForm.kind">
+            <el-radio-button value="sql_absent">SQL 不应存在行</el-radio-button>
+            <el-radio-button value="redis_len">Redis 队列长度</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="检查间隔（分钟）"><el-input-number v-model="taskForm.interval_minutes" :min="1" :max="1440" /></el-form-item>
+        <el-form-item v-if="taskForm.kind === 'sql_absent'" label="SQL（只读，查出“不该存在”的行；0 行=通过）">
+          <el-input v-model="taskForm.sql" type="textarea" :rows="3" placeholder="select * from jobs where status='pending' and created_at < now() - interval '15 minutes'" />
+          <div class="dim" style="font-size:11.5px;margin-top:4px">使用项目配置的数据库（`项目 db_url`）或知识库构建时的数据库；只允许单条 SELECT。</div>
+        </el-form-item>
+        <template v-else>
+          <el-form-item label="Redis 地址"><el-input v-model="taskForm.redis" placeholder="127.0.0.1:6379/0" /></el-form-item>
+          <el-form-item label="队列名 / 最大长度"><div class="row"><el-input v-model="taskForm.queue" placeholder="jobs" style="width:200px" /><el-input-number v-model="taskForm.max" :min="0" /></div></el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="taskDlg = false">取消</el-button>
+        <el-button type="primary" :loading="taskBusy" @click="createTask">保存</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="gateDlg" title="质量门禁" width="620px">
       <div v-if="gateData">
         <el-tag size="large" :type="gateData.passed ? 'success' : 'danger'">{{ gateData.passed ? '通过' : '未通过' }}</el-tag>
@@ -217,6 +279,48 @@ const health = computed(() => {
 const planDlg = ref(false); const planLoading = ref(false)
 const releaseBusy = ref(false); const releaseDlg = ref(false); const releaseData = ref<any>(null)
 const gateBusy = ref(false); const gateDlg = ref(false); const gateData = ref<any>(null)
+const gateSched = ref<any>({ enabled: false, interval_hours: 24, min_coverage: 0.8, last_gate_at: null })
+const schedBusy = ref(false)
+const taskChecks = ref<any[]>([]); const taskDlg = ref(false); const taskBusy = ref(false)
+const taskForm = ref<any>({ name: '', kind: 'sql_absent', interval_minutes: 15, sql: '', redis: '127.0.0.1:6379/0', queue: 'jobs', max: 0 })
+function fmtTime(s: string) { return s ? s.replace('T', ' ').slice(0, 16) : '' }
+async function loadSchedule() {
+  try { const r = await api.gateSchedule(Number(route.params.projectId)); gateSched.value = { ...gateSched.value, ...r } } catch { /* ignore */ }
+}
+async function saveGateSchedule() {
+  schedBusy.value = true
+  try {
+    const r = await api.updateGateSchedule(Number(route.params.projectId), {
+      enabled: gateSched.value.enabled, interval_hours: gateSched.value.interval_hours,
+      min_coverage: gateSched.value.min_coverage,
+    })
+    gateSched.value = { ...gateSched.value, ...r }
+  } catch (e: any) { alert(e.message) } finally { schedBusy.value = false }
+}
+async function loadTasks() {
+  try { taskChecks.value = (await api.taskChecks(Number(route.params.projectId))).checks || [] } catch { taskChecks.value = [] }
+}
+async function createTask() {
+  taskBusy.value = true
+  try {
+    let config: any = {}
+    if (taskForm.value.kind === 'sql_absent') config = { sql: taskForm.value.sql }
+    else {
+      const [hp, db] = taskForm.value.redis.split('/')
+      const [host, port] = hp.split(':')
+      config = { host: host || '127.0.0.1', port: Number(port || 6379), db: Number(db || 0),
+                 queue: taskForm.value.queue, max: taskForm.value.max }
+    }
+    await api.createTaskCheck(Number(route.params.projectId), { ...taskForm.value, config })
+    taskDlg.value = false; await loadTasks()
+  } catch (e: any) { alert(e.message) } finally { taskBusy.value = false }
+}
+async function runTask(id: number) {
+  try { await api.runTaskCheck(id); await loadTasks() } catch (e: any) { alert(e.message) }
+}
+async function delTask(id: number) {
+  try { await api.deleteTaskCheck(id); await loadTasks() } catch (e: any) { alert(e.message) }
+}
 async function checkGate() {
   gateBusy.value = true
   try { gateData.value = await api.gate(Number(route.params.projectId), 0.8); gateDlg.value = true }
@@ -234,7 +338,10 @@ async function openPlan() {
     planDlg.value = true
   } catch (e: any) { planError.value = e.message } finally { planLoading.value = false }
 }
-onMounted(async () => { r.value = await api.report(Number(route.params.projectId)) })
+onMounted(async () => {
+  r.value = await api.report(Number(route.params.projectId))
+  await loadSchedule(); await loadTasks()
+})
 </script>
 
 <style scoped>

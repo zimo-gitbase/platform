@@ -6,7 +6,7 @@ from django.utils import timezone
 from datetime import timedelta
 
 
-def decide(project, *, use_llm: bool = False) -> dict:
+def decide(project, *, use_llm: bool = False, persist: bool = True, source: str = "") -> dict:
     from apps.defects.models import Defect
     from apps.executions.models import ExecutionResult
     from apps.traceability.models import RequirementCaseLink
@@ -92,7 +92,9 @@ def decide(project, *, use_llm: bool = False) -> dict:
             model = ""
     decision = {"verdict": verdict, "reasons": reasons, "summary": summary,
                 "evidence": evidence, "source": source, "model": model}
-    from .models import ReleaseDecision
-    ReleaseDecision.objects.create(project=project, verdict=verdict, reasons=reasons,
-                                   evidence=evidence, summary=summary, source=source)
+    if persist:
+        from .models import ReleaseDecision
+        ReleaseDecision.objects.create(project=project, verdict=verdict, reasons=reasons,
+                                       evidence=evidence, summary=summary,
+                                       source=source or ("llm" if use_llm and summary else "rule"))
     return decision

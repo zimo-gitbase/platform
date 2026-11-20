@@ -25,6 +25,22 @@ class Command(BaseCommand):
                       "last_run_count": len(ran),
                       "last_error": error},
         )
+        gate_results = []
+        try:
+            from apps.projects.gatesched import run_due_gates
+            gate_results = run_due_gates()
+        except Exception as exc:  # noqa: BLE001
+            self.stderr.write(f"run_due_gates 异常：{str(exc)[:300]}")
+        task_results = []
+        try:
+            from apps.executions.taskcheck import run_due_task_checks
+            task_results = run_due_task_checks()
+        except Exception as exc:  # noqa: BLE001
+            self.stderr.write(f"task checks 异常：{str(exc)[:300]}")
         for item in ran:
             self.stdout.write(f"plan {item['plan_id']} -> run {item['run_id']} ({item['total']} cases)")
-        self.stdout.write(f"done: {len(ran)} plan(s)")
+        for g in gate_results:
+            self.stdout.write(f"gate {g.get('project')} -> {g.get('verdict', g.get('error', ''))}")
+        for t in task_results:
+            self.stdout.write(f"task {t.get('name')} -> {t.get('status')}")
+        self.stdout.write(f"done: {len(ran)} plan(s), {len(gate_results)} gate(s), {len(task_results)} task check(s)")

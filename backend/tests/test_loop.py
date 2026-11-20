@@ -47,6 +47,12 @@ class LoopTest(TestCase):
         self.assertFalse(out["passed"])
         self.assertTrue(out["blockers"])
 
+    def test_gate_blocks_empty_project(self):
+        empty = Project.objects.create(name="空项目", key="EMPTY", owner=self.user)
+        out = loop.gate(empty, min_coverage=0.8)
+        self.assertFalse(out["passed"])
+        self.assertTrue(any("没有需求" in b for b in out["blockers"]))
+
     def test_ai_quality_counts(self):
         out = loop.ai_quality(self.project)
         row = next(r for r in out["by_origin"] if r["origin"] == "llm")

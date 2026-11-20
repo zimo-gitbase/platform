@@ -60,7 +60,7 @@ def ai_quality(project) -> dict:
 def gate(project, *, min_coverage: float = 0.8) -> dict:
     """发布门禁：覆盖 + critical/major + 数据断言 + 失败率，全部可解释。"""
     from apps.projects.release import decide
-    release = decide(project)
+    release = decide(project, persist=False)
     from apps.requirements_mgmt.models import Requirement
     from apps.traceability.models import RequirementCaseLink
     total = Requirement.objects.filter(project=project).count()
@@ -68,7 +68,9 @@ def gate(project, *, min_coverage: float = 0.8) -> dict:
         .values("requirement_id").distinct().count()
     rate = round(covered / total, 4) if total else 0
     blockers = list(release["reasons"]) if release["verdict"] == "block" else []
-    if total and rate < min_coverage:
+    if total == 0 and min_coverage > 0:
+        blockers.append("项目没有需求条目，无法计算覆盖率门禁")
+    elif total and rate < min_coverage:
         blockers.append(f"需求覆盖率 {rate:.0%} 低于门禁 {min_coverage:.0%}")
     warnings = release["reasons"] if release["verdict"] == "review" else []
     passed = release["verdict"] == "go" and rate >= min_coverage and not blockers

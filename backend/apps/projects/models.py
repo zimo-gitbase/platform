@@ -9,6 +9,10 @@ class Project(TimeStampedModel):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="owned_projects")
     allowed_hosts = models.JSONField(default=list, blank=True)  # 安全扫描白名单域名，空=仅允许本机/内网测试地址
     db_url = models.CharField(max_length=500, blank=True, default="")  # 被测库 DSN（执行数据断言用，只读）
+    gate_enabled = models.BooleanField(default=False)          # 定时门禁
+    gate_interval_hours = models.PositiveIntegerField(default=24)
+    gate_min_coverage = models.FloatField(default=0.8)
+    last_gate_at = models.DateTimeField(null=True, blank=True)
 
 class Iteration(TimeStampedModel):
     """迭代/版本：需求、用例、BUG、代码版本共同挂靠的迭代维度。"""
@@ -134,3 +138,22 @@ class ReleaseDecision(TimeStampedModel):
     evidence = models.JSONField(default=list)
     summary = models.TextField(blank=True, default="")
     source = models.CharField(max_length=10, default="rule")
+
+
+class TaskCheck(TimeStampedModel):
+    """任务/队列断言：定时检查“该消费的消费了、该跑的跑了”。
+
+    kind:
+    - sql_absent：SQL 查出“不该存在的行”（积压任务/超时心跳），0 行=通过
+    - redis_len：Redis 列表长度不超过阈值（无依赖，原生 RESP）
+    """
+    KIND = [("sql_absent", "SQL 不应存在行"), ("redis_len", "Redis 队列长度")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="task_checks")
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=20, choices=KIND, default="sql_absent")
+    config = models.JSONField(default=dict)
+    enabled = models.BooleanField(default=True)
+    interval_minutes = models.PositiveIntegerField(default=15)
+    last_run_at = models.DateTimeField(null=True, blank=True)
+    last_status = models.CharField(max_length=10, blank=True, default="")  # pass/fail/error
+    last_result = models.JSONField(default=dict, blank=True)
