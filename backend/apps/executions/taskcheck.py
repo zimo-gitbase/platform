@@ -110,6 +110,20 @@ def run_check(check) -> dict:
             else:
                 status = "fail"
                 result["message"] = f"{check.kind} 断言未通过"
+        elif check.kind == "package_verify":
+            from .packages import verify_package
+            cfg = check.config or {}
+            out = verify_package(cfg.get("path") or "", cfg.get("expected_sha256") or None,
+                                 bool(cfg.get("check_codesign", False)))
+            result = dict(out.get("detail") or {})
+            if out.get("error"):
+                status = "error"
+                result["error"] = str(out["error"])[:300]
+            elif out.get("passed"):
+                status = "pass"
+            else:
+                status = "fail"
+                result["message"] = out.get("message") or "安装包校验未通过"
         elif check.kind == "redis_len":
             cfg = check.config or {}
             length = _redis_command(cfg.get("host", "127.0.0.1"), int(cfg.get("port", 6379)),
