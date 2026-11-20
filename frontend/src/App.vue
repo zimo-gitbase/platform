@@ -117,7 +117,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
 import AssistantDrawer from './components/AssistantDrawer.vue'
-import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, User } from '@element-plus/icons-vue'
+import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, User, Document, Setting } from '@element-plus/icons-vue'
 
 const store = usePlatformStore()
 const route = useRoute(); const router = useRouter()
@@ -173,6 +173,8 @@ const navGroups = computed(() => [
       { label: '测试报告', icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
       { label: '能力自评', icon: Odometer, path: `/capability/${PID.value}`, tint: 'violet' },
       { label: '效果基准', icon: DataLine, path: `/effectiveness/${PID.value}`, tint: 'blue' },
+      { label: 'ISO 过程', icon: Document, path: `/iso/${PID.value}`, tint: 'slate' },
+      { label: '运维', icon: Setting, path: `/maintenance/${PID.value}`, tint: 'amber' },
     ],
   },
 ])
@@ -182,7 +184,7 @@ const TITLES: Record<string, string> = {
   '/': '工作台', '/discovery': '接口发现', '/elements': '元素库', '/testdata': '数据工厂',
   '/plans': '测试计划', '/pipeline': '全流程测试', '/security': '安全扫描', '/perf': '性能检查',
   '/chaos': '故障演练', '/matrix': '追溯矩阵', '/report': '测试报告',
-  '/knowledge': '项目知识', '/environment': '环境准备', '/capability': '能力自评', '/effectiveness': '效果基准', '/members': '项目成员', '/requirement': '需求详情', '/testcase': '用例详情', '/defect': '缺陷详情', '/code': '代码编辑器',
+  '/knowledge': '项目知识', '/environment': '环境准备', '/capability': '能力自评', '/effectiveness': '效果基准', '/members': '项目成员', '/iso': 'ISO 过程', '/maintenance': '运维', '/requirement': '需求详情', '/testcase': '用例详情', '/defect': '缺陷详情', '/code': '代码编辑器',
 }
 const pageName = computed(() => {
   const key = '/' + (route.path.split('/')[1] || '')

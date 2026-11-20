@@ -164,3 +164,168 @@ def render_markdown(r: dict) -> str:
               "", "## 9. 说明"]
     lines += [f"- {x}" for x in r["limitations"]]
     return "\n".join(lines)
+
+
+def build_test_plan(project) -> dict:
+    """ISO/IEC/IEEE 29119-3 风格的测试计划（内容来自真实数据，缺口显式列出）。"""
+    from apps.requirements_mgmt.models import Requirement
+    from apps.testcases.models import TestCase
+    from apps.executions.models import ExecutionResult
+    from . import knowledge, risk as risk_mod, release
+
+    snap = knowledge.latest(project)
+    sec = (snap.sections or {}) if snap else {}
+    reqs = Requirement.objects.filter(project=project)
+    cases = list(TestCase.objects.filter(project=project))
+    execs = ExecutionResult.objects.filter(testcase__project=project)
+    iters = list(project.iterations.all()[:10])
+    plans = list(project.test_plans.all()[:10])
+    stack = sec.get("stack_profile") or {}
+    matrix = sec.get("capability_matrix") or {}
+    try:
+        risks = risk_mod.ranking(project, limit=8).get("rows") or []
+    except Exception:
+        risks = []
+    try:
+        verdict = release.decide(project, persist=False)
+    except Exception:
+        verdict = {}
+
+    levels = [
+        {"level": "单元测试", "covered": False,
+         "evidence": "平台不执行 SUT 自身单测（缺口，见未完成任务 #6）",
+         "approach": "由开发侧负责；平台只消费其报告（未接入）"},
+        {"level": "集成测试", "covered": False,
+         "evidence": "通过接口/协议适配间接覆盖；无独立集成测试编排",
+         "approach": "接口链路 + DB/队列检查（部分）"},
+        {"level": "系统测试", "covered": True,
+         "evidence": f"用例 {len(cases)} 条；执行 {execs.count()} 次；接口/UI/桌面/移动平台执行",
+         "approach": "用例设计 → 代码执行 → 数据/日志断言 → 归因/建单"},
+        {"level": "验收测试", "covered": True,
+         "evidence": f"验收标准来自需求；发布门禁 {'已启用' if project.gate_enabled else '未启用'}",
+         "approach": "风险排序 + 覆盖率 + 缺陷阻断 + 发布判断"},
+    ]
+    envs = [{"platform": p, "adapter": "已接入" if p in ("web", "api") else "见能力矩阵"}
+            for p in (stack.get("platforms") or [])]
+    entry = [
+        "需求已入库并挂接用例（追溯链可查）",
+        "被测环境可访问；执行所需驱动/服务已就绪（否则 409，不伪造）",
+        "数据库 DSN 已配置（数据断言需要；缺省不执行）",
+        "用例与代码版本已冻结（计划快照）",
+    ]
+    exit_criteria = [
+        f"需求覆盖率 ≥ {int(project.gate_min_coverage * 100)}%（门禁阈值）",
+        "阻断级缺陷清零；失败用例有归因",
+        "数据断言与日志断言无未解释失败",
+        f"发布判断结论为 go（当前：{verdict.get('verdict', '未计算')}）",
+    ]
+    plan = {
+        "standard": "ISO/IEC/IEEE 29119-3（测试计划）",
+        "project": {"id": project.id, "name": project.name, "key": project.key},
+        "scope": {
+            "requirements": reqs.count(),
+            "testcases": len(cases),
+            "executions": execs.count(),
+            "platforms": stack.get("platforms") or [],
+            "capabilities": matrix.get("summary") or {},
+        },
+        "references": ["项目创建概念图纸 v1.2", "README（PRD）", "项目知识库快照"],
+        "levels": levels,
+        "environments": envs,
+        "schedule": [{"iteration": i.name, "status": i.status,
+                      "start": str(i.start_date or ""), "end": str(i.end_date or "")} for i in iters],
+        "plans": [{"id": p.id, "name": p.name,
+                   "next_run": p.next_run_at.isoformat() if p.next_run_at else "",
+                   "schedule_enabled": p.schedule_enabled} for p in plans],
+        "entry_criteria": entry,
+        "exit_criteria": exit_criteria,
+        "roles": [{"role": "Owner", "user": project.owner.username if project.owner else ""},
+                  {"role": "测试执行", "user": "平台自动化"}],
+        "deliverables": ["测试计划（本文件）", "执行证据（截图/日志/响应）", "缺陷单",
+                         "ISO 29119 测试报告", "发布判断"],
+        "risks": [{"requirement": r.get("code") or r.get("requirement"), "score": r.get("score"),
+                   "reasons": (r.get("reasons") or [])[:3]} for r in risks],
+        "limitations": ["单元/集成级测试未覆盖（缺口）",
+                        "移动/桌面真机未实测时，相关计划项标记为待验证"],
+    }
+    plan["markdown"] = render_test_plan(plan)
+    return plan
+
+
+def render_test_plan(plan: dict) -> str:
+    p = plan["project"]
+    lines = [f"# 测试计划 · {p['name']}（{p['key']}）", "",
+             f"> {plan['standard']}　生成于真实项目数据；缺口已显式标注。", "",
+             "## 1. 范围", "",
+             f"- 需求：{plan['scope']['requirements']} 条；用例：{plan['scope']['testcases']} 条；"
+             f"执行：{plan['scope']['executions']} 次",
+             f"- 平台：{', '.join(plan['scope']['platforms']) or '未识别'}", "",
+             "## 2. 测试级别", "", "| 级别 | 覆盖 | 依据 |", "|---|---|---|"]
+    for lv in plan["levels"]:
+        lines.append(f"| {lv['level']} | {'是' if lv['covered'] else '否（缺口）'} | {lv['evidence']} |")
+    lines += ["", "## 3. 环境", ""]
+    for env in plan["environments"]:
+        lines.append(f"- {env['platform']}：{env['adapter']}")
+    lines += ["", "## 4. 进度", ""]
+    for s in plan["schedule"]:
+        lines.append(f"- {s['iteration']}（{s['status']}）{s['start']} → {s['end']}")
+    for p2 in plan["plans"]:
+        lines.append(f"- 计划 {p2['name']}：下次 {p2['next_run'] or '未排期'}；定时{'开' if p2['schedule_enabled'] else '关'}")
+    lines += ["", "## 5. 入口准则", ""]
+    lines += [f"- {x}" for x in plan["entry_criteria"]]
+    lines += ["", "## 6. 出口准则", ""]
+    lines += [f"- {x}" for x in plan["exit_criteria"]]
+    lines += ["", "## 7. 交付物", ""]
+    lines += [f"- {x}" for x in plan["deliverables"]]
+    lines += ["", "## 8. 风险（前 8）", ""]
+    for r in plan["risks"]:
+        lines.append(f"- {r['requirement']}：{r['score']}（{'；'.join(r['reasons']) or '—'}）")
+    lines += ["", "## 9. 局限", ""]
+    lines += [f"- {x}" for x in plan["limitations"]]
+    return "\n".join(lines)
+
+
+def process_audit(project) -> dict:
+    """ISO 29119 过程审计：按过程条款核对平台实际证据，缺就写缺。"""
+    from apps.testcases.models import CaseReview, TestCase
+    from apps.executions.models import ExecutionResult
+    from apps.defects.models import Defect
+    from .standards import build_report
+    from . import knowledge
+
+    snap = knowledge.latest(project)
+    report = build_report(project)
+    cases = TestCase.objects.filter(project=project).count()
+    execs = ExecutionResult.objects.filter(testcase__project=project).count()
+    defects = Defect.objects.filter(project=project).count()
+    reviews = CaseReview.objects.filter(case__project=project).count()
+    checks = [
+        ("组织级测试过程", "测试方针与目标", "supported",
+         "概念图纸 v1.2 定义目标/硬约束/验收；门禁可配置"),
+        ("测试管理过程", "测试计划", "supported" if snap else "missing",
+         "自动生成 ISO 29119-3 测试计划（含入口/出口准则）" if snap else "未构建知识库，无法生成计划"),
+        ("测试管理过程", "监控与控制", "supported" if execs else "partial",
+         f"执行 {execs} 次；调度器心跳/门禁/趋势可查" if execs else "尚未执行，监控无数据"),
+        ("测试管理过程", "风险与决策", "supported" if report.get("risks") else "partial",
+         "风险排序 + 发布判断 + 门禁"),
+        ("动态测试过程", "测试设计与实现", "supported" if cases else "missing",
+         f"用例 {cases} 条；自动断言/探索式/高阶场景" if cases else "无用例"),
+        ("动态测试过程", "测试环境", "partial",
+         "环境页可检测/指南；真实设备与 broker 未全部实测（未完成任务 1/2）"),
+        ("动态测试过程", "测试执行", "supported" if execs else "missing",
+         f"{execs} 次执行，证据可回查" if execs else "未执行"),
+        ("动态测试过程", "事件（缺陷）管理", "partial" if defects else "missing",
+         f"{defects} 条缺陷；自动建单/去重/归因，外部系统同步未做（#18）"),
+        ("测试报告过程", "报告与沟通", "supported",
+         "ISO 29119 报告（JSON/Markdown）可下载"),
+        ("测试结束过程", "结束与归档", "partial",
+         "报告/证据保留；备份与恢复演练未做（#16）"),
+        ("过程改进", "评审与反哺", "partial" if reviews else "missing",
+         f"评审 {reviews} 次；AI 质量趋势有，但无正式过程审计记录" if reviews else "无用例评审记录"),
+    ]
+    rows = [{"clause": c, "item": i, "status": s, "evidence": e} for c, i, s, e in checks]
+    summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("supported", "partial", "missing")}
+    summary["total"] = len(rows)
+    return {"standard": "ISO/IEC/IEEE 29119（过程审计）", "rows": rows,
+            "summary": summary,
+            "note": "状态来自平台真实数据；partial/missing 即缺口，不粉饰。"}

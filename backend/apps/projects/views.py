@@ -697,6 +697,18 @@ def ai_flows_view(request, project_id: int):
                "created_at": row.created_at.isoformat()})
 
 
+def test_plan_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .standards import build_test_plan
+    return ok(build_test_plan(project))
+
+
+def process_audit_view(request, project_id: int):
+    project = get_object_or_404(Project, id=project_id)
+    from .standards import process_audit
+    return ok(process_audit(project))
+
+
 @csrf_exempt
 def effectiveness_view(request, project_id: int):
     """效果基准：历史缺陷的可检测性（代理口径）。"""
@@ -750,3 +762,45 @@ def project_members_view(request, project_id: int):
             return fail("该用户不是项目成员", status=404)
         return ok({"removed": user_id})
     return fail("仅支持 GET/POST/DELETE", status=405)
+
+
+def _backup_dir():
+    from pathlib import Path
+    from django.conf import settings
+    return Path(getattr(settings, "PLATFORM_BACKUP_DIR", Path(settings.BASE_DIR) / "backups"))
+
+
+@csrf_exempt
+def maintenance_view(request):
+    """运维：备份列表、立即备份、清理预览（全局操作，仅登录用户；默认 dry-run）。"""
+    from django.conf import settings
+    from apps.core.management.commands.backup import backup_sqlite
+    from apps.executions.management.commands.prune_runs import prune_older_than
+    if request.method == "GET":
+        folder = _backup_dir()
+        rows = []
+        if folder.exists():
+            for p in sorted(folder.glob("platform-*"), reverse=True)[:50]:
+                rows.append({"name": p.name, "size": p.stat().st_size,
+                             "mtime": p.stat().st_mtime})
+        return ok({"backups": rows, "dir": str(folder),
+                   "db_engine": settings.DATABASES["default"]["ENGINE"]})
+    if request.method != "POST":
+        return fail("仅支持 GET/POST", status=405)
+    data = parse_body(request)
+    action = str(data.get("action") or "")
+    if action == "backup":
+        db = settings.DATABASES["default"]
+        if not db["ENGINE"].endswith("sqlite3"):
+            return fail("非 SQLite 库请在命令行执行 manage.py backup（pg_dump/mysqldump）", status=409)
+        try:
+            out = backup_sqlite(db["NAME"], _backup_dir(), keep=int(data.get("keep") or 7))
+        except Exception as exc:  # 内存库/文件缺失：明确配置错误，不吞
+            return fail(f"备份失败：{exc}", status=409)
+        return ok(out, status=201)
+    if action == "prune":
+        days = int(data.get("days") or 30)
+        dry = not bool(data.get("confirm"))
+        out = prune_older_than(days, dry_run=dry)
+        return ok(out)
+    return fail("action 只支持 backup/prune", status=400)

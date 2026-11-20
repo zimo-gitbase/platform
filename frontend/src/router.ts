@@ -20,6 +20,8 @@ import Environment from './views/Environment.vue'
 import CapabilityAudit from './views/CapabilityAudit.vue'
 import Effectiveness from './views/Effectiveness.vue'
 import Members from './views/Members.vue'
+import IsoProcess from './views/IsoProcess.vue'
+import Maintenance from './views/Maintenance.vue'
 import { api, getToken } from './api'
 
 const router = createRouter({
@@ -46,6 +48,8 @@ const router = createRouter({
     { path: '/capability/:projectId', component: CapabilityAudit },
     { path: '/effectiveness/:projectId', component: Effectiveness },
     { path: '/members/:projectId', component: Members },
+    { path: '/iso/:projectId', component: IsoProcess },
+    { path: '/maintenance/:projectId', component: Maintenance },
   ]
 })
 

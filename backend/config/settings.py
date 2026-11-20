@@ -26,6 +26,8 @@ INSTALLED_APPS = [
     "apps.core", "apps.projects", "apps.requirements_mgmt", "apps.testcases",
     "apps.traceability", "apps.codegen", "apps.defects", "apps.executions", "apps.elements", "apps.perf", "apps.secscan", "apps.chaos", "apps.pipeline",
 ]
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
