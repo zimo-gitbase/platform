@@ -569,16 +569,15 @@ def run_ui_explore_view(request, case_id: int):
     status = "skipped" if skipped else ("passed" if passed else "failed")
     output = str(outcome.get("output") or "")
     errors: list[str] = []
+    summary: list[str] = []
     if not skipped:
         for item in outcome.get("tests") or []:
             err = str(item.get("error") or "").strip()
             if err:
                 errors.append(err)
-        for line in output.splitlines():
-            text = line.strip()
-            if text.startswith("[ui-explore]"):
-                errors.append(text)
-    return ok({"status": status, "output": output, "errors": errors,
+        summary = [line.strip() for line in output.splitlines()
+                   if line.strip().startswith("[ui-explore]")]
+    return ok({"status": status, "output": output, "errors": errors, "summary": summary,
                "engine": outcome.get("engine") or "playwright-ts",
                "skipped": skipped, "base_url": base_url, "seed": seed, "clicks": clicks,
                "runner_job_id": outcome.get("runner_job_id"),

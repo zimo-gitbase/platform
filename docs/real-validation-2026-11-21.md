@@ -86,3 +86,15 @@
   `tests[0].status=passed`，trace/结果产物均生成（job `job_d464b72599c99121`）。
 - 首跑失败原因：静态页缺 `meta charset`，浏览器按 latin-1 解码导致中文断言失败——
   属测试环境问题，修正页面后通过；这本身验证了 runner 会如实报失败而不是假通过。
+
+## 11. 移动元素库（真实采集）
+
+- 用例 `V-AND-1` 开启 `capture_elements=true`，Android 模拟器执行 `#2569` passed；
+  `page_source` 自动解析落库：GET `/api/projects/7/elements/mobile` → **1 页 / 22 元素**（android）。
+- 触发方式与 selector 规则见 `docs/elements-mobile.md`。
+
+## 12. UI 层探索式（真实浏览器）
+
+- runner 1.65.0 + 本地页面 `http://127.0.0.1:4022`；`POST /api/testcases/5573/run-ui-explore`
+  `{base_url, clicks:3, seed:1}` → `status=passed`，`[ui-explore]` 摘要独立返回（pageerror/5xx/requestfailed=0）。
+- 说明：页面无交互元素时 clicks=0 仍通过；失败只回证据、不建单。

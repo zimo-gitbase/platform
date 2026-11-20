@@ -152,7 +152,7 @@ class UiExploreEndpointTest(DjangoTestCase):
         assert body["status"] == "passed"
         assert body["engine"] == "playwright-ts"
         assert body["seed"] == 5 and body["clicks"] == 3
-        assert any("seed=5" in e for e in body["errors"])  # 证据摘要随 errors 返回
+        assert any("seed=5" in e for e in body["summary"])  # 证据摘要独立返回
         spec = fake.call_args.args[0]
         assert "const SEED = Number(process.env.UI_EXPLORE_SEED ?? 5);" in spec
         assert "const CLICKS = Number(process.env.UI_EXPLORE_CLICKS ?? 3);" in spec
