@@ -1,45 +1,45 @@
 <template>
   <div>
-    <PageHeader crumb="概览 · 项目知识" title="项目知识库"
-      sub="平台对这个项目的“世界模型”：需求、接口、数据表、代码地图、页面元素、历史执行与缺陷。AI 设计用例、做归因、答问题都先查它。">
+    <PageHeader :crumb="t('knowledge.crumb')" :title="t('knowledge.title')"
+      :sub="t('knowledge.sub')">
       <span class="chip" v-if="snap && snap.version">v{{ snap.version }} · {{ fmtTime(snap.built_at) }}</span>
       <el-button type="primary" :loading="rebuilding" @click="openRebuild">
-        <el-icon><Refresh /></el-icon>{{ snap?.version ? '重建知识库' : '构建知识库' }}
+        <el-icon><Refresh /></el-icon>{{ snap?.version ? t('knowledge.btnRebuild') : t('knowledge.btnBuild') }}
       </el-button>
     </PageHeader>
 
     <div v-if="!snap || !snap.version" class="panel emptybuild">
       <div class="eb-art"><el-icon :size="30"><Notebook /></el-icon></div>
-      <h2>还没有项目知识</h2>
-      <p>知识库会扫描需求条目、已发现接口、代码目录里的数据模型与框架、元素库页面、历史执行与缺陷。扫描只读，不改被测项目。</p>
-      <el-button type="primary" size="large" @click="openRebuild">立即构建</el-button>
+      <h2>{{ t('knowledge.emptyTitle') }}</h2>
+      <p>{{ t('knowledge.emptyDesc') }}</p>
+      <el-button type="primary" size="large" @click="openRebuild">{{ t('knowledge.btnBuildNow') }}</el-button>
     </div>
 
     <template v-else>
       <div class="grid grid-4" style="margin-bottom:18px">
-        <div class="stat"><div class="stat-label">需求</div><div class="stat-num">{{ snap.stats.requirements || 0 }}</div><div class="stat-foot">已纳入知识图谱</div></div>
-        <div class="stat"><div class="stat-label">接口</div><div class="stat-num">{{ snap.stats.apis || 0 }}</div><div class="stat-foot">OpenAPI / 源码扫描</div></div>
-        <div class="stat"><div class="stat-label">数据表</div><div class="stat-num">{{ snap.stats.tables || 0 }}</div><div class="stat-foot">来源：{{ schemaFrom }}</div></div>
-        <div class="stat"><div class="stat-label">页面元素</div><div class="stat-num">{{ snap.stats.elements || 0 }}</div><div class="stat-foot">{{ snap.stats.pages || 0 }} 个视图</div></div>
+        <div class="stat"><div class="stat-label">{{ t('knowledge.statRequirements') }}</div><div class="stat-num">{{ snap.stats.requirements || 0 }}</div><div class="stat-foot">{{ t('knowledge.statRequirementsFoot') }}</div></div>
+        <div class="stat"><div class="stat-label">{{ t('knowledge.statApis') }}</div><div class="stat-num">{{ snap.stats.apis || 0 }}</div><div class="stat-foot">{{ t('knowledge.statApisFoot') }}</div></div>
+        <div class="stat"><div class="stat-label">{{ t('knowledge.statTables') }}</div><div class="stat-num">{{ snap.stats.tables || 0 }}</div><div class="stat-foot">{{ t('knowledge.statTablesFoot', { from: schemaFrom }) }}</div></div>
+        <div class="stat"><div class="stat-label">{{ t('knowledge.statElements') }}</div><div class="stat-num">{{ snap.stats.elements || 0 }}</div><div class="stat-foot">{{ t('knowledge.statElementsFoot', { n: snap.stats.pages || 0 }) }}</div></div>
       </div>
 
       <div v-if="snap.stale" class="callout warn" style="margin-bottom:18px">
         <el-icon class="ico"><WarningFilled /></el-icon>
-        <span>知识库已过期：{{ staleText }} 与构建时不一致，AI 会基于旧快照回答。建议重建后再用。</span>
-        <el-button size="small" style="margin-left:auto" @click="openRebuild">重建</el-button>
+        <span>{{ t('knowledge.staleWarn', { keys: staleText }) }}</span>
+        <el-button size="small" style="margin-left:auto" @click="openRebuild">{{ t('knowledge.btnRebuildShort') }}</el-button>
       </div>
       <div v-if="truncatedText" class="callout plain" style="margin-bottom:18px">
         <el-icon class="ico"><InfoFilled /></el-icon>
-        <span>{{ truncatedText }}（快照有上限，未纳入全部条数，搜索可能漏）</span>
+        <span>{{ truncatedText }}{{ t('knowledge.truncatedSuffix') }}</span>
       </div>
 
       <div class="panel searchpanel">
-        <el-input v-model="q" placeholder="在知识库里搜：实体、接口、表名、需求编号…" clearable
+        <el-input v-model="q" :placeholder="t('knowledge.searchPh')" clearable
                   @keyup.enter="doSearch" @clear="hits = []">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
         <div class="row" style="margin-top:10px" v-if="!hits.length">
-          <span class="dim" style="font-size:12px">试试：</span>
+          <span class="dim" style="font-size:12px">{{ t('knowledge.searchTry') }}</span>
           <span v-for="s in suggestions" :key="s" class="chip" style="cursor:pointer" @click="q = s; doSearch()">{{ s }}</span>
         </div>
         <div v-if="hits.length" class="hits">
@@ -52,22 +52,22 @@
 
       <div class="panel" style="margin-top:18px">
         <el-tabs v-model="tab">
-          <el-tab-pane :label="'接口 ' + (sections.apis?.length || 0)" name="apis">
+          <el-tab-pane :label="t('knowledge.tabApis', { n: sections.apis?.length || 0 })" name="apis">
             <el-table :data="sections.apis || []" size="small" max-height="520">
-              <el-table-column prop="method" label="方法" width="80" />
-              <el-table-column prop="path" label="路径" min-width="220"><template #default="s"><span class="mono">{{ s.row.path }}</span></template></el-table-column>
-              <el-table-column prop="summary" label="说明" min-width="180" />
-              <el-table-column label="框架 / 位置" min-width="240">
+              <el-table-column prop="method" :label="t('knowledge.colMethod')" width="80" />
+              <el-table-column prop="path" :label="t('knowledge.colPath')" min-width="220"><template #default="s"><span class="mono">{{ s.row.path }}</span></template></el-table-column>
+              <el-table-column prop="summary" :label="t('knowledge.colSummary')" min-width="180" />
+              <el-table-column :label="t('knowledge.colFrameworkLoc')" min-width="240">
                 <template #default="s">
                   <span class="chip" v-if="s.row.framework">{{ s.row.framework }}</span>
                   <span class="loc mono">{{ s.row.location || '—' }}</span>
                 </template>
               </el-table-column>
-              <el-table-column label="必填参数" min-width="140"><template #default="s">{{ (s.row.required || []).join('、') || '—' }}</template></el-table-column>
+              <el-table-column :label="t('knowledge.colRequired')" min-width="140"><template #default="s">{{ (s.row.required || []).join('、') || '—' }}</template></el-table-column>
             </el-table>
           </el-tab-pane>
 
-          <el-tab-pane :label="'数据模型 ' + (sections.data_model?.length || 0)" name="schema">
+          <el-tab-pane :label="t('knowledge.tabDataModel', { n: sections.data_model?.length || 0 })" name="schema">
             <div v-if="sections.data_model?.length" class="tables">
               <div v-for="t in sections.data_model" :key="t.name" class="tablecard">
                 <div class="tc-head"><b>{{ t.name }}</b><span class="dim mono">{{ t.source }}</span></div>
@@ -77,34 +77,34 @@
               </div>
             </div>
             <div v-else class="empty">
-              <div class="t">没有识别到数据模型</div>
-              <div class="d">重建时填代码目录（含 schema.prisma / *.sql / models.py），或填 SQLite 文件路径直接读真实表结构。</div>
+              <div class="t">{{ t('knowledge.emptyModelTitle') }}</div>
+              <div class="d">{{ t('knowledge.emptyModelDesc') }}</div>
             </div>
           </el-tab-pane>
 
-          <el-tab-pane :label="'需求 ' + (sections.requirements?.length || 0)" name="reqs">
+          <el-tab-pane :label="t('knowledge.tabRequirements', { n: sections.requirements?.length || 0 })" name="reqs">
             <el-table :data="sections.requirements || []" size="small" max-height="520">
-              <el-table-column label="编号" width="110"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
-              <el-table-column prop="title" label="需求" min-width="320" />
-              <el-table-column label="覆盖" width="90"><template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? '已覆盖' : '未覆盖' }}</el-tag></template></el-table-column>
-              <el-table-column prop="case_count" label="用例" width="70" align="center" />
-              <el-table-column prop="defect_count" label="BUG" width="70" align="center" />
-              <el-table-column label="内容" width="86"><template #default="s"><el-tag v-if="s.row.truncated" size="small" type="warning">已截断</el-tag><span v-else class="dim">完整</span></template></el-table-column>
+              <el-table-column :label="t('knowledge.colCode')" width="110"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+              <el-table-column prop="title" :label="t('knowledge.colRequirement')" min-width="320" />
+              <el-table-column :label="t('knowledge.colCovered')" width="90"><template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? t('knowledge.covered') : t('knowledge.uncovered') }}</el-tag></template></el-table-column>
+              <el-table-column prop="case_count" :label="t('knowledge.colCases')" width="70" align="center" />
+              <el-table-column prop="defect_count" :label="t('knowledge.colBugs')" width="70" align="center" />
+              <el-table-column :label="t('knowledge.colContent')" width="86"><template #default="s"><el-tag v-if="s.row.truncated" size="small" type="warning">{{ t('knowledge.truncatedTag') }}</el-tag><span v-else class="dim">{{ t('knowledge.fullTag') }}</span></template></el-table-column>
             </el-table>
           </el-tab-pane>
 
-          <el-tab-pane :label="'代码地图'" name="code">
+          <el-tab-pane :label="t('knowledge.tabCodeMap')" name="code">
             <div v-for="w in snap.sources?.warnings || []" :key="w" class="callout warn" style="margin-bottom:12px">
               <el-icon class="ico"><WarningFilled /></el-icon><span>{{ w }}</span>
             </div>
             <div class="codemap">
-              <div class="cmrow"><span>扫描目录</span><b class="mono">{{ sections.code_map?.root || '—' }}</b></div>
-              <div class="cmrow"><span>文件数</span><b>{{ sections.code_map?.files || 0 }}</b></div>
-              <div class="cmrow"><span>框架</span><b>{{ fmtMap(sections.code_map?.frameworks) }}</b></div>
-              <div class="cmrow"><span>语言</span><b>{{ fmtMap(sections.code_map?.languages) }}</b></div>
-              <div class="cmrow"><span>接口位置</span><b class="mono small">{{ (sections.code_map?.entrypoints || []).slice(0, 8).join(' · ') || '—' }}</b></div>
+              <div class="cmrow"><span>{{ t('knowledge.cmRoot') }}</span><b class="mono">{{ sections.code_map?.root || '—' }}</b></div>
+              <div class="cmrow"><span>{{ t('knowledge.cmFiles') }}</span><b>{{ sections.code_map?.files || 0 }}</b></div>
+              <div class="cmrow"><span>{{ t('knowledge.cmFrameworks') }}</span><b>{{ fmtMap(sections.code_map?.frameworks) }}</b></div>
+              <div class="cmrow"><span>{{ t('knowledge.cmLanguages') }}</span><b>{{ fmtMap(sections.code_map?.languages) }}</b></div>
+              <div class="cmrow"><span>{{ t('knowledge.cmEntrypoints') }}</span><b class="mono small">{{ (sections.code_map?.entrypoints || []).slice(0, 8).join(' · ') || '—' }}</b></div>
             </div>
-            <div class="sb-h" style="margin-top:16px">调用链（路由 → 处理 → 表）</div>
+            <div class="sb-h" style="margin-top:16px">{{ t('knowledge.callChainHead') }}</div>
             <div v-if="sections.call_graph?.chains?.length" class="chains">
               <div v-for="c in sections.call_graph.chains" :key="c.endpoint" class="chain">
                 <span class="mono cep">{{ c.endpoint }}</span>
@@ -113,37 +113,37 @@
                 <span class="carrow">→</span>
                 <span class="ctables">
                   <span v-for="t in c.tables" :key="t" class="chip">{{ t }}</span>
-                  <span v-if="!c.tables.length" class="dim">未识别表</span>
+                  <span v-if="!c.tables.length" class="dim">{{ t('knowledge.tableUnidentified') }}</span>
                 </span>
               </div>
             </div>
-            <div v-else class="dim" style="font-size:12.5px">重建时填代码目录后会生成调用链（静态启发式）。</div>
+            <div v-else class="dim" style="font-size:12.5px">{{ t('knowledge.callChainEmpty') }}</div>
           </el-tab-pane>
 
-          <el-tab-pane :label="'技术栈'" name="stack">
+          <el-tab-pane :label="t('knowledge.tabStack')" name="stack">
             <div v-if="stackProfile" class="grid grid-2">
               <div>
-                <div class="sb-h">平台</div>
+                <div class="sb-h">{{ t('knowledge.stackPlatforms') }}</div>
                 <div class="row">
                   <span v-for="pf in stackProfile.platforms" :key="pf" class="chip">{{ pf }}</span>
-                  <span v-if="!stackProfile.platforms?.length" class="dim">未识别</span>
+                  <span v-if="!stackProfile.platforms?.length" class="dim">{{ t('knowledge.unidentified') }}</span>
                 </div>
-                <div class="sb-h" style="margin-top:14px">框架</div>
+                <div class="sb-h" style="margin-top:14px">{{ t('knowledge.cmFrameworks') }}</div>
                 <div class="row">
                   <span v-for="fw in stackProfile.frameworks" :key="fw" class="chip">{{ fw }}</span>
-                  <span v-if="!stackProfile.frameworks?.length" class="dim">未识别</span>
+                  <span v-if="!stackProfile.frameworks?.length" class="dim">{{ t('knowledge.unidentified') }}</span>
                 </div>
-                <div class="sb-h" style="margin-top:14px">能力（技术栈 → 适配器）</div>
+                <div class="sb-h" style="margin-top:14px">{{ t('knowledge.stackCapabilities') }}</div>
                 <div v-for="cap in ['database','queue','scheduler','cache']" :key="cap" class="caprow">
                   <span class="capname">{{ capLabel(cap) }}</span>
                   <span v-for="item in (stackProfile.capabilities?.[cap] || [])" :key="cap + item.tech" class="chip">
                     {{ item.tech }}<i v-if="adapterOf(cap, item.tech)"> · {{ adapterOf(cap, item.tech) }}</i>
                   </span>
-                  <span v-if="!(stackProfile.capabilities?.[cap] || []).length" class="dim">未识别</span>
+                  <span v-if="!(stackProfile.capabilities?.[cap] || []).length" class="dim">{{ t('knowledge.unidentified') }}</span>
                 </div>
               </div>
               <div>
-                <div class="sb-h">能力缺口（没有适配器，运行时会明确报不支持）</div>
+                <div class="sb-h">{{ t('knowledge.stackGaps') }}</div>
                 <div v-if="stackMatrix?.gaps?.length" class="gaps">
                   <div v-for="g in stackMatrix.gaps" :key="g.capability + g.tech" class="gaprow">
                     <el-tag size="small" type="danger">{{ g.capability_label }}</el-tag>
@@ -151,15 +151,15 @@
                     <span class="dim">{{ (g.evidence || [])[0]?.file }}</span>
                   </div>
                 </div>
-                <div v-else class="dim" style="font-size:12.5px">没有缺口，或尚未识别到能力。</div>
-                <div class="sb-h" style="margin-top:14px">用例分布（按平台 / 类型）</div>
+                <div v-else class="dim" style="font-size:12.5px">{{ t('knowledge.stackGapsEmpty') }}</div>
+                <div class="sb-h" style="margin-top:14px">{{ t('knowledge.stackCaseDist') }}</div>
                 <div class="row">
                   <span v-for="(n, k) in (designSummary?.by_platform || {})" :key="'p' + k" class="chip">{{ k }} · {{ n }}</span>
-                  <span v-for="(n, k) in (designSummary?.by_type || {})" :key="'t' + k" class="chip">类型:{{ k }} · {{ n }}</span>
-                  <span v-if="designSummary?.untagged_cases" class="chip">未标注 · {{ designSummary.untagged_cases }}</span>
-                  <span v-if="designSummary?.unsupported_platform_cases" class="chip" style="color: var(--danger)">未适配 · {{ designSummary.unsupported_platform_cases }}</span>
+                  <span v-for="(n, k) in (designSummary?.by_type || {})" :key="'t' + k" class="chip">{{ t('knowledge.stackTypeChip', { k, n }) }}</span>
+                  <span v-if="designSummary?.untagged_cases" class="chip">{{ t('knowledge.stackUntagged', { n: designSummary.untagged_cases }) }}</span>
+                  <span v-if="designSummary?.unsupported_platform_cases" class="chip" style="color: var(--danger)">{{ t('knowledge.stackUnsupported', { n: designSummary.unsupported_platform_cases }) }}</span>
                 </div>
-                <div class="sb-h" style="margin-top:14px">已支持</div>
+                <div class="sb-h" style="margin-top:14px">{{ t('knowledge.stackSupported') }}</div>
                 <div class="row">
                   <span v-for="s in stackMatrix?.supported || []" :key="s.capability + s.tech" class="chip">
                     {{ s.tech }} · {{ s.adapter }}
@@ -168,13 +168,13 @@
                 </div>
               </div>
             </div>
-            <div v-else class="dim">重建知识库后生成技术栈画像。</div>
+            <div v-else class="dim">{{ t('knowledge.stackEmpty') }}</div>
           </el-tab-pane>
 
-          <el-tab-pane :label="'实体 / 风险'" name="risk">
+          <el-tab-pane :label="t('knowledge.tabRisk')" name="risk">
             <div class="grid grid-2">
               <div>
-                <div class="sb-h">实体关系（表 → 表）</div>
+                <div class="sb-h">{{ t('knowledge.entityGraphHead') }}</div>
                 <div v-if="sections.entity_graph?.edges?.length" class="edges">
                   <div v-for="(e, i) in sections.entity_graph.edges" :key="i" class="edgerow">
                     <span class="mono">{{ e.from }}</span>
@@ -182,53 +182,53 @@
                     <span class="mono">{{ e.to }}</span>
                   </div>
                 </div>
-                <div v-else class="dim" style="font-size:12.5px">没有外键约定可推导（或数据模型为空）。</div>
+                <div v-else class="dim" style="font-size:12.5px">{{ t('knowledge.entityGraphEmpty') }}</div>
                 <div class="sb-h" style="margin-top:16px; display:flex; align-items:center; gap:10px">
-                  业务流 / 状态机（{{ flows.length }}）
-                  <el-button size="small" :loading="flowBusy" @click="makeFlows">AI 生成业务流</el-button>
-                  <el-button size="small" type="success" :loading="scBusy" @click="makeScenarios">生成高阶场景</el-button>
+                  {{ t('knowledge.flowsHead', { n: flows.length }) }}
+                  <el-button size="small" :loading="flowBusy" @click="makeFlows">{{ t('knowledge.btnGenFlows') }}</el-button>
+                  <el-button size="small" type="success" :loading="scBusy" @click="makeScenarios">{{ t('knowledge.btnGenScenarios') }}</el-button>
                 </div>
                 <div v-if="scMsg" class="hintbox" style="margin:8px 0;font-size:12px">{{ scMsg }}</div>
                 <div v-if="flows.length" class="flowlist">
                   <div v-for="f in flows" :key="f.name" class="flowcard">
                     <div class="fname">{{ f.name }}<span class="dim">{{ f.source }}</span></div>
                     <div class="fstates"><span v-for="s in f.states" :key="s" class="chip">{{ s }}</span></div>
-                    <div v-if="f.risks?.length" class="frisk">风险：{{ f.risks.join('；') }}</div>
+                    <div v-if="f.risks?.length" class="frisk">{{ t('knowledge.flowRisk', { list: f.risks.join('；') }) }}</div>
                   </div>
                 </div>
-                <div class="sb-h" style="margin-top:16px">状态候选需求（{{ (sections.state_candidates || []).length }}）</div>
+                <div class="sb-h" style="margin-top:16px">{{ t('knowledge.stateCandidatesHead', { n: (sections.state_candidates || []).length }) }}</div>
                 <div class="row">
                   <span v-for="s in (sections.state_candidates || []).slice(0, 12)" :key="s.code" class="chip">{{ s.code }} · {{ s.states.join('/') }}</span>
                 </div>
               </div>
               <div>
-                <div class="sb-h">风险排序（先测什么）</div>
+                <div class="sb-h">{{ t('knowledge.riskHead') }}</div>
                 <div v-if="riskRows.length" class="risks">
                   <div v-for="r in riskRows" :key="r.requirement.code" class="riskrow">
                     <div class="rhead"><span class="mono">{{ r.requirement.code }}</span><b>{{ r.requirement.title.slice(0, 36) }}</b><span class="score">{{ r.score }}</span></div>
                     <div class="rwhy">{{ (r.reasons || []).join('；') || '—' }}</div>
                   </div>
                 </div>
-                <div v-else class="dim" style="font-size:12.5px">暂无风险数据。</div>
+                <div v-else class="dim" style="font-size:12.5px">{{ t('knowledge.riskEmpty') }}</div>
               </div>
             </div>
           </el-tab-pane>
 
-          <el-tab-pane :label="'元素 / 历史'" name="history">
+          <el-tab-pane :label="t('knowledge.tabHistory')" name="history">
             <div class="grid grid-2">
               <div>
-                <div class="sb-h">页面（{{ sections.elements?.page_count || 0 }}）</div>
+                <div class="sb-h">{{ t('knowledge.pagesHead', { n: sections.elements?.page_count || 0 }) }}</div>
                 <div v-for="p in sections.elements?.pages || []" :key="p.id" class="pagerow">
-                  <span class="mono">{{ p.name || p.url }}</span><span class="dim">{{ p.element_count }} 元素</span>
+                  <span class="mono">{{ p.name || p.url }}</span><span class="dim">{{ t('knowledge.pageElements', { n: p.element_count }) }}</span>
                 </div>
-                <div v-if="!sections.elements?.pages?.length" class="dim" style="font-size:12.5px">元素库为空：先到「元素库」抓取页面。</div>
+                <div v-if="!sections.elements?.pages?.length" class="dim" style="font-size:12.5px">{{ t('knowledge.pagesEmpty') }}</div>
               </div>
               <div>
-                <div class="sb-h">历史</div>
-                <div class="cmrow"><span>用例</span><b>{{ sections.history?.testcases || 0 }}</b></div>
-                <div class="cmrow"><span>执行</span><b>{{ sections.history?.executions || 0 }} · 通过率 {{ Math.round((sections.history?.pass_rate || 0) * 100) }}%</b></div>
-                <div class="cmrow"><span>缺陷</span><b>{{ sections.history?.defects?.total || 0 }}（未关闭 {{ sections.history?.defects?.open || 0 }}）</b></div>
-                <div class="cmrow"><span>严重度</span><b>{{ fmtMap(sections.history?.defects?.by_severity) }}</b></div>
+                <div class="sb-h">{{ t('knowledge.historyHead') }}</div>
+                <div class="cmrow"><span>{{ t('knowledge.colCases') }}</span><b>{{ sections.history?.testcases || 0 }}</b></div>
+                <div class="cmrow"><span>{{ t('knowledge.statExecutions') }}</span><b>{{ sections.history?.executions || 0 }} · {{ t('knowledge.statPassRate', { rate: Math.round((sections.history?.pass_rate || 0) * 100) }) }}</b></div>
+                <div class="cmrow"><span>{{ t('knowledge.statDefects') }}</span><b>{{ t('knowledge.defectsWithOpen', { total: sections.history?.defects?.total || 0, open: sections.history?.defects?.open || 0 }) }}</b></div>
+                <div class="cmrow"><span>{{ t('knowledge.statSeverity') }}</span><b>{{ fmtMap(sections.history?.defects?.by_severity) }}</b></div>
               </div>
             </div>
           </el-tab-pane>
@@ -236,30 +236,30 @@
       </div>
     </template>
 
-    <el-dialog v-model="dlg" title="构建项目知识库" width="620px">
+    <el-dialog v-model="dlg" :title="t('knowledge.dlgTitle')" width="620px">
       <p class="panel-note" style="margin-bottom:14px">
-        只读扫描：读取需求条目、已发现接口、代码目录里的 schema/框架、元素库、历史执行与缺陷。代码目录不会被执行。
+        {{ t('knowledge.dlgDesc') }}
       </p>
       <el-form label-position="top">
-        <el-form-item label="被测项目代码目录（可选，用于数据模型与代码地图）">
+        <el-form-item :label="t('knowledge.fCodePath')">
           <el-input v-model="codePath" placeholder="/Users/mac/projects/bili-music" @keyup.enter="rebuild" />
         </el-form-item>
-        <el-form-item label="数据库连接（可选，优先于代码解析：sqlite:///路径 或 postgres://user:pass@host:5432/db 或 mysql://…）">
+        <el-form-item :label="t('knowledge.fDbUrl')">
           <el-input v-model="dbPath" placeholder="sqlite:///path/app.sqlite3" />
         </el-form-item>
-        <el-form-item label="更新方式">
+        <el-form-item :label="t('knowledge.fUpdateMode')">
           <el-radio-group v-model="incremental">
-            <el-radio-button :value="false">全量重建</el-radio-button>
-            <el-radio-button :value="true">增量（只重建变化的部分）</el-radio-button>
+            <el-radio-button :value="false">{{ t('knowledge.rebuildFull') }}</el-radio-button>
+            <el-radio-button :value="true">{{ t('knowledge.rebuildIncremental') }}</el-radio-button>
           </el-radio-group>
         </el-form-item>
       </el-form>
       <div v-if="lastSource.code_path" class="callout plain" style="font-size:12px">
-        上次扫描：{{ lastSource.code_path }} · {{ lastSource.duration_ms || 0 }}ms
+        {{ t('knowledge.lastScan', { path: lastSource.code_path, ms: lastSource.duration_ms || 0 }) }}
       </div>
       <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="rebuilding" @click="rebuild">开始构建</el-button>
+        <el-button @click="dlg = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="rebuilding" @click="rebuild">{{ t('knowledge.btnStartBuild') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -269,6 +269,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Search, Refresh, Notebook, WarningFilled, InfoFilled } from '@element-plus/icons-vue'
 

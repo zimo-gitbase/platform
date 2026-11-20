@@ -1,7 +1,7 @@
 <template>
   <div>
-    <PageHeader crumb="执行与验证 · 全流程测试" title="全流程测试"
-      sub="一键把八个阶段串起来跑完：环境自检 → 需求与用例准备 → 代码生成 → 执行计划 → 接口 Fuzz → 安全扫描 → 性能检查 → 故障演练。跑完自动给结论、总报告和 AI 主管简报。">
+    <PageHeader :crumb="t('pipeline.crumb')" :title="t('pipeline.title')"
+      :sub="t('pipeline.sub')">
       <el-tag v-if="current" :type="current.status === 'done' ? 'success' : current.status === 'failed' ? 'danger' : 'warning'" size="large">
         {{ statusText(current.status) }}
       </el-tag>
@@ -11,49 +11,49 @@
     <div class="stages-strip">
       <div v-for="(s, i) in stages" :key="s.name" class="strip-item" :class="{ on: stripActive(i) }">
         <span class="si-ico"><el-icon><component :is="s.icon" /></el-icon></span>
-        <span class="si-name">{{ s.name }}</span>
+        <span class="si-name">{{ t(s.name) }}</span>
         <span class="si-no">{{ i + 1 }}</span>
       </div>
     </div>
 
     <div class="panel config">
       <div class="panel-head">
-        <div class="left"><span class="panel-title">本次配置</span><span class="section-sub">配置按项目保存在浏览器，下次自动带出</span></div>
-        <span class="step-hint"><el-icon><InfoFilled /></el-icon>配好目标后点右下角开始</span>
+        <div class="left"><span class="panel-title">{{ t('pipeline.configTitle') }}</span><span class="section-sub">{{ t('pipeline.configSub') }}</span></div>
+        <span class="step-hint"><el-icon><InfoFilled /></el-icon>{{ t('pipeline.stepHint') }}</span>
       </div>
 
       <div class="settings">
         <div class="scol">
         <section class="sgroup">
-          <div class="sg-title">目标</div>
+          <div class="sg-title">{{ t('pipeline.groupTarget') }}</div>
           <div class="srow">
-            <div class="slabel">被测地址</div>
-            <div class="sctrl"><el-input v-model="cfg.base_url" placeholder="接口 / UI 执行与 Fuzz 的 base_url" /></div>
+            <div class="slabel">{{ t('pipeline.labelBaseUrl') }}</div>
+            <div class="sctrl"><el-input v-model="cfg.base_url" :placeholder="t('pipeline.baseUrlPh')" /></div>
           </div>
           <div class="srow">
-            <div class="slabel">网页地址</div>
-            <div class="sctrl"><el-input v-model="cfg.web_url" placeholder="ZAP / Nuclei 目标（留空用被测地址）" /></div>
+            <div class="slabel">{{ t('pipeline.labelWebUrl') }}</div>
+            <div class="sctrl"><el-input v-model="cfg.web_url" :placeholder="t('pipeline.webUrlPh')" /></div>
           </div>
           <div class="srow">
-            <div class="slabel">源码目录</div>
-            <div class="sctrl"><el-input v-model="cfg.code_dir" placeholder="本机绝对路径，供 Semgrep / OSV / Gitleaks" /></div>
+            <div class="slabel">{{ t('pipeline.labelCodeDir') }}</div>
+            <div class="sctrl"><el-input v-model="cfg.code_dir" :placeholder="t('pipeline.codeDirPh')" /></div>
           </div>
         </section>
 
         <section class="sgroup">
-          <div class="sg-title">准备阶段</div>
-          <div v-for="t in prepareToggles" :key="t.key" class="srow switch">
-            <div class="slabel">{{ t.label }}</div>
-            <div class="sctrl"><el-switch :model-value="cfg[t.key]" @change="toggleCfg(t.key)" /></div>
+          <div class="sg-title">{{ t('pipeline.groupPrepare') }}</div>
+          <div v-for="tg in prepareToggles" :key="tg.key" class="srow switch">
+            <div class="slabel">{{ t(tg.label) }}</div>
+            <div class="sctrl"><el-switch :model-value="cfg[tg.key]" @change="toggleCfg(tg.key)" /></div>
           </div>
           <div class="srow switch">
-            <div class="slabel">执行测试计划</div>
+            <div class="slabel">{{ t('pipeline.lblExecutePlan') }}</div>
             <div class="sctrl"><el-switch :model-value="cfg.execute_plan" @change="toggleCfg('execute_plan')" /></div>
           </div>
           <div class="srow sub" v-if="cfg.execute_plan">
-            <div class="slabel">计划</div>
+            <div class="slabel">{{ t('pipeline.lblPlan') }}</div>
             <div class="sctrl">
-              <el-select v-model="cfg.plan_id" clearable placeholder="留空 = 自动组建（项目全部用例）" style="width:320px">
+              <el-select v-model="cfg.plan_id" clearable :placeholder="t('pipeline.planPh')" style="width:320px">
                 <el-option v-for="pl in plans" :key="pl.id" :label="pl.name" :value="pl.id" />
               </el-select>
             </div>
@@ -63,17 +63,17 @@
         </div>
         <div class="scol">
         <section class="sgroup">
-          <div class="sg-title">扩展检查</div>
+          <div class="sg-title">{{ t('pipeline.groupExtra') }}</div>
           <div class="srow switch">
-            <div class="slabel">接口 Fuzz</div>
+            <div class="slabel">{{ t('pipeline.stageFuzz') }}</div>
             <div class="sctrl">
-              <span class="sunit">每接口样例</span>
+              <span class="sunit">{{ t('pipeline.fuzzPerApi') }}</span>
               <el-input-number v-model="cfg.fuzz_examples" :min="1" :max="200" controls-position="right" style="width:92px" :disabled="!cfg.fuzz" />
               <el-switch :model-value="cfg.fuzz" @change="toggleCfg('fuzz')" />
             </div>
           </div>
           <div class="srow">
-            <div class="slabel">安全引擎</div>
+            <div class="slabel">{{ t('pipeline.lblSecurityEngines') }}</div>
             <div class="sctrl">
               <button v-for="e in engineList" :key="e.key" class="engchip"
                       :class="{ on: cfg.security_engines.includes(e.key) }" @click="toggleEngine(e.key)">
@@ -82,31 +82,31 @@
             </div>
           </div>
           <div class="srow">
-            <div class="slabel">性能检查</div>
+            <div class="slabel">{{ t('pipeline.stagePerf') }}</div>
             <div class="sctrl">
-              <el-input v-model="cfg.perf_target" placeholder="k6 目标 URL（留空跳过）" />
+              <el-input v-model="cfg.perf_target" :placeholder="t('pipeline.perfTargetPh')" />
             </div>
           </div>
           <div class="srow sub">
-            <div class="slabel">压测参数</div>
+            <div class="slabel">{{ t('pipeline.lblPerfParams') }}</div>
             <div class="sctrl">
               <el-input-number v-model="perf.vus" :min="1" :max="200" controls-position="right" style="width:92px" />
               <span class="sunit">VU</span>
               <el-input-number v-model="perf.duration_s" :min="5" :max="300" controls-position="right" style="width:92px" />
-              <span class="sunit">秒</span>
+              <span class="sunit">{{ t('pipeline.unitSeconds') }}</span>
               <el-input-number v-model="perf.p95_ms" :min="1" :max="60000" controls-position="right" style="width:104px" />
               <span class="sunit">p95 ms</span>
             </div>
           </div>
           <div class="srow">
-            <div class="slabel">故障演练</div>
+            <div class="slabel">{{ t('pipeline.stageChaos') }}</div>
             <div class="sctrl">
-              <el-input v-model="cfg.chaos_target" placeholder="目标 URL（留空跳过）" style="max-width:300px" />
+              <el-input v-model="cfg.chaos_target" :placeholder="t('pipeline.chaosTargetPh')" style="max-width:300px" />
               <el-select v-model="cfg.chaos_toxic" style="width:130px">
-                <el-option label="延迟注入" value="latency" />
-                <el-option label="带宽限制" value="bandwidth" />
-                <el-option label="超时断连" value="timeout" />
-                <el-option label="分片延迟" value="slicer" />
+                <el-option :label="t('pipeline.toxicLatency')" value="latency" />
+                <el-option :label="t('pipeline.toxicBandwidth')" value="bandwidth" />
+                <el-option :label="t('pipeline.toxicTimeout')" value="timeout" />
+                <el-option :label="t('pipeline.toxicSlicer')" value="slicer" />
               </el-select>
             </div>
           </div>
@@ -115,9 +115,9 @@
       </div>
 
       <div class="cfgfoot">
-        <span class="panel-note">未启用的阶段会跳过；目标地址沿用各阶段原有白名单与安全边界。后台运行，可离开页面。</span>
+        <span class="panel-note">{{ t('pipeline.cfgNote') }}</span>
         <el-button type="primary" size="large" :loading="starting" @click="start">
-          <el-icon><Promotion /></el-icon>一键开始全流程测试
+          <el-icon><Promotion /></el-icon>{{ t('pipeline.btnStart') }}
         </el-button>
       </div>
     </div>
@@ -127,22 +127,22 @@
       <div class="verdictbar" :class="current.verdict || 'running'">
         <div class="vb-left">
           <div class="vb-title">{{ current.name }}</div>
-          <div class="vb-sub">{{ fmtTime(current.created_at) }} 启动 · {{ statusText(current.status) }}</div>
+          <div class="vb-sub">{{ fmtTime(current.created_at) }} {{ t('pipeline.startedAt') }} · {{ statusText(current.status) }}</div>
         </div>
         <div class="vb-verdict">
-          <span class="vb-label">结论</span>
-          <span class="vb-value">{{ current.verdict ? verdictText(current.verdict) : '运行中…' }}</span>
+          <span class="vb-label">{{ t('pipeline.verdictLabel') }}</span>
+          <span class="vb-value">{{ current.verdict ? verdictText(current.verdict) : t('pipeline.verdictRunning') }}</span>
         </div>
         <div class="vb-actions">
-          <el-button size="small" @click="openReport('html')">查看报告</el-button>
-          <el-button size="small" @click="downloadReport('md')">下载 MD</el-button>
-          <el-button size="small" type="primary" :loading="briefing" @click="genBriefForRun">生成主管简报</el-button>
+          <el-button size="small" @click="openReport('html')">{{ t('pipeline.btnViewReport') }}</el-button>
+          <el-button size="small" @click="downloadReport('md')">{{ t('pipeline.btnDownloadMd') }}</el-button>
+          <el-button size="small" type="primary" :loading="briefing" @click="genBriefForRun">{{ t('pipeline.btnGenBrief') }}</el-button>
         </div>
       </div>
 
       <div v-if="current.summary && current.summary.verdict_reasons && current.summary.verdict_reasons.length" class="callout plain" style="margin-bottom:14px">
         <el-icon class="ico"><InfoFilled /></el-icon>
-        <span><b>裁决依据：</b>{{ current.summary.verdict_reasons.join('；') }}</span>
+        <span><b>{{ t('pipeline.verdictBasis') }}</b>{{ current.summary.verdict_reasons.join('；') }}</span>
       </div>
 
       <div class="stagerun">
@@ -163,14 +163,14 @@
       </div>
 
       <div v-if="current.ai_brief" class="briefblock">
-        <div class="bb-title"><el-icon><MagicStick /></el-icon><b>AI 测试主管简报</b><span v-if="current.ai_model" class="dim">{{ current.ai_model }}</span></div>
+        <div class="bb-title"><el-icon><MagicStick /></el-icon><b>{{ t('pipeline.briefTitle') }}</b><span v-if="current.ai_model" class="dim">{{ current.ai_model }}</span></div>
         <pre class="brief">{{ current.ai_brief }}</pre>
       </div>
     </div>
 
     <div class="cols">
       <div class="panel">
-        <div class="panel-head"><div class="left"><span class="panel-title">运行记录</span><span class="section-sub">{{ runs.length }} 次</span></div></div>
+        <div class="panel-head"><div class="left"><span class="panel-title">{{ t('pipeline.runsTitle') }}</span><span class="section-sub">{{ t('pipeline.runsCount', { n: runs.length }) }}</span></div></div>
         <div v-if="runs.length" class="runlist">
           <button v-for="r in runs" :key="r.id" class="runrow" :class="{ on: current && current.id === r.id }" @click="selectRun(r)">
             <span class="rrdot" :class="r.status"></span>
@@ -185,28 +185,28 @@
         </div>
         <div v-else class="empty">
           <div class="art"><el-icon :size="22"><Promotion /></el-icon></div>
-          <div class="t">还没有运行记录</div>
-          <div class="d">配好上方参数，点「一键开始全流程测试」。</div>
+          <div class="t">{{ t('pipeline.emptyRuns') }}</div>
+          <div class="d">{{ t('pipeline.emptyRunsHint') }}</div>
         </div>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <div class="left"><span class="panel-title">主管简报</span></div>
-          <el-button size="small" type="primary" :loading="briefing" @click="genBrief">生成项目简报</el-button>
+          <div class="left"><span class="panel-title">{{ t('pipeline.briefsTitle') }}</span></div>
+          <el-button size="small" type="primary" :loading="briefing" @click="genBrief">{{ t('pipeline.btnGenProjectBrief') }}</el-button>
         </div>
-        <p class="panel-note" style="margin-bottom:12px">不必等全流程：随时让测试主管基于项目当前数据出一份汇报。大模型不可用时自动出规则版。</p>
+        <p class="panel-note" style="margin-bottom:12px">{{ t('pipeline.briefsNote') }}</p>
         <div v-if="briefs.length" class="briefs">
           <div v-for="b in briefs" :key="b.id" class="briefcard">
             <div class="bc-head">
-              <span class="chip">{{ b.source === 'pipeline' ? '全流程后' : '手动' }}</span>
+              <span class="chip">{{ b.source === 'pipeline' ? t('pipeline.chipAfterPipeline') : t('pipeline.chipManual') }}</span>
               <span class="dim">{{ fmtTime(b.created_at) }}</span>
               <span v-if="b.model" class="dim">{{ b.model }}</span>
             </div>
             <pre class="brief">{{ b.content }}</pre>
           </div>
         </div>
-        <div v-else class="empty" style="padding:22px"><div class="t">暂无简报</div><div class="d">点右上角生成一份。</div></div>
+        <div v-else class="empty" style="padding:22px"><div class="t">{{ t('pipeline.emptyBriefs') }}</div><div class="d">{{ t('pipeline.emptyBriefsHint') }}</div></div>
       </div>
     </div>
   </div>
@@ -217,19 +217,20 @@ import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { api, fetchPipelineReport } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Promotion, MagicStick, Aim, SetUp, Tickets, Connection, Lock, TrendCharts, Warning, InfoFilled, Right, Cpu, Document, VideoPlay, Search } from '@element-plus/icons-vue'
 
 // 展示用：八阶段图标与顺序（不发请求，只用于把「这一键会做什么」画出来）
 const stages = [
-  { name: '环境自检', icon: Cpu },
-  { name: '需求与用例', icon: Document },
-  { name: '代码生成', icon: MagicStick },
-  { name: '执行计划', icon: VideoPlay },
-  { name: '接口 Fuzz', icon: Connection },
-  { name: '安全扫描', icon: Lock },
-  { name: '性能检查', icon: TrendCharts },
-  { name: '故障演练', icon: Warning },
+  { name: 'pipeline.stageEnvCheck', icon: Cpu },
+  { name: 'pipeline.stageReqCases', icon: Document },
+  { name: 'pipeline.stageCodeGen', icon: MagicStick },
+  { name: 'pipeline.stageExecutePlan', icon: VideoPlay },
+  { name: 'pipeline.stageFuzz', icon: Connection },
+  { name: 'pipeline.stageSecurity', icon: Lock },
+  { name: 'pipeline.stagePerf', icon: TrendCharts },
+  { name: 'pipeline.stageChaos', icon: Warning },
 ]
 const engineList = [
   { key: 'semgrep', name: 'Semgrep', desc: '源码审计' },
@@ -239,10 +240,10 @@ const engineList = [
   { key: 'nuclei', name: 'Nuclei', desc: '受控模板' },
 ]
 const prepareToggles = [
-  { key: 'env_check', label: '环境自检' },
-  { key: 'prepare_cases', label: '需求与用例准备' },
-  { key: 'auto_cases', label: '缺用例自动补生成' },
-  { key: 'auto_code', label: '缺代码自动补生成' },
+  { key: 'env_check', label: 'pipeline.stageEnvCheck' },
+  { key: 'prepare_cases', label: 'pipeline.tglPrepareCases' },
+  { key: 'auto_cases', label: 'pipeline.tglAutoCases' },
+  { key: 'auto_code', label: 'pipeline.tglAutoCode' },
 ]
 function toggleCfg(k: string) { cfg[k] = !cfg[k] }
 function toggleEngine(k: string) {
@@ -278,10 +279,10 @@ const briefing = ref(false)
 let timer: any = null
 
 function fmtTime(s: string) { return s ? new Date(s).toLocaleString('zh-CN', { hour12: false }) : '' }
-function statusText(s: string) { return s === 'done' ? '已完成' : s === 'failed' ? '失败' : '运行中' }
-function verdictText(v: string) { return v === 'pass' ? '✅ 通过' : v === 'conditional' ? '⚠️ 有条件通过' : '❌ 不通过' }
+function statusText(s: string) { return s === 'done' ? t('pipeline.statusDone') : s === 'failed' ? t('pipeline.statusFailed') : t('pipeline.statusRunning') }
+function verdictText(v: string) { return v === 'pass' ? t('pipeline.verdictPass') : v === 'conditional' ? t('pipeline.verdictConditional') : t('pipeline.verdictFail') }
 function verdictType(v: string) { return v === 'pass' ? 'success' : v === 'conditional' ? 'warning' : 'danger' }
-function stageStatusText(s: string) { return ({ done: '完成', failed: '失败', skipped: '跳过', running: '运行中', pending: '等待' } as any)[s] || s }
+function stageStatusText(s: string) { return ({ done: t('pipeline.stageDone'), failed: t('pipeline.statusFailed'), skipped: t('pipeline.stageSkipped'), running: t('pipeline.statusRunning'), pending: t('pipeline.stagePending') } as any)[s] || s }
 function stageType(s: string) { return s === 'done' ? 'success' : s === 'failed' ? 'danger' : s === 'running' ? 'warning' : 'info' }
 function stageSummaryText(sum: any): string {
   if (!sum || typeof sum !== 'object') return ''

@@ -1,22 +1,22 @@
 <template>
   <div>
-    <PageHeader crumb="准备资产 · 测试计划" title="测试计划"
-      sub="把用例装进计划，一键批量执行；失败自动建 BUG 并挂到需求上。想让它按时自己跑，就在右侧配定时回归。">
-      <span class="chip"><el-icon><Tickets /></el-icon>已选用例 {{ selected.length }} / {{ cases.length }}</span>
+    <PageHeader :crumb="t('plans.crumb')" :title="t('plans.title')"
+      :sub="t('plans.sub')">
+      <span class="chip"><el-icon><Tickets /></el-icon>{{ t('plans.selectedChip', { a: selected.length, b: cases.length }) }}</span>
     </PageHeader>
 
     <div class="cols">
       <div class="panel">
         <div class="panel-head">
-          <div class="left"><span class="step-badge">1</span><span class="panel-title">选择用例</span></div>
-          <span class="section-sub">勾选要纳入计划的用例</span>
+          <div class="left"><span class="step-badge">1</span><span class="panel-title">{{ t('plans.pickTitle') }}</span></div>
+          <span class="section-sub">{{ t('plans.pickHint') }}</span>
         </div>
         <div class="pick-tools">
-          <el-input v-model="q" placeholder="按编号或标题过滤" clearable>
+          <el-input v-model="q" :placeholder="t('plans.filterPh')" clearable>
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
-          <el-button size="small" @click="selectAll">全选</el-button>
-          <el-button size="small" @click="selected = []">清空</el-button>
+          <el-button size="small" @click="selectAll">{{ t('plans.btnSelectAll') }}</el-button>
+          <el-button size="small" @click="selected = []">{{ t('plans.btnClear') }}</el-button>
         </div>
         <div class="caselist">
           <div v-for="c in filteredCases" :key="c.id" class="caseitem" :class="{ on: selected.includes(c.id) }" @click="toggle(c.id)">
@@ -26,33 +26,33 @@
             <span class="cver">v{{ c.current_version }}</span>
           </div>
           <div v-if="!filteredCases.length" class="empty" style="padding:24px">
-            <div class="t">{{ cases.length ? '没有匹配的用例' : '这个项目还没有用例' }}</div>
-            <div class="d">{{ cases.length ? '换个关键词试试。' : '先到工作台新建用例，或由需求智能生成。' }}</div>
+            <div class="t">{{ cases.length ? t('plans.emptyNoMatch') : t('plans.emptyNoCases') }}</div>
+            <div class="d">{{ cases.length ? t('plans.emptyNoMatchHint') : t('plans.emptyNoCasesHint') }}</div>
           </div>
         </div>
         <div class="create-row">
-          <el-input v-model="name" placeholder="计划名，如：冒烟计划" @keyup.enter="create" />
-          <el-button type="primary" :disabled="!selected.length" @click="create">创建计划</el-button>
+          <el-input v-model="name" :placeholder="t('plans.namePh')" @keyup.enter="create" />
+          <el-button type="primary" :disabled="!selected.length" @click="create">{{ t('plans.btnCreate') }}</el-button>
         </div>
-        <p class="panel-note" style="margin-top:8px">创建后计划会出现在右侧下拉里，并自动选中。</p>
+        <p class="panel-note" style="margin-top:8px">{{ t('plans.createNote') }}</p>
       </div>
 
       <div class="side">
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="step-badge">2</span><span class="panel-title">执行计划</span></div></div>
+          <div class="panel-head"><div class="left"><span class="step-badge">2</span><span class="panel-title">{{ t('plans.runTitle') }}</span></div></div>
           <el-form label-position="top">
-            <el-form-item label="计划">
-              <el-select v-model="planId" placeholder="选择已创建的计划" style="width:100%" filterable>
-                <el-option v-for="pl in plansList" :key="pl.id" :label="pl.name + '（' + (pl.snapshot?.cases?.length || 0) + ' 个用例）'" :value="String(pl.id)" />
+            <el-form-item :label="t('plans.lblPlan')">
+              <el-select v-model="planId" :placeholder="t('plans.planSelectPh')" style="width:100%" filterable>
+                <el-option v-for="pl in plansList" :key="pl.id" :label="t('plans.planOption', { name: pl.name, n: pl.snapshot?.cases?.length || 0 })" :value="String(pl.id)" />
               </el-select>
             </el-form-item>
-            <el-form-item label="被测地址">
+            <el-form-item :label="t('plans.lblBaseUrl')">
               <el-input v-model="baseUrl" placeholder="http://127.0.0.1:9000" />
             </el-form-item>
-            <el-form-item label="兼容矩阵（可选）">
+            <el-form-item :label="t('plans.lblMatrix')">
               <div class="matrix">
                 <div class="mrow">
-                  <span class="mkey">引擎</span>
+                  <span class="mkey">{{ t('plans.mkeyBrowser') }}</span>
                   <el-checkbox-group v-model="matrixBrowsers">
                     <el-checkbox value="chromium">Chromium</el-checkbox>
                     <el-checkbox value="firefox">Firefox</el-checkbox>
@@ -60,7 +60,7 @@
                   </el-checkbox-group>
                 </div>
                 <div class="mrow">
-                  <span class="mkey">视口</span>
+                  <span class="mkey">{{ t('plans.mkeyViewport') }}</span>
                   <el-checkbox-group v-model="matrixDevices">
                     <el-checkbox value="iPhone 14">iPhone 14</el-checkbox>
                     <el-checkbox value="Pixel 7">Pixel 7</el-checkbox>
@@ -68,10 +68,10 @@
                   </el-checkbox-group>
                 </div>
               </div>
-              <p class="panel-note" style="margin-top:6px">勾选后 TS 用例会在每个引擎 / 视口下各跑一遍；不勾选只跑默认 Chromium。引擎指内核，不等同品牌浏览器。</p>
+              <p class="panel-note" style="margin-top:6px">{{ t('plans.matrixNote') }}</p>
             </el-form-item>
             <el-button type="success" size="large" style="width:100%" :loading="running" :disabled="!planId" @click="run">
-              {{ running ? '执行中…' : '批量执行' }}
+              {{ running ? t('plans.btnRunning') : t('plans.btnRun') }}
             </el-button>
             <div v-if="runErr" class="callout danger" style="margin-top:12px">{{ runErr }}</div>
           </el-form>
@@ -79,44 +79,44 @@
 
         <div class="panel">
           <div class="panel-head">
-            <div class="left"><span class="step-badge">3</span><span class="panel-title">定时回归</span></div>
+            <div class="left"><span class="step-badge">3</span><span class="panel-title">{{ t('plans.schedTitle') }}</span></div>
             <el-tag v-if="schedStatus" size="small" :type="schedStatus.running ? 'success' : 'warning'">
-              {{ schedStatus.running ? '调度器运行中' : '调度器未运行' }}
+              {{ schedStatus.running ? t('plans.schedRunning') : t('plans.schedStopped') }}
             </el-tag>
           </div>
           <div v-if="schedStatus && !schedStatus.running" class="callout warn" style="margin-bottom:12px">
             <el-icon class="ico"><WarningFilled /></el-icon>
-            <span>{{ schedStatus.message }}<template v-if="schedStatus.overdue">（有 {{ schedStatus.overdue }} 个计划已到期）</template></span>
+            <span>{{ schedStatus.message }}<template v-if="schedStatus.overdue">{{ t('plans.schedOverdue', { n: schedStatus.overdue }) }}</template></span>
           </div>
           <el-form label-position="top">
-            <el-form-item label="计划">
-              <el-select v-model="sched.planId" placeholder="选择计划" style="width:100%" @change="fillSched">
+            <el-form-item :label="t('plans.lblPlan')">
+              <el-select v-model="sched.planId" :placeholder="t('plans.schedPlanPh')" style="width:100%" @change="fillSched">
                 <el-option v-for="pl in plansList" :key="pl.id" :label="pl.name" :value="pl.id" />
               </el-select>
             </el-form-item>
             <div class="schedrow">
               <el-switch v-model="sched.enabled" />
-              <span class="schedlabel">{{ sched.enabled ? '已启用定时回归' : '未启用' }}</span>
+              <span class="schedlabel">{{ sched.enabled ? t('plans.schedEnabled') : t('plans.schedDisabled') }}</span>
             </div>
-            <el-form-item label="方式" style="margin-top:12px">
+            <el-form-item :label="t('plans.lblType')" style="margin-top:12px">
               <el-radio-group v-model="sched.type" size="small">
-                <el-radio-button value="daily">每天定时</el-radio-button>
-                <el-radio-button value="interval">按间隔</el-radio-button>
+                <el-radio-button value="daily">{{ t('plans.optDaily') }}</el-radio-button>
+                <el-radio-button value="interval">{{ t('plans.optInterval') }}</el-radio-button>
               </el-radio-group>
             </el-form-item>
-            <el-form-item v-if="sched.type === 'daily'" label="时间" style="margin-top:12px">
+            <el-form-item v-if="sched.type === 'daily'" :label="t('plans.lblTime')" style="margin-top:12px">
               <el-input v-model="sched.time" placeholder="02:00" style="width:130px" />
             </el-form-item>
-            <el-form-item v-else label="间隔" style="margin-top:12px">
-              <el-input-number v-model="sched.interval" :min="1" :max="168" /> <span class="dim" style="margin-left:6px">小时</span>
+            <el-form-item v-else :label="t('plans.lblInterval')" style="margin-top:12px">
+              <el-input-number v-model="sched.interval" :min="1" :max="168" /> <span class="dim" style="margin-left:6px">{{ t('plans.unitHour') }}</span>
             </el-form-item>
-            <el-form-item label="被测地址"><el-input v-model="sched.baseUrl" placeholder="http://127.0.0.1:9000" /></el-form-item>
-            <el-button type="primary" style="width:100%" :disabled="!sched.planId" @click="saveSchedule">保存调度</el-button>
+            <el-form-item :label="t('plans.lblBaseUrl')"><el-input v-model="sched.baseUrl" placeholder="http://127.0.0.1:9000" /></el-form-item>
+            <el-button type="primary" style="width:100%" :disabled="!sched.planId" @click="saveSchedule">{{ t('plans.btnSaveSched') }}</el-button>
             <div class="schedule-info" v-if="sched.next">
-              <div><span class="dim">下次运行</span><b>{{ sched.next }}</b></div>
-              <div><span class="dim">上次运行</span><b>{{ sched.last || '暂无' }}</b></div>
+              <div><span class="dim">{{ t('plans.nextRun') }}</span><b>{{ sched.next }}</b></div>
+              <div><span class="dim">{{ t('plans.lastRun') }}</span><b>{{ sched.last || t('plans.none') }}</b></div>
             </div>
-            <p class="panel-note" style="margin-top:8px">调度靠 start-scheduler.sh 每分钟检查到期计划，需在 platform 目录另开终端运行。</p>
+            <p class="panel-note" style="margin-top:8px">{{ t('plans.schedNote') }}</p>
             <div v-if="sMsg" class="callout" :class="sErr ? 'danger' : 'plain'" style="margin-top:8px">{{ sMsg }}</div>
           </el-form>
         </div>
@@ -125,31 +125,31 @@
 
     <div class="panel" v-if="summary" style="margin-top:18px">
       <div class="panel-head">
-        <div class="left"><span class="panel-title">本次执行结果</span></div>
-        <span class="section-sub">共 {{ summary.total }} · 通过 {{ summary.passed }} · 失败 {{ summary.failed }} · 跳过 {{ summary.skipped }}</span>
+        <div class="left"><span class="panel-title">{{ t('plans.summaryTitle') }}</span></div>
+        <span class="section-sub">{{ t('plans.summarySub', { total: summary.total, passed: summary.passed, failed: summary.failed, skipped: summary.skipped }) }}</span>
       </div>
       <div class="sumstrip">
-        <div class="sbox ok"><b>{{ summary.passed }}</b><span>通过</span></div>
-        <div class="sbox bad"><b>{{ summary.failed }}</b><span>失败</span></div>
-        <div class="sbox mute"><b>{{ summary.skipped }}</b><span>跳过</span></div>
+        <div class="sbox ok"><b>{{ summary.passed }}</b><span>{{ t('plans.statPassed') }}</span></div>
+        <div class="sbox bad"><b>{{ summary.failed }}</b><span>{{ t('plans.statFailed') }}</span></div>
+        <div class="sbox mute"><b>{{ summary.skipped }}</b><span>{{ t('plans.statSkipped') }}</span></div>
       </div>
       <el-table :data="summary.details" size="small">
-        <el-table-column label="用例" width="120"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
-        <el-table-column label="结果" width="150">
+        <el-table-column :label="t('plans.colCase')" width="120"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+        <el-table-column :label="t('plans.colResult')" width="150">
           <template #default="s">
             <el-tag size="small" :type="s.row.status === 'passed' ? 'success' : s.row.status === 'failed' ? 'danger' : 'info'">{{ statusLabel(s.row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="分引擎 / 视口" min-width="260">
+        <el-table-column :label="t('plans.colProjects')" min-width="260">
           <template #default="s">
             <span v-for="(v, k) in s.row.projects || {}" :key="k" class="pchip" :class="v">
               {{ k }} {{ v === 'passed' ? '✓' : v === 'failed' ? '✗' : '—' }}
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="BUG" min-width="160">
+        <el-table-column :label="t('plans.colBug')" min-width="160">
           <template #default="s">
-            <router-link v-if="s.row.defect" :to="'/defect/' + s.row.defect.id" class="chip">{{ s.row.defect.code }}{{ s.row.defect.created ? '（新建）' : '（已存在）' }}</router-link>
+            <router-link v-if="s.row.defect" :to="'/defect/' + s.row.defect.id" class="chip">{{ s.row.defect.code }}{{ s.row.defect.created ? t('plans.defectNew') : t('plans.defectExisting') }}</router-link>
             <span v-else class="dim">—</span>
           </template>
         </el-table-column>
@@ -164,6 +164,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusLabel } from '../status'
 import PageHeader from '../components/PageHeader.vue'
+import { t } from '../i18n'
 import { Tickets, Search, WarningFilled } from '@element-plus/icons-vue'
 
 const route = useRoute(); const pid = Number(route.params.projectId)

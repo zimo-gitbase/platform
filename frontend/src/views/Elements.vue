@@ -1,10 +1,10 @@
 <template>
   <div>
-    <PageHeader crumb="准备资产 · 元素库" title="元素库"
-      sub="按被测网站的结构组织：左侧导航树切换视图；页头 / 导航这类每个页面都有的部分归入「全局框架」只存一份；元素带文字说明，并可在截图上按编号定位。">
-      <el-button @click="copyToken"><el-icon><Key /></el-icon>复制登录 Token</el-button>
+    <PageHeader :crumb="t('elements.crumb')" :title="t('elements.title')"
+      :sub="t('elements.sub')">
+      <el-button @click="copyToken"><el-icon><Key /></el-icon>{{ t('elements.copyToken') }}</el-button>
       <el-button type="danger" plain :disabled="!pages.length" @click="removeAll">
-        <el-icon><Delete /></el-icon>删除全部元素
+        <el-icon><Delete /></el-icon>{{ t('elements.removeAll') }}
       </el-button>
     </PageHeader>
 
@@ -12,50 +12,50 @@
     <div class="panel crawler">
       <div class="panel-head">
         <div class="left">
-          <span class="panel-title">自动抓取</span>
-          <span class="section-sub">平台自己驱动浏览器，逐个点开菜单与页签</span>
+          <span class="panel-title">{{ t('elements.crawlTitle') }}</span>
+          <span class="section-sub">{{ t('elements.crawlSub') }}</span>
         </div>
         <el-tag v-if="jobVisible" size="small" :type="statusTagType">{{ statusLabel }}</el-tag>
       </div>
       <div class="crawlform">
         <div class="cf">
-          <label>入口地址</label>
+          <label>{{ t('elements.entryUrl') }}</label>
           <el-input v-model="crawl.url" placeholder="http://127.0.0.1:9000" />
         </div>
         <div class="cf">
-          <label>登录账号</label>
-          <el-input v-model="crawl.username" placeholder="没有登录可留空" />
+          <label>{{ t('elements.loginUser') }}</label>
+          <el-input v-model="crawl.username" :placeholder="t('elements.optionalPh')" />
         </div>
         <div class="cf">
-          <label>登录密码</label>
-          <el-input v-model="crawlPwd" type="password" show-password placeholder="没有登录可留空" />
+          <label>{{ t('elements.loginPwd') }}</label>
+          <el-input v-model="crawlPwd" type="password" show-password :placeholder="t('elements.optionalPh')" />
         </div>
         <div class="cf narrow">
-          <label>最多页数</label>
+          <label>{{ t('elements.maxPages') }}</label>
           <el-input-number v-model="crawl.maxPages" :min="1" :max="100" controls-position="right" />
         </div>
         <div class="cf narrow">
-          <label>超时（秒）</label>
+          <label>{{ t('elements.timeoutSec') }}</label>
           <el-input-number v-model="crawl.timeoutSeconds" :min="30" :max="1800" :step="30" controls-position="right" />
         </div>
         <el-button type="primary" @click="startCrawl" :loading="starting" :disabled="jobStatus === 'running'">
-          <el-icon><VideoPlay /></el-icon>开始抓取
+          <el-icon><VideoPlay /></el-icon>{{ t('elements.startCrawl') }}
         </el-button>
       </div>
       <p class="panel-note" style="margin-top:10px">
-        有登录页会用上面的账号自动登录，然后像真人一样点击菜单 / 页签 / 按钮，把每个视图单独抓成一页。删除 / 退出 / 保存 / 提交这类危险按钮不会点。首次抓取要下载约 300MB 浏览器环境，建议超时设到 900 秒以上。
+        {{ t('elements.crawlNote') }}
       </p>
       <div v-if="startErr" class="callout danger" style="margin-top:10px">{{ startErr }}</div>
 
       <div v-if="jobVisible" class="jobpanel">
         <div class="jstats">
-          <div class="jstat"><b>{{ pagesDone }}</b><span>已抓页数 / 上限 {{ crawl.maxPages }}</span></div>
-          <div class="jstat"><b>{{ elementsDone }}</b><span>已入库元素</span></div>
-          <div class="jstat"><b>{{ elapsed }}</b><span>秒<template v-if="jobStatus === 'running'"> / 上限 {{ crawl.timeoutSeconds }}</template></span></div>
-          <el-button v-if="jobStatus === 'running'" size="small" type="danger" plain @click="stopCrawl">停止抓取</el-button>
+          <div class="jstat"><b>{{ pagesDone }}</b><span>{{ t('elements.pagesDone', { max: crawl.maxPages }) }}</span></div>
+          <div class="jstat"><b>{{ elementsDone }}</b><span>{{ t('elements.elementsDone') }}</span></div>
+          <div class="jstat"><b>{{ elapsed }}</b><span>{{ t('elements.seconds') }}<template v-if="jobStatus === 'running'"> {{ t('elements.limitSec', { n: crawl.timeoutSeconds }) }}</template></span></div>
+          <el-button v-if="jobStatus === 'running'" size="small" type="danger" plain @click="stopCrawl">{{ t('elements.stopCrawl') }}</el-button>
         </div>
         <div v-if="jobStatus === 'running'" class="jcurrent">
-          <span class="spin"></span>当前视图：<b>{{ currentView || currentUrl || '正在打开浏览器…' }}</b>
+          <span class="spin"></span>{{ t('elements.currentView') }}<b>{{ currentView || currentUrl || t('elements.openingBrowser') }}</b>
           <span v-if="currentView && currentUrl" class="dim">（{{ currentUrl }}）</span>
         </div>
         <div v-if="jobMessage" :class="['callout', jobStatus === 'error' ? 'danger' : 'plain']" style="margin-top:8px">{{ jobMessage }}</div>
@@ -70,8 +70,8 @@
       <div class="lib-layout">
         <aside class="lib-nav">
           <div class="navhead">
-            <span>网站导航</span>
-            <span class="dim">{{ pages.length }} 个视图</span>
+            <span>{{ t('elements.navHead') }}</span>
+            <span class="dim">{{ t('elements.viewCount', { n: pages.length }) }}</span>
           </div>
           <el-tree v-if="pages.length" ref="treeRef" :data="treeData" node-key="key"
                    :props="{ label: 'label', children: 'children' }" default-expand-all
@@ -83,8 +83,8 @@
           </el-tree>
           <div v-else class="empty" style="padding:26px 12px">
             <div class="art"><el-icon :size="20"><Grid /></el-icon></div>
-            <div class="t">还没有页面</div>
-            <div class="d">用上方自动抓取，或在目标页面打开浏览器插件同步。</div>
+            <div class="t">{{ t('elements.noPages') }}</div>
+            <div class="d">{{ t('elements.noPagesHint') }}</div>
           </div>
         </aside>
 
@@ -93,27 +93,27 @@
           <template v-if="sharedSel">
             <div class="detail-head">
               <div>
-                <div class="dcrumb">全局框架</div>
-                <div class="durl">{{ sharedSel.base }} · {{ sharedSel.count }} 个共有元素 · 只存一份，各视图默认不重复显示</div>
+                <div class="dcrumb">{{ t('elements.sharedTitle') }}</div>
+                <div class="durl">{{ sharedSel.base }} · {{ t('elements.sharedMeta', { n: sharedSel.count }) }}</div>
               </div>
             </div>
             <div class="genbar">
-              <div class="gfield"><label>页面类名</label><el-input v-model="pageName" placeholder="如 Layout" /></div>
-              <div class="gfield"><label>用例标题</label><el-input v-model="title" placeholder="留空自动生成" /></div>
+              <div class="gfield"><label>{{ t('elements.pageClass') }}</label><el-input v-model="pageName" :placeholder="t('elements.pageClassPh')" /></div>
+              <div class="gfield"><label>{{ t('elements.caseTitle') }}</label><el-input v-model="title" :placeholder="t('elements.caseTitlePh')" /></div>
               <el-button type="primary" :disabled="!selected.length" @click="generate">
-                <el-icon><MagicStick /></el-icon>用选中元素生成 UI 用例
+                <el-icon><MagicStick /></el-icon>{{ t('elements.genCaseShared') }}
               </el-button>
             </div>
             <div v-if="msg" :class="['callout', isErr ? 'danger' : 'plain']" style="margin:10px 0">{{ msg }}</div>
             <div v-for="g in regionGroups" :key="g.region" class="region-block">
-              <div class="region-title">{{ g.region }}<span class="dim"> · {{ g.elements.length }} 个元素</span></div>
+              <div class="region-title">{{ g.region }}<span class="dim">{{ t('elements.elemCountDot', { n: g.elements.length }) }}</span></div>
               <el-table :data="g.elements" size="small" :row-class-name="rowClass" @row-click="onRowClick" @selection-change="(s: any[]) => onGroupSelect(g.region, s)">
                 <el-table-column type="selection" width="44" />
                 <el-table-column label="#" width="52"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
-                <el-table-column label="说明（这是什么）" min-width="180"><template #default="s">{{ describe(s.row) }}</template></el-table-column>
-                <el-table-column label="元素名" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
-                <el-table-column label="最佳定位" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
-                <el-table-column label="状态" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? '有效' : '已失效' }}</el-tag></template></el-table-column>
+                <el-table-column :label="t('elements.colDesc')" min-width="180"><template #default="s">{{ describe(s.row) }}</template></el-table-column>
+                <el-table-column :label="t('elements.colName')" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
+                <el-table-column :label="t('elements.colBest')" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
+                <el-table-column :label="t('elements.colStatus')" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? t('elements.tagValid') : t('elements.tagInvalid') }}</el-tag></template></el-table-column>
               </el-table>
             </div>
           </template>
@@ -122,79 +122,79 @@
           <template v-else-if="currentPage">
             <div class="detail-head">
               <div>
-                <div class="dcrumb">{{ currentPage.name || currentPage.title || '未命名页面' }}</div>
-                <div class="durl">{{ currentPage.url }} · 本页内容 {{ ownCount }} 个元素<span v-if="sharedCount">（另有 {{ sharedCount }} 个全局元素已归入「全局框架」）</span><span v-if="currentPage.updated_at"> · 更新于 {{ currentPage.updated_at.slice(0, 19).replace('T', ' ') }}</span></div>
+                <div class="dcrumb">{{ currentPage.name || currentPage.title || t('elements.untitled') }}</div>
+                <div class="durl">{{ currentPage.url }} · {{ t('elements.ownCount', { n: ownCount }) }}<span v-if="sharedCount">{{ t('elements.sharedExtra', { n: sharedCount }) }}</span><span v-if="currentPage.updated_at">{{ t('elements.updatedAt', { at: currentPage.updated_at.slice(0, 19).replace('T', ' ') }) }}</span></div>
               </div>
-              <el-button size="small" type="danger" plain @click="removePage"><el-icon><Delete /></el-icon>删除此页</el-button>
+              <el-button size="small" type="danger" plain @click="removePage"><el-icon><Delete /></el-icon>{{ t('elements.removePage') }}</el-button>
             </div>
 
             <div v-if="stateGroup.length > 1" class="stateblock">
               <div class="state-tabs">
-                <span class="st-label">同页状态</span>
-                <button v-for="t in stateGroup" :key="t.id" class="st-btn"
-                        :class="{ on: t.id === currentPageId }" @click="selectPage(t.id)">
-                  {{ t.id === stateGroup[0].id ? '本页' : stateLabel(t) }}
+                <span class="st-label">{{ t('elements.samePageStates') }}</span>
+                <button v-for="st in stateGroup" :key="st.id" class="st-btn"
+                        :class="{ on: st.id === currentPageId }" @click="selectPage(st.id)">
+                  {{ st.id === stateGroup[0].id ? t('elements.thisPage') : stateLabel(st) }}
                 </button>
               </div>
-              <p class="state-note">弹窗打开时底层页面会被盖住，在这里切换查看本页与每个弹窗各自的截图。</p>
+              <p class="state-note">{{ t('elements.stateNote') }}</p>
             </div>
 
             <div v-if="currentPage.has_shot" class="shot-panel">
               <div class="shot-wrap">
-                <img v-if="shotUrl" :src="shotUrl" class="shot-img" alt="视图截图" />
+                <img v-if="shotUrl" :src="shotUrl" class="shot-img" :alt="t('elements.shotAlt')" />
                 <div v-for="m in markers" :key="m.id" class="marker" :class="{ active: m.id === activeId }"
                      :style="{ left: m.left + '%', top: m.top + '%' }" @click="activate(m.id, true)">{{ m.num }}</div>
               </div>
               <div class="shot-note">
-                抓取这一刻的页面截图，编号与下面列表一一对应：点图上的编号，或点列表里的行，就能确认某个元素是哪一个。
-                <span v-if="coveredCount">本视图另有 {{ coveredCount }} 个元素被弹窗遮挡（列表里已置灰、不打编号）。</span>
+                {{ t('elements.shotNote') }}
+                <span v-if="coveredCount">{{ t('elements.coveredNote', { n: coveredCount }) }}</span>
               </div>
             </div>
 
             <div class="genbar">
-              <div class="gfield"><label>页面类名</label><el-input v-model="pageName" placeholder="如 Login" /></div>
-              <div class="gfield"><label>用例标题</label><el-input v-model="title" placeholder="留空自动生成" /></div>
-              <div class="gfield narrow"><label>代码引擎</label>
+              <div class="gfield"><label>{{ t('elements.pageClass') }}</label><el-input v-model="pageName" :placeholder="t('elements.pageClassPhLogin')" /></div>
+              <div class="gfield"><label>{{ t('elements.caseTitle') }}</label><el-input v-model="title" :placeholder="t('elements.caseTitlePh')" /></div>
+              <div class="gfield narrow"><label>{{ t('elements.engine') }}</label>
                 <el-select v-model="genLanguage">
-                  <el-option label="TypeScript（Playwright）" value="ts" />
-                  <el-option label="Python（pytest）" value="py" />
+                  <el-option :label="t('elements.engineTs')" value="ts" />
+                  <el-option :label="t('elements.enginePy')" value="py" />
                 </el-select>
               </div>
-              <div class="gswitch"><span>显示全局元素</span><el-switch v-model="includeShared" /></div>
+              <div class="gswitch"><span>{{ t('elements.showShared') }}</span><el-switch v-model="includeShared" /></div>
               <el-button type="primary" :disabled="!selected.length" @click="generate">
-                <el-icon><MagicStick /></el-icon>用选中元素生成
+                <el-icon><MagicStick /></el-icon>{{ t('elements.genSelected') }}
               </el-button>
-              <el-button @click="generateWholePage">整页生成用例</el-button>
+              <el-button @click="generateWholePage">{{ t('elements.genWholePage') }}</el-button>
             </div>
             <div v-if="msg" :class="['callout', isErr ? 'danger' : 'plain']" style="margin:10px 0">{{ msg }}</div>
 
             <div v-for="g in regionGroups" :key="g.region" class="region-block">
-              <div class="region-title">{{ g.region }}<span class="dim"> · {{ g.elements.length }} 个元素</span></div>
+              <div class="region-title">{{ g.region }}<span class="dim">{{ t('elements.elemCountDot', { n: g.elements.length }) }}</span></div>
               <el-table :data="g.elements" size="small" :row-class-name="rowClass" @row-click="onRowClick" @selection-change="(s: any[]) => onGroupSelect(g.region, s)">
                 <el-table-column type="selection" width="44" />
                 <el-table-column label="#" width="52"><template #default="s"><span class="num-badge">{{ numOf(s.row.id) }}</span></template></el-table-column>
-                <el-table-column label="说明（这是什么）" min-width="180">
+                <el-table-column :label="t('elements.colDesc')" min-width="180">
                   <template #default="s">
                     <span :id="'elrow-' + s.row.id">{{ describe(s.row) }}</span>
-                    <el-tag v-if="s.row.covered" size="small" type="info" style="margin-left:6px">被弹窗遮挡</el-tag>
+                    <el-tag v-if="s.row.covered" size="small" type="info" style="margin-left:6px">{{ t('elements.tagCovered') }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="元素名" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
-                <el-table-column label="最佳定位" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
-                <el-table-column label="状态" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? '有效' : '已失效' }}</el-tag></template></el-table-column>
+                <el-table-column :label="t('elements.colName')" min-width="130"><template #default="s">{{ s.row.name }}</template></el-table-column>
+                <el-table-column :label="t('elements.colBest')" min-width="220"><template #default="s"><span class="mono">{{ best(s.row) }}</span></template></el-table-column>
+                <el-table-column :label="t('elements.colStatus')" width="92"><template #default="s"><el-tag size="small" :type="s.row.status === 'valid' ? 'success' : 'info'">{{ s.row.status === 'valid' ? t('elements.tagValid') : t('elements.tagInvalid') }}</el-tag></template></el-table-column>
               </el-table>
             </div>
             <div v-if="!detailRows.length" class="empty">
               <div class="art"><el-icon :size="20"><Grid /></el-icon></div>
-              <div class="t">这个页面还没有内容元素</div>
-              <div class="d">可能只有全局框架元素，打开上方「显示全局元素」看看。</div>
+              <div class="t">{{ t('elements.emptyTitle') }}</div>
+              <div class="d">{{ t('elements.emptyHint') }}</div>
             </div>
           </template>
 
           <div v-else class="empty">
             <div class="art"><el-icon :size="22"><Grid /></el-icon></div>
-            <div class="t">从左侧选一个视图</div>
-            <div class="d">选中后这里会显示该视图的截图、元素列表与生成入口。</div>
+            <div class="t">{{ t('elements.pickView') }}</div>
+            <div class="d">{{ t('elements.pickViewHint') }}</div>
           </div>
         </section>
       </div>
@@ -207,6 +207,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { api, getToken, fetchPageShot } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Key, Delete, VideoPlay, MagicStick, Grid } from '@element-plus/icons-vue'
 const route = useRoute(); const router = useRouter()

@@ -1,67 +1,67 @@
 <template>
   <div>
-    <PageHeader crumb="准备资产 · 数据工厂" title="测试数据工厂"
-      sub="本地规则造数，全部虚构数据（199 号段、example.com 邮箱）。每批带 run 标记，执行完可按批次清理。">
+    <PageHeader :crumb="t('testdata.crumb')" :title="t('testdata.title')"
+      :sub="t('testdata.sub')">
     </PageHeader>
 
     <div class="cols">
       <div class="panel">
-        <div class="panel-head"><div class="left"><span class="panel-title">生成配置</span></div></div>
+        <div class="panel-head"><div class="left"><span class="panel-title">{{ t('testdata.genConfig') }}</span></div></div>
         <el-form label-position="top">
-          <el-form-item label="数据类型">
+          <el-form-item :label="t('testdata.dataKind')">
             <div class="kinds">
               <button v-for="k in kinds" :key="k.key" class="kind" :class="{ on: kind === k.key }" @click="kind = k.key">
-                <el-icon><component :is="k.icon" /></el-icon><b>{{ k.name }}</b><i>{{ k.desc }}</i>
+                <el-icon><component :is="k.icon" /></el-icon><b>{{ t(k.name) }}</b><i>{{ t(k.desc) }}</i>
               </button>
             </div>
           </el-form-item>
           <div class="formgrid">
-            <el-form-item label="数量"><el-input-number v-model="count" :min="1" :max="500" style="width:100%" /></el-form-item>
-            <el-form-item label="run 标记"><el-input v-model="runId" placeholder="留空自动生成" /></el-form-item>
+            <el-form-item :label="t('testdata.count')"><el-input-number v-model="count" :min="1" :max="500" style="width:100%" /></el-form-item>
+            <el-form-item :label="t('testdata.runTag')"><el-input v-model="runId" :placeholder="t('testdata.runTagPh')" /></el-form-item>
           </div>
           <el-button type="primary" size="large" style="width:100%" :loading="busy" @click="generate">
-            <el-icon><MagicStick /></el-icon>生成一批数据
+            <el-icon><MagicStick /></el-icon>{{ t('testdata.generate') }}
           </el-button>
           <div v-if="msg" class="callout" :class="isErr ? 'danger' : 'plain'" style="margin-top:12px">{{ msg }}</div>
-          <p class="panel-note" style="margin-top:12px">造出的数据不会写进你的被测系统，只作为用例参数与断言素材；清理按批次进行。</p>
+          <p class="panel-note" style="margin-top:12px">{{ t('testdata.genNote') }}</p>
         </el-form>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <div class="left"><span class="panel-title">数据预览</span></div>
+          <div class="left"><span class="panel-title">{{ t('testdata.previewHead') }}</span></div>
           <el-tag v-if="preview" size="small" type="info">JSON</el-tag>
         </div>
         <pre v-if="preview" class="preview">{{ preview }}</pre>
         <div v-else class="empty">
           <div class="art"><el-icon :size="22"><Coin /></el-icon></div>
-          <div class="t">还没有数据</div>
-          <div class="d">左侧选类型与数量，生成后在「已生成批次」里查看。</div>
+          <div class="t">{{ t('testdata.emptyPreviewTitle') }}</div>
+          <div class="d">{{ t('testdata.emptyPreviewDesc') }}</div>
         </div>
       </div>
     </div>
 
     <div class="panel" style="margin-top:18px">
       <div class="panel-head">
-        <div class="left"><span class="panel-title">已生成批次</span><span class="section-sub">{{ batches.length }} 批</span></div>
+        <div class="left"><span class="panel-title">{{ t('testdata.batchesHead') }}</span><span class="section-sub">{{ t('testdata.batchesCount', { n: batches.length }) }}</span></div>
       </div>
       <el-table :data="batches" size="small" v-if="batches.length">
-        <el-table-column label="批次" width="84"><template #default="s"><span class="chip">#{{ s.row.id }}</span></template></el-table-column>
-        <el-table-column label="类型" width="100"><template #default="s"><span class="chip">{{ kindName(s.row.kind) }}</span></template></el-table-column>
-        <el-table-column label="run 标记" min-width="200"><template #default="s"><span class="mono">{{ s.row.run_id }}</span></template></el-table-column>
-        <el-table-column label="条数" width="80" align="center"><template #default="s"><b>{{ s.row.count }}</b></template></el-table-column>
-        <el-table-column label="时间" width="170"><template #default="s"><span class="dim">{{ fmtTime(s.row.created_at) }}</span></template></el-table-column>
+        <el-table-column :label="t('testdata.colBatch')" width="84"><template #default="s"><span class="chip">#{{ s.row.id }}</span></template></el-table-column>
+        <el-table-column :label="t('testdata.colKind')" width="100"><template #default="s"><span class="chip">{{ kindName(s.row.kind) }}</span></template></el-table-column>
+        <el-table-column :label="t('testdata.runTag')" min-width="200"><template #default="s"><span class="mono">{{ s.row.run_id }}</span></template></el-table-column>
+        <el-table-column :label="t('testdata.colRows')" width="80" align="center"><template #default="s"><b>{{ s.row.count }}</b></template></el-table-column>
+        <el-table-column :label="t('testdata.colTime')" width="170"><template #default="s"><span class="dim">{{ fmtTime(s.row.created_at) }}</span></template></el-table-column>
         <el-table-column label="" width="170" align="right">
           <template #default="s">
-            <el-button size="small" @click="view(s.row.id)">查看</el-button>
-            <el-button size="small" type="danger" plain @click="cleanup(s.row.id)">清理</el-button>
+            <el-button size="small" @click="view(s.row.id)">{{ t('testdata.view') }}</el-button>
+            <el-button size="small" type="danger" plain @click="cleanup(s.row.id)">{{ t('testdata.cleanup') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
       <div v-else class="empty">
         <div class="art"><el-icon :size="22"><Coin /></el-icon></div>
-        <div class="t">还没有造数批次</div>
-        <div class="d">生成一批后这里会记录 run 标记，便于执行完精确清理。</div>
+        <div class="t">{{ t('testdata.emptyBatchesTitle') }}</div>
+        <div class="d">{{ t('testdata.emptyBatchesDesc') }}</div>
       </div>
     </div>
   </div>
@@ -71,6 +71,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import { fmtTime } from '../status'
 import PageHeader from '../components/PageHeader.vue'
 import { Coin, MagicStick, User, ShoppingCart, Goods, Location } from '@element-plus/icons-vue'
@@ -80,12 +81,12 @@ const kind = ref('user'); const count = ref(10); const runId = ref('')
 const batches = ref<any[]>([]); const msg = ref(''); const isErr = ref(false); const preview = ref('')
 const busy = ref(false)
 const kinds = [
-  { key: 'user', name: '用户', desc: '手机 199 号段', icon: User },
-  { key: 'order', name: '订单', desc: '金额 / 状态', icon: ShoppingCart },
-  { key: 'product', name: '商品', desc: 'SKU / 价格', icon: Goods },
-  { key: 'address', name: '地址', desc: '省市区', icon: Location },
+  { key: 'user', name: 'testdata.kindUser', desc: 'testdata.kindUserDesc', icon: User },
+  { key: 'order', name: 'testdata.kindOrder', desc: 'testdata.kindOrderDesc', icon: ShoppingCart },
+  { key: 'product', name: 'testdata.kindProduct', desc: 'testdata.kindProductDesc', icon: Goods },
+  { key: 'address', name: 'testdata.kindAddress', desc: 'testdata.kindAddressDesc', icon: Location },
 ]
-function kindName(k: string) { return (kinds.find((x) => x.key === k) || { name: k }).name }
+function kindName(k: string) { return t((kinds.find((x) => x.key === k) || { name: k }).name) }
 async function load() { const r = await api.testdataList(pid); batches.value = r.batches }
 async function generate() {
   busy.value = true

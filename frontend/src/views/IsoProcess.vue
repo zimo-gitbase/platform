@@ -1,93 +1,93 @@
 <template>
   <div>
-    <PageHeader title="ISO 过程" crumb="质量结论 · ISO 过程" :back="`/report/${pid}`">
-      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>刷新</el-button>
-      <el-button type="primary" :disabled="!plan" @click="download"><el-icon><Download /></el-icon>下载测试计划</el-button>
-      <el-button @click="openImport"><el-icon><Upload /></el-icon>导入 JUnit</el-button>
+    <PageHeader :title="t('iso.title')" :crumb="t('iso.crumb')" :back="`/report/${pid}`">
+      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>{{ t('common.refresh') }}</el-button>
+      <el-button type="primary" :disabled="!plan" @click="download"><el-icon><Download /></el-icon>{{ t('iso.btnDownloadPlan') }}</el-button>
+      <el-button @click="openImport"><el-icon><Upload /></el-icon>{{ t('iso.btnImportJunit') }}</el-button>
     </PageHeader>
 
     <div v-if="plan" class="panel">
-      <div class="sb-h">测试计划（{{ plan.standard }}）</div>
+      <div class="sb-h">{{ t('iso.planHead', { std: plan.standard }) }}</div>
       <div class="sum">
-        <div class="sc"><b>{{ plan.scope.requirements }}</b><span>需求</span></div>
-        <div class="sc"><b>{{ plan.scope.testcases }}</b><span>用例</span></div>
-        <div class="sc"><b>{{ plan.scope.executions }}</b><span>执行</span></div>
-        <div class="sc"><b>{{ plan.scope.platforms.join(' / ') || '—' }}</b><span>平台</span></div>
+        <div class="sc"><b>{{ plan.scope.requirements }}</b><span>{{ t('iso.statRequirements') }}</span></div>
+        <div class="sc"><b>{{ plan.scope.testcases }}</b><span>{{ t('iso.colCases') }}</span></div>
+        <div class="sc"><b>{{ plan.scope.executions }}</b><span>{{ t('iso.statExecutions') }}</span></div>
+        <div class="sc"><b>{{ plan.scope.platforms.join(' / ') || '—' }}</b><span>{{ t('iso.statPlatforms') }}</span></div>
       </div>
 
-      <div class="sb-h" style="margin-top:18px">测试级别</div>
+      <div class="sb-h" style="margin-top:18px">{{ t('iso.levelsHead') }}</div>
       <el-table :data="plan.levels" size="small">
-        <el-table-column prop="level" label="级别" width="120" />
-        <el-table-column label="覆盖" width="110">
+        <el-table-column prop="level" :label="t('iso.colLevel')" width="120" />
+        <el-table-column :label="t('iso.colCoverage')" width="110">
           <template #default="s">
             <el-tag size="small" :type="s.row.covered ? 'success' : 'danger'" effect="light">
-              {{ s.row.covered ? '已覆盖' : '缺口' }}
+              {{ s.row.covered ? t('iso.covered') : t('iso.gap') }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="evidence" label="依据" min-width="320" show-overflow-tooltip />
+        <el-table-column prop="evidence" :label="t('iso.colEvidence')" min-width="320" show-overflow-tooltip />
       </el-table>
 
       <div class="grid2">
         <div>
-          <div class="sb-h" style="margin-top:18px">入口准则</div>
+          <div class="sb-h" style="margin-top:18px">{{ t('iso.entryCriteriaHead') }}</div>
           <ul class="crit"><li v-for="x in plan.entry_criteria" :key="x">{{ x }}</li></ul>
         </div>
         <div>
-          <div class="sb-h" style="margin-top:18px">出口准则</div>
+          <div class="sb-h" style="margin-top:18px">{{ t('iso.exitCriteriaHead') }}</div>
           <ul class="crit"><li v-for="x in plan.exit_criteria" :key="x">{{ x }}</li></ul>
         </div>
       </div>
 
-      <div class="sb-h" style="margin-top:18px">风险（前 8）</div>
+      <div class="sb-h" style="margin-top:18px">{{ t('iso.risksHead') }}</div>
       <div v-if="plan.risks.length" class="risklist">
         <div v-for="r in plan.risks" :key="r.requirement" class="riskrow">
           <b>{{ r.requirement }}</b><span class="dim">{{ r.score }}</span>
           <span class="dim">{{ (r.reasons || []).join('；') }}</span>
         </div>
       </div>
-      <p v-else class="dim">暂无风险排序数据。</p>
+      <p v-else class="dim">{{ t('iso.risksEmpty') }}</p>
 
-      <div class="sb-h" style="margin-top:18px">已导入的测试级别报告（{{ runs.length }}）</div>
-      <el-table :data="runs" size="small" empty-text="还没有导入单元/集成报告">
-        <el-table-column prop="level_label" label="级别" width="90" />
-        <el-table-column prop="total" label="用例" width="80" />
-        <el-table-column prop="passed" label="通过" width="80" />
-        <el-table-column prop="failed" label="失败" width="80" />
-        <el-table-column prop="skipped" label="跳过" width="80" />
-        <el-table-column label="时间" width="190">
+      <div class="sb-h" style="margin-top:18px">{{ t('iso.runsHead', { n: runs.length }) }}</div>
+      <el-table :data="runs" size="small" :empty-text="t('iso.emptyRuns')">
+        <el-table-column prop="level_label" :label="t('iso.colLevel')" width="90" />
+        <el-table-column prop="total" :label="t('iso.colCases')" width="80" />
+        <el-table-column prop="passed" :label="t('iso.colPassed')" width="80" />
+        <el-table-column prop="failed" :label="t('iso.colFailed')" width="80" />
+        <el-table-column prop="skipped" :label="t('iso.colSkipped')" width="80" />
+        <el-table-column :label="t('iso.colTime')" width="190">
           <template #default="s">{{ (s.row.created_at || '').replace('T', ' ').slice(0, 19) }}</template>
         </el-table-column>
       </el-table>
     </div>
 
-    <el-dialog v-model="importDlg" title="导入 JUnit 报告" width="640px">
+    <el-dialog v-model="importDlg" :title="t('iso.dlgTitle')" width="640px">
       <div class="row" style="gap:10px;margin-bottom:10px">
         <el-select v-model="level" style="width:160px">
-          <el-option label="单元测试" value="unit" />
-          <el-option label="集成测试" value="integration" />
+          <el-option :label="t('iso.levelUnit')" value="unit" />
+          <el-option :label="t('iso.levelIntegration')" value="integration" />
         </el-select>
-        <span class="dim" style="font-size:12px">仅接受 JUnit XML（≤5MB），禁止 DOCTYPE/ENTITY。</span>
+        <span class="dim" style="font-size:12px">{{ t('iso.importHint') }}</span>
       </div>
-      <el-input v-model="xml" type="textarea" :rows="10" placeholder="粘贴 JUnit XML…" />
+      <el-input v-model="xml" type="textarea" :rows="10" :placeholder="t('iso.xmlPh')" />
       <div v-if="importMsg" class="hintbox" style="margin-top:10px;font-size:12px">{{ importMsg }}</div>
       <template #footer>
-        <el-button @click="importDlg = false">取消</el-button>
-        <el-button type="primary" :loading="importBusy" @click="doImport">导入</el-button>
+        <el-button @click="importDlg = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="importBusy" @click="doImport">{{ t('iso.btnImport') }}</el-button>
       </template>
     </el-dialog>
 
     <div v-if="audit" class="panel" style="margin-top:16px">
-      <div class="sb-h">过程审计（支持 {{ audit.summary.supported }} / 部分 {{ audit.summary.partial }} / 缺口 {{ audit.summary.missing }}）</div>
+      <div class="sb-h">{{ t('iso.auditHead', { s: audit.summary.supported, p: audit.summary.partial, m: audit.summary.missing }) }}</div>
       <el-table :data="audit.rows" size="small">
-        <el-table-column prop="clause" label="过程" width="170" />
-        <el-table-column prop="item" label="条款" width="170" />
-        <el-table-column label="状态" width="90">
+        <el-table-column prop="clause" :label="t('iso.colProcess')" width="170" />
+        <el-table-column prop="item" :label="t('iso.colClause')" width="170" />
+        <el-table-column :label="t('iso.colStatus')" width="90">
           <template #default="s">
             <el-tag size="small" :type="tag(s.row.status)" effect="light">{{ label(s.row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="evidence" label="证据 / 缺口" min-width="340" show-overflow-tooltip />
+        <el-table-column prop="evidence" :label="t('iso.colGapEvidence')" min-width="340" show-overflow-tooltip />
       </el-table>
       <p class="dim" style="margin-top:8px;font-size:11.5px">{{ audit.note }}</p>
     </div>
@@ -98,6 +98,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Refresh, Download } from '@element-plus/icons-vue'
 

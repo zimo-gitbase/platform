@@ -1,41 +1,41 @@
 <template>
   <div>
-    <PageHeader title="项目成员" crumb="概览 · 项目成员" :back="`/report/${pid}`">
-      <el-tag v-if="owner" size="large" effect="plain">Owner：{{ owner }}</el-tag>
+    <PageHeader :title="t('members.title')" :crumb="t('members.crumb')" :back="`/report/${pid}`">
+      <el-tag v-if="owner" size="large" effect="plain">{{ t('members.ownerTag', { n: owner }) }}</el-tag>
     </PageHeader>
 
     <div class="panel">
-      <div class="sb-h">成员（{{ members.length }}）</div>
+      <div class="sb-h">{{ t('members.total', { n: members.length }) }}</div>
       <el-table :data="members" size="small">
-        <el-table-column prop="username" label="用户" min-width="160" />
-        <el-table-column label="角色" width="150">
+        <el-table-column prop="username" :label="t('members.colUser')" min-width="160" />
+        <el-table-column :label="t('members.colRole')" width="150">
           <template #default="s">
             <el-tag size="small" :type="s.row.role === 'owner' ? 'success' : 'info'" effect="light">
               {{ roleLabel(s.row.role) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="120">
+        <el-table-column :label="t('common.actions')" width="120">
           <template #default="s">
             <el-button size="small" text type="danger" :disabled="!canManage || s.row.role === 'owner'"
-                       @click="remove(s.row)">移除</el-button>
+                       @click="remove(s.row)">{{ t('members.btnRemove') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <p v-if="!canManage" class="dim" style="margin-top:10px">只有 Owner/管理员可以管理成员。</p>
+      <p v-if="!canManage" class="dim" style="margin-top:10px">{{ t('members.manageHint') }}</p>
     </div>
 
     <div v-if="canManage" class="panel" style="margin-top:16px">
-      <div class="sb-h">添加成员</div>
+      <div class="sb-h">{{ t('members.addTitle') }}</div>
       <div class="addrow">
-        <el-input v-model="username" placeholder="用户名（如 qa-review）" @keyup.enter="add" />
+        <el-input v-model="username" :placeholder="t('members.usernamePh')" @keyup.enter="add" />
         <el-select v-model="role" style="width:140px">
-          <el-option label="管理员" value="admin" />
-          <el-option label="测试" value="tester" />
-          <el-option label="开发" value="developer" />
-          <el-option label="只读" value="viewer" />
+          <el-option :label="t('members.roleAdmin')" value="admin" />
+          <el-option :label="t('members.roleTester')" value="tester" />
+          <el-option :label="t('members.roleDeveloper')" value="developer" />
+          <el-option :label="t('members.roleViewer')" value="viewer" />
         </el-select>
-        <el-button type="primary" :loading="busy" @click="add">添加 / 更新</el-button>
+        <el-button type="primary" :loading="busy" @click="add">{{ t('members.btnAdd') }}</el-button>
       </div>
       <div v-if="msg" class="hintbox" style="margin-top:10px;font-size:12px">{{ msg }}</div>
     </div>
@@ -46,6 +46,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 
 const route = useRoute()
@@ -59,7 +60,13 @@ const busy = ref(false)
 const msg = ref('')
 
 function roleLabel(r: string) {
-  return ({ owner: 'Owner', admin: '管理员', tester: '测试', developer: '开发', viewer: '只读' } as any)[r] || r
+  return ({
+    owner: t('members.roleOwner'),
+    admin: t('members.roleAdmin'),
+    tester: t('members.roleTester'),
+    developer: t('members.roleDeveloper'),
+    viewer: t('members.roleViewer'),
+  } as any)[r] || r
 }
 async function load() {
   const r = await api.projectMembers(pid.value)

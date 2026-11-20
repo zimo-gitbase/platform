@@ -1,59 +1,59 @@
 <template>
   <div>
-    <PageHeader crumb="准备资产 · 接口发现" title="接口发现"
-      sub="粘贴 OpenAPI 文档或源码片段，自动解析出接口清单，再一键生成接口用例与代码。契约快照会盯住破坏性变更，Fuzz 会自己造边界输入。">
-      <span class="chip" v-if="apis.length"><el-icon><Connection /></el-icon>已发现 {{ apis.length }} 个接口</span>
+    <PageHeader :crumb="t('discovery.crumb')" :title="t('discovery.title')"
+      :sub="t('discovery.sub')">
+      <span class="chip" v-if="apis.length"><el-icon><Connection /></el-icon>{{ t('discovery.foundChip', { n: apis.length }) }}</span>
     </PageHeader>
 
     <div class="panel tabs-panel">
       <el-tabs v-model="tab">
         <!-- ============ 发现 ============ -->
-        <el-tab-pane label="接口发现" name="discover">
+        <el-tab-pane :label="t('discovery.title')" name="discover">
           <div class="split">
             <div class="split-form">
               <div class="field">
-                <label>OpenAPI 文档（JSON）</label>
+                <label>{{ t('discovery.openapiLabel') }}</label>
                 <el-input v-model="openapi" type="textarea" :rows="7"
                           placeholder='{"paths": {"/users": {"get": {"summary": "用户列表"}}}}' />
-                <p class="hint">从 Swagger 导出或直接粘贴 openapi.json 内容。</p>
+                <p class="hint">{{ t('discovery.openapiHint') }}</p>
               </div>
               <div class="field">
-                <label>或：被测项目源码片段</label>
+                <label>{{ t('discovery.sourceLabel') }}</label>
                 <el-input v-model="source" type="textarea" :rows="5"
                           placeholder="@app.get('/orders') 或 Django path('orders/', ...)" />
               </div>
               <div class="field">
-                <label>或：扫描服务端代码目录（多语言多框架）</label>
+                <label>{{ t('discovery.scanLabel') }}</label>
                 <div class="row" style="gap:8px">
                   <el-input v-model="scanPath" placeholder="/Users/mac/projects/your-app" style="flex:1" @keyup.enter="runScan" />
-                  <el-button :loading="scanning" @click="runScan"><el-icon><FolderOpened /></el-icon>扫描目录</el-button>
+                  <el-button :loading="scanning" @click="runScan"><el-icon><FolderOpened /></el-icon>{{ t('discovery.scanBtn') }}</el-button>
                 </div>
-                <p class="hint">只读扫描，支持 Flask/FastAPI/Django、Express/Koa/Fastify/Nest、Spring、Gin/Echo、Laravel、Rails、ASP.NET、Actix 等。</p>
+                <p class="hint">{{ t('discovery.scanHint') }}</p>
                 <div v-if="scanMeta" class="scanmeta">
-                  <span class="chip">扫描 {{ scanMeta.files_scanned }} 个文件</span>
+                  <span class="chip">{{ t('discovery.scanFiles', { n: scanMeta.files_scanned }) }}</span>
                   <span class="chip" v-for="(n, f) in scanMeta.frameworks" :key="f">{{ f }} · {{ n }}</span>
                   <span class="chip">{{ scanMeta.duration_ms }}ms</span>
                 </div>
               </div>
               <div class="field inline">
-                <label>代码引擎</label>
+                <label>{{ t('discovery.engineLabel') }}</label>
                 <el-select v-model="genLanguage" style="width:250px">
-                  <el-option label="TypeScript（Playwright · 三层断言）" value="ts" />
-                  <el-option label="Python（pytest + requests · 旧引擎）" value="py" />
+                  <el-option :label="t('discovery.engineTs')" value="ts" />
+                  <el-option :label="t('discovery.enginePy')" value="py" />
                 </el-select>
               </div>
-              <p class="hint" style="margin-top:-6px">TS 接口用例带状态 / 结构 / 语义三层断言，由 TS 执行服务运行；OpenAPI 里声明的响应字段会生成结构校验。</p>
+              <p class="hint" style="margin-top:-6px">{{ t('discovery.engineHint') }}</p>
               <div class="actions">
-                <el-button type="primary" @click="runDiscover"><el-icon><Search /></el-icon>开始发现</el-button>
-                <el-button type="success" :disabled="!apis.length" @click="genCases"><el-icon><MagicStick /></el-icon>由发现接口生成用例</el-button>
+                <el-button type="primary" @click="runDiscover"><el-icon><Search /></el-icon>{{ t('discovery.runDiscover') }}</el-button>
+                <el-button type="success" :disabled="!apis.length" @click="genCases"><el-icon><MagicStick /></el-icon>{{ t('discovery.genCases') }}</el-button>
               </div>
               <div v-if="msg" class="callout" style="margin-top:14px"><el-icon class="ico"><CircleCheck /></el-icon>{{ msg }}</div>
             </div>
 
             <div class="split-list">
               <div class="list-head">
-                <span class="section-title">已发现接口</span>
-                <span class="section-sub">{{ apis.length ? apis.length + ' 个' : '等待发现' }}</span>
+                <span class="section-title">{{ t('discovery.listHead') }}</span>
+                <span class="section-sub">{{ apis.length ? t('discovery.listCount', { n: apis.length }) : t('discovery.listWaiting') }}</span>
               </div>
               <div v-if="apis.length" class="apilist">
                 <div v-for="a in apis" :key="a.method + a.path" class="apirow">
@@ -71,32 +71,32 @@
               </div>
               <div v-else class="empty">
                 <div class="art"><el-icon :size="22"><Connection /></el-icon></div>
-                <div class="t">还没有接口</div>
-                <div class="d">左侧粘贴 OpenAPI 或源码，点「开始发现」。</div>
+                <div class="t">{{ t('discovery.emptyApiTitle') }}</div>
+                <div class="d">{{ t('discovery.emptyApiDesc') }}</div>
               </div>
             </div>
           </div>
         </el-tab-pane>
 
         <!-- ============ 契约 ============ -->
-        <el-tab-pane label="契约快照" name="contract">
+        <el-tab-pane :label="t('discovery.tabContract')" name="contract">
           <div v-if="contractInfo" class="callout" :class="contractInfo.breaking.length ? 'danger' : 'plain'" style="margin-bottom:16px">
             <el-icon class="ico"><WarningFilled v-if="contractInfo.breaking.length" /><CircleCheck v-else /></el-icon>
             <div>
-              <b>契约快照 v{{ contractInfo.version_no }} 已保存<template v-if="contractInfo.breaking.length">，检出 {{ contractInfo.breaking.length }} 处破坏性变更</template></b>
+              <b>{{ t('discovery.contractSaved', { n: contractInfo.version_no }) }}<template v-if="contractInfo.breaking.length">{{ t('discovery.contractBreaking', { n: contractInfo.breaking.length }) }}</template></b>
               <div v-for="b in contractInfo.breaking" :key="b.text">⛔ {{ b.text }}</div>
               <div v-for="c in contractInfo.compatible" :key="c.text" class="dim">＋ {{ c.text }}</div>
               <div v-if="contractInfo.affected_cases?.length" style="margin-top:4px">
-                受影响用例：<span v-for="a in contractInfo.affected_cases" :key="a.case_id" class="chip" style="margin-right:6px">{{ a.code }}（{{ a.reason }}）</span>
+                {{ t('discovery.affectedCases') }}<span v-for="a in contractInfo.affected_cases" :key="a.case_id" class="chip" style="margin-right:6px">{{ a.code }}（{{ a.reason }}）</span>
               </div>
             </div>
           </div>
           <template v-if="contract && contract.snapshots.length">
-            <p class="panel-note" style="margin-bottom:12px">每次导入 OpenAPI 自动存一版快照并与上一版比对：删接口、删响应字段、改字段类型会被判为破坏性变更并定位受影响用例。</p>
+            <p class="panel-note" style="margin-bottom:12px">{{ t('discovery.contractNote') }}</p>
             <el-table :data="contract.snapshots" size="small">
-              <el-table-column label="版本" width="92"><template #default="s"><span class="chip">v{{ s.row.version_no }}</span></template></el-table-column>
-              <el-table-column prop="endpoints" label="接口数" width="100" />
-              <el-table-column prop="created_at" label="保存时间" />
+              <el-table-column :label="t('discovery.colVersion')" width="92"><template #default="s"><span class="chip">v{{ s.row.version_no }}</span></template></el-table-column>
+              <el-table-column prop="endpoints" :label="t('discovery.colEndpoints')" width="100" />
+              <el-table-column prop="created_at" :label="t('discovery.colSavedAt')" />
             </el-table>
             <div v-if="contract.latest_diff?.breaking.length" class="callout danger" style="margin-top:14px">
               <el-icon class="ico"><WarningFilled /></el-icon>
@@ -105,121 +105,121 @@
           </template>
           <div v-else class="empty">
             <div class="art"><el-icon :size="22"><Document /></el-icon></div>
-            <div class="t">还没有契约快照</div>
-            <div class="d">到「接口发现」导入一次 OpenAPI，这里会自动生成第一版快照。</div>
+            <div class="t">{{ t('discovery.emptyContractTitle') }}</div>
+            <div class="d">{{ t('discovery.emptyContractDesc') }}</div>
           </div>
         </el-tab-pane>
 
         <!-- ============ Fuzz ============ -->
-        <el-tab-pane label="接口 Fuzz" name="fuzz">
+        <el-tab-pane :label="t('discovery.tabFuzz')" name="fuzz">
           <div class="callout plain" style="margin-bottom:16px">
             <el-icon class="ico"><InfoFilled /></el-icon>
-            <span>用最近一份契约快照驱动 Schemathesis，对真实服务自动生成边界 / 异常输入并校验状态码与响应结构。目标须命中白名单或为本机 / 内网；失败里只有 5xx 崩溃类自动建缺陷，其余进报告分诊。</span>
+            <span>{{ t('discovery.fuzzNote') }}</span>
           </div>
           <div class="toolbar">
             <div class="field" style="margin:0;flex:1;max-width:340px">
-              <label>被测地址</label>
+              <label>{{ t('discovery.baseUrlLabel') }}</label>
               <el-input v-model="fuzzBase" placeholder="http://127.0.0.1:8000" />
             </div>
             <div class="field" style="margin:0">
-              <label>每接口样例</label>
+              <label>{{ t('discovery.examplesLabel') }}</label>
               <el-input-number v-model="fuzzExamples" :min="1" :max="200" />
             </div>
-            <el-button type="primary" :loading="fuzzRunning" @click="runFuzz"><el-icon><VideoPlay /></el-icon>开始 Fuzz</el-button>
-            <el-button v-if="fuzzLatest && fuzzLatest.status === 'running'" type="warning" plain :loading="fuzzCancelling" @click="cancelFuzz">取消</el-button>
+            <el-button type="primary" :loading="fuzzRunning" @click="runFuzz"><el-icon><VideoPlay /></el-icon>{{ t('discovery.runFuzz') }}</el-button>
+            <el-button v-if="fuzzLatest && fuzzLatest.status === 'running'" type="warning" plain :loading="fuzzCancelling" @click="cancelFuzz">{{ t('common.cancel') }}</el-button>
           </div>
           <div v-if="fuzzErr" class="callout danger" style="margin-top:12px"><el-icon class="ico"><WarningFilled /></el-icon>{{ fuzzErr }}</div>
           <div v-if="fuzzLatest" class="result-block">
             <div class="row" style="gap:12px;margin-bottom:10px">
               <el-tag :type="fuzzLatest.status === 'passed' ? 'success' : fuzzLatest.status === 'skipped' ? 'info' : 'danger'">{{ fuzzLatest.status }}</el-tag>
-              <span class="chip">快照 v{{ fuzzLatest.spec_version }}</span>
-              <span class="ink2">检查 <b>{{ fuzzLatest.summary.tests || 0 }}</b> · 失败 <b>{{ fuzzLatest.summary.failures || 0 }}</b></span>
-              <span v-if="fuzzLatest.defect_codes.length" class="err">5xx 已建缺陷：{{ fuzzLatest.defect_codes.join('、') }}</span>
+              <span class="chip">{{ t('discovery.snapshotChip', { n: fuzzLatest.spec_version }) }}</span>
+              <span class="ink2">{{ t('discovery.check') }} <b>{{ fuzzLatest.summary.tests || 0 }}</b> · {{ t('discovery.failed') }} <b>{{ fuzzLatest.summary.failures || 0 }}</b></span>
+              <span v-if="fuzzLatest.defect_codes.length" class="err">{{ t('discovery.defectsCreated', { codes: fuzzLatest.defect_codes.join(t('discovery.listSep')) }) }}</span>
             </div>
             <p class="panel-note" v-if="fuzzLatest.note">{{ fuzzLatest.note }}</p>
             <el-table :data="fuzzLatest.failures" size="small" v-if="fuzzLatest.failures.length" style="margin-top:10px">
-              <el-table-column prop="endpoint" label="接口" min-width="200"><template #default="s"><span class="mono">{{ s.row.endpoint }}</span></template></el-table-column>
-              <el-table-column prop="check" label="检查" min-width="180" />
-              <el-table-column prop="message" label="信息" min-width="260" />
+              <el-table-column prop="endpoint" :label="t('discovery.colEndpoint')" min-width="200"><template #default="s"><span class="mono">{{ s.row.endpoint }}</span></template></el-table-column>
+              <el-table-column prop="check" :label="t('discovery.check')" min-width="180" />
+              <el-table-column prop="message" :label="t('discovery.colMessage')" min-width="260" />
             </el-table>
           </div>
         </el-tab-pane>
 
         <!-- ============ 临时环境 ============ -->
-        <el-tab-pane label="临时环境" name="env">
+        <el-tab-pane :label="t('discovery.tabEnv')" name="env">
           <div class="callout plain" style="margin-bottom:16px">
             <el-icon class="ico"><Box /></el-icon>
-            <span>一份 docker-compose 描述一个可一键拉起 / 销毁的临时被测环境。以项目命名空间隔离，销毁默认保留数据卷。需要后端机器装有 Docker 且守护在运行，没有时会明确提示。</span>
+            <span>{{ t('discovery.envNote') }}</span>
           </div>
           <div class="split">
             <div class="split-form">
-              <div class="field"><label>配方名</label><el-input v-model="recipeName" placeholder="如：冒烟环境（web+db）" /></div>
+              <div class="field"><label>{{ t('discovery.recipeName') }}</label><el-input v-model="recipeName" :placeholder="t('discovery.recipeNamePh')" /></div>
               <div class="field">
                 <label>docker-compose</label>
                 <el-input v-model="recipeYaml" type="textarea" :rows="8"
                           placeholder="services:&#10;  web:&#10;    image: nginx:alpine&#10;    ports: [&quot;18080:80&quot;]" />
               </div>
               <div class="actions">
-                <el-button type="primary" :loading="recipeSaving" @click="createRecipe">保存配方</el-button>
+                <el-button type="primary" :loading="recipeSaving" @click="createRecipe">{{ t('discovery.saveRecipe') }}</el-button>
               </div>
               <div v-if="recipeErr" class="callout danger" style="margin-top:12px">{{ recipeErr }}</div>
             </div>
             <div class="split-list">
-              <div class="list-head"><span class="section-title">配方列表</span><span class="section-sub">{{ recipes.length }} 份</span></div>
+              <div class="list-head"><span class="section-title">{{ t('discovery.recipeListHead') }}</span><span class="section-sub">{{ t('discovery.recipeCount', { n: recipes.length }) }}</span></div>
               <div v-for="r in recipes" :key="r.id" class="reciperow">
                 <div class="rr-main">
                   <div class="rr-name">{{ r.name }} <el-tag size="small" :type="r.status === 'running' ? 'success' : r.status === 'idle' ? 'info' : 'warning'">{{ r.status }}</el-tag></div>
-                  <div class="rr-sub">{{ r.services.join('、') }}</div>
+                  <div class="rr-sub">{{ r.services.join(t('discovery.listSep')) }}</div>
                   <div class="rr-note dim" v-if="r.last_note">{{ r.last_note }}</div>
                 </div>
                 <div class="rr-act">
-                  <el-button size="small" type="success" :loading="recipeBusy === r.id" @click="recipeAction(r, 'up')">拉起</el-button>
-                  <el-button size="small" type="danger" plain :loading="recipeBusy === r.id" @click="recipeAction(r, 'down')">销毁</el-button>
+                  <el-button size="small" type="success" :loading="recipeBusy === r.id" @click="recipeAction(r, 'up')">{{ t('discovery.recipeUp') }}</el-button>
+                  <el-button size="small" type="danger" plain :loading="recipeBusy === r.id" @click="recipeAction(r, 'down')">{{ t('discovery.recipeDown') }}</el-button>
                 </div>
               </div>
-              <div v-if="!recipes.length" class="empty"><div class="t">还没有配方</div><div class="d">左侧贴一份 compose 保存即可。</div></div>
+              <div v-if="!recipes.length" class="empty"><div class="t">{{ t('discovery.emptyRecipeTitle') }}</div><div class="d">{{ t('discovery.emptyRecipeDesc') }}</div></div>
             </div>
           </div>
         </el-tab-pane>
 
         <!-- ============ 环境自检 ============ -->
-        <el-tab-pane label="环境自检" name="check">
+        <el-tab-pane :label="t('discovery.tabCheck')" name="check">
           <div class="toolbar" style="margin-bottom:16px">
             <div class="field" style="margin:0;flex:1;max-width:340px">
-              <label>被测地址</label>
+              <label>{{ t('discovery.baseUrlLabel') }}</label>
               <el-input v-model="baseUrl" placeholder="http://127.0.0.1:9000" />
             </div>
-            <el-button @click="checkEnv"><el-icon><FirstAidKit /></el-icon>开始自检</el-button>
-            <el-button type="primary" :loading="provisioning" @click="provision"><el-icon><MagicStick /></el-icon>自动补齐环境</el-button>
+            <el-button @click="checkEnv"><el-icon><FirstAidKit /></el-icon>{{ t('discovery.startCheck') }}</el-button>
+            <el-button type="primary" :loading="provisioning" @click="provision"><el-icon><MagicStick /></el-icon>{{ t('discovery.provision') }}</el-button>
           </div>
           <div v-if="provSteps.length" class="checklist">
-            <div class="cl-head">补齐步骤</div>
+            <div class="cl-head">{{ t('discovery.provHead') }}</div>
             <div v-for="s in provSteps" :key="s.name" class="clrow">
-              <el-tag size="small" :type="s.ok ? 'success' : 'danger'">{{ s.ok ? '完成' : '失败' }}</el-tag>
+              <el-tag size="small" :type="s.ok ? 'success' : 'danger'">{{ s.ok ? t('discovery.done') : t('discovery.failed') }}</el-tag>
               <span class="clname">{{ s.name }}</span>
               <span class="mono cldetail">{{ s.detail }}</span>
             </div>
           </div>
           <div v-if="checks.length" class="checklist">
-            <div class="cl-head">检查项</div>
+            <div class="cl-head">{{ t('discovery.checksHead') }}</div>
             <div v-for="c in checks" :key="c.name" class="clrow">
-              <el-tag size="small" :type="c.ok ? 'success' : 'danger'">{{ c.ok ? '正常' : '异常' }}</el-tag>
+              <el-tag size="small" :type="c.ok ? 'success' : 'danger'">{{ c.ok ? t('discovery.normal') : t('discovery.abnormal') }}</el-tag>
               <span class="clname">{{ c.name }}</span>
               <span class="cldetail dim">{{ c.note || '' }}</span>
             </div>
           </div>
           <div v-if="!provSteps.length && !checks.length" class="empty">
             <div class="art"><el-icon :size="22"><FirstAidKit /></el-icon></div>
-            <div class="t">还没有自检记录</div>
-            <div class="d">填被测地址后点「开始自检」；缺依赖时可以一键补齐。</div>
+            <div class="t">{{ t('discovery.emptyCheckTitle') }}</div>
+            <div class="d">{{ t('discovery.emptyCheckDesc') }}</div>
           </div>
         </el-tab-pane>
 
         <!-- ============ Postman ============ -->
-        <el-tab-pane label="Postman 导入" name="postman">
-          <p class="panel-note" style="margin-bottom:12px">把 Postman 导出的 Collection v2 JSON 粘贴进来，接口会进入「接口发现」清单，之后可一键生成用例。</p>
+        <el-tab-pane :label="t('discovery.tabPostman')" name="postman">
+          <p class="panel-note" style="margin-bottom:12px">{{ t('discovery.postmanNote') }}</p>
           <el-input v-model="postman" type="textarea" :rows="10" placeholder='{"info": {...}, "item": [...]}' />
-          <div class="actions" style="margin-top:12px"><el-button type="primary" @click="importPostman">导入集合</el-button></div>
+          <div class="actions" style="margin-top:12px"><el-button type="primary" @click="importPostman">{{ t('discovery.importCollection') }}</el-button></div>
           <div v-if="pMsg" class="callout" :class="pErr ? 'danger' : 'plain'" style="margin-top:12px">{{ pMsg }}</div>
         </el-tab-pane>
       </el-tabs>
@@ -231,6 +231,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Connection, Search, MagicStick, CircleCheck, WarningFilled, InfoFilled, Document, VideoPlay, Box, FirstAidKit } from '@element-plus/icons-vue'
 

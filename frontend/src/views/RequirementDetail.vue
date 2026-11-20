@@ -1,35 +1,35 @@
 <template>
   <div v-if="r">
-    <PageHeader :title="r.code + ' · ' + r.title" :crumb="'需求 · ' + (r.project_key || '')" back="/">
+    <PageHeader :title="r.code + ' · ' + r.title" :crumb="t('req.crumb', { key: r.project_key || '' })" back="/">
       <el-tag size="large" :type="statusType(r.status)">{{ statusLabel(r.status) }}</el-tag>
-      <span class="chip">当前 v{{ r.current_version }}</span>
+      <span class="chip">{{ t('req.currentVersion', { v: r.current_version }) }}</span>
     </PageHeader>
 
     <div class="cols">
       <div class="side">
         <div class="panel">
           <div class="panel-head">
-            <div class="left"><span class="panel-title">关联用例</span><span class="section-sub">{{ r.testcases.length }} 个</span></div>
+            <div class="left"><span class="panel-title">{{ t('req.linkedCases') }}</span><span class="section-sub">{{ t('req.count', { n: r.testcases.length }) }}</span></div>
           </div>
           <div v-if="r.testcases.length" class="linklist">
             <router-link v-for="c in r.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="linkrow">
               <span class="liko"><el-icon><Tickets /></el-icon></span>
               <div class="limain">
                 <div class="lititle"><span class="mono">{{ c.code }}</span> {{ c.title }}</div>
-                <div class="lisub">挂钩时需求 v{{ c.linked_requirement_version }} · 用例状态 {{ statusLabel(c.status) }}</div>
+                <div class="lisub">{{ t('req.linkSub', { v: c.linked_requirement_version, s: statusLabel(c.status) }) }}</div>
               </div>
               <el-icon class="ligo"><Right /></el-icon>
             </router-link>
           </div>
           <div v-else class="empty" style="padding:24px">
-            <div class="t">还没有用例</div>
-            <div class="d">可以手工新建，或用下面的「智能生成」一次生成四类用例。</div>
+            <div class="t">{{ t('req.noCaseTitle') }}</div>
+            <div class="d">{{ t('req.noCaseDesc') }}</div>
           </div>
 
           <div class="linksplit"></div>
 
           <div class="panel-head" style="margin-bottom:8px">
-            <div class="left"><span class="panel-title">关联 BUG</span><span class="section-sub">{{ r.defects.length }} 个</span></div>
+            <div class="left"><span class="panel-title">{{ t('req.linkedBugs') }}</span><span class="section-sub">{{ t('req.count', { n: r.defects.length }) }}</span></div>
           </div>
           <div v-if="r.defects.length" class="linklist">
             <router-link v-for="d in r.defects" :key="d.id" :to="`/defect/${d.id}`" class="linkrow">
@@ -41,29 +41,29 @@
               <el-icon class="ligo"><Right /></el-icon>
             </router-link>
           </div>
-          <div v-else class="hintbox">暂无 BUG。用例执行失败会自动生成并挂到这里。</div>
+          <div v-else class="hintbox">{{ t('req.noBugHint') }}</div>
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">建用例</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('req.createCaseHead') }}</span></div></div>
           <div class="quickgen">
             <div class="qg-main">
-              <div class="qg-title">智能生成用例</div>
-              <div class="qg-desc">规则版出四类骨架；AI 版读需求正文，产出带步骤与期望的结构化用例，失败自动回退规则版。</div>
+              <div class="qg-title">{{ t('req.qgTitle') }}</div>
+              <div class="qg-desc">{{ t('req.qgDesc') }}</div>
             </div>
             <div class="qgbtns">
-              <el-button type="success" :loading="genBusy" @click="smartGen"><el-icon><MagicStick /></el-icon>规则生成</el-button>
-              <el-button type="primary" :loading="aiBusy" @click="aiGen"><el-icon><Cpu /></el-icon>AI 生成用例</el-button>
+              <el-button type="success" :loading="genBusy" @click="smartGen"><el-icon><MagicStick /></el-icon>{{ t('req.genRule') }}</el-button>
+              <el-button type="primary" :loading="aiBusy" @click="aiGen"><el-icon><Cpu /></el-icon>{{ t('req.genAi') }}</el-button>
             </div>
           </div>
           <div v-if="genMsg" class="callout" style="margin-top:10px">{{ genMsg }}</div>
           <div class="manual">
             <div class="mrow">
-              <el-input v-model="caseTitle" placeholder="或手填用例标题" @keyup.enter="createCase" />
+              <el-input v-model="caseTitle" :placeholder="t('req.caseTitlePh')" @keyup.enter="createCase" />
               <el-select v-model="caseKind" style="width:108px">
-                <el-option label="接口" value="api" /><el-option label="UI" value="ui" /><el-option label="App" value="app" />
+                <el-option :label="t('req.kindApi')" value="api" /><el-option label="UI" value="ui" /><el-option label="App" value="app" />
               </el-select>
-              <el-button type="primary" plain :loading="caseBusy" @click="createCase">新建</el-button>
+              <el-button type="primary" plain :loading="caseBusy" @click="createCase">{{ t('req.create') }}</el-button>
             </div>
             <div v-if="caseMsg" class="dim" style="margin-top:6px;font-size:12px">{{ caseMsg }}</div>
           </div>
@@ -72,7 +72,7 @@
 
       <div class="side">
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">版本历史</span><span class="section-sub">{{ r.versions.length }} 个版本</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('req.versionHistory') }}</span><span class="section-sub">{{ t('req.versionCount', { n: r.versions.length }) }}</span></div></div>
           <div class="timeline">
             <div v-for="(v, i) in r.versions" :key="v.version_no" class="titem" :class="{ current: i === 0 }">
               <div class="tdot"></div>
@@ -80,7 +80,7 @@
                 <div class="thead">
                   <span class="tver">v{{ v.version_no }}</span>
                   <span class="chip">{{ v.source }}</span>
-                  <span class="dim ttime">{{ v.change_note || '无说明' }}</span>
+                  <span class="dim ttime">{{ v.change_note || t('req.noChangeNote') }}</span>
                 </div>
                 <pre class="tcontent">{{ v.content }}</pre>
               </div>
@@ -90,20 +90,20 @@
 
         <div class="panel">
           <div class="panel-head">
-            <div class="left"><span class="panel-title">需求升版</span></div>
-            <span class="section-sub">发布后自动触发影响分析</span>
+            <div class="left"><span class="panel-title">{{ t('req.upgradeHead') }}</span></div>
+            <span class="section-sub">{{ t('req.upgradeSub') }}</span>
           </div>
           <div class="callout warn" style="margin-bottom:12px">
             <el-icon class="ico"><WarningFilled /></el-icon>
-            <span>升版会把关联用例标记为待复核、把已生成代码标记为过期。旧版本内容与关联关系都会保留。</span>
+            <span>{{ t('req.upgradeWarn') }}</span>
           </div>
           <el-form label-position="top">
-            <el-form-item label="新版本内容"><el-input v-model="content" type="textarea" :rows="6" placeholder="粘贴新版需求内容" /></el-form-item>
-            <el-form-item label="变更说明"><el-input v-model="note" placeholder="如：补充退款时限" /></el-form-item>
+            <el-form-item :label="t('req.fieldContent')"><el-input v-model="content" type="textarea" :rows="6" :placeholder="t('req.contentPh')" /></el-form-item>
+            <el-form-item :label="t('req.fieldNote')"><el-input v-model="note" :placeholder="t('req.notePh')" /></el-form-item>
           </el-form>
-          <el-button type="primary" style="width:100%" :loading="upBusy" @click="upgrade">发布新版本</el-button>
+          <el-button type="primary" style="width:100%" :loading="upBusy" @click="upgrade">{{ t('req.publish') }}</el-button>
           <el-button style="width:100%;margin-top:8px" :loading="regenBusy" @click="regenCases">
-            按变更再生关联用例（规则版）
+            {{ t('req.regenCases') }}
           </el-button>
           <div v-if="upMsg" class="callout" style="margin-top:10px">{{ upMsg }}</div>
         </div>
@@ -117,6 +117,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel } from '../status'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Tickets, Warning, Right, MagicStick, WarningFilled } from '@element-plus/icons-vue'
 

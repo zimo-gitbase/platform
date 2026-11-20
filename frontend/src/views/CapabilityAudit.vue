@@ -1,27 +1,27 @@
 <template>
   <div>
-    <PageHeader title="能力自评" crumb="质量结论 · 能力自评" :back="`/report/${pid}`">
+    <PageHeader :title="t('cap.title')" :crumb="t('cap.crumb')" :back="`/report/${pid}`">
       <el-button :loading="busy" @click="load">
-        <el-icon><Refresh /></el-icon>重新探查
+        <el-icon><Refresh /></el-icon>{{ t('cap.btnRecheck') }}
       </el-button>
     </PageHeader>
 
     <div v-if="data && data.has_knowledge" class="panel">
       <div class="sum">
-        <div class="sc"><b>{{ data.summary.supported }}</b><span>已支持</span></div>
-        <div class="sc"><b class="warn">{{ data.summary.partial }}</b><span>部分支持</span></div>
-        <div class="sc"><b class="bad">{{ data.summary.missing }}</b><span>缺口</span></div>
-        <div class="sc"><b>{{ data.summary.score }}%</b><span>能力覆盖</span></div>
-        <div class="dim built">探查于 {{ (data.built_at || '').replace('T', ' ').slice(0, 19) }}</div>
+        <div class="sc"><b>{{ data.summary.supported }}</b><span>{{ t('cap.statSupported') }}</span></div>
+        <div class="sc"><b class="warn">{{ data.summary.partial }}</b><span>{{ t('cap.statPartial') }}</span></div>
+        <div class="sc"><b class="bad">{{ data.summary.missing }}</b><span>{{ t('cap.statMissing') }}</span></div>
+        <div class="sc"><b>{{ data.summary.score }}%</b><span>{{ t('cap.statCoverage') }}</span></div>
+        <div class="dim built">{{ t('cap.builtAt', { time: (data.built_at || '').replace('T', ' ').slice(0, 19) }) }}</div>
       </div>
 
       <div v-if="data.next_actions?.length" class="hintbox next">
-        <div class="sb-h">下一步建议（按缺口优先）</div>
+        <div class="sb-h">{{ t('cap.nextHead') }}</div>
         <div v-for="(a, i) in data.next_actions" :key="i" class="nextrow">{{ i + 1 }}. {{ a }}</div>
       </div>
 
       <div v-for="(rows, area) in grouped" :key="area" class="group">
-        <div class="sb-h">{{ area }}（{{ rows.length }}）</div>
+        <div class="sb-h">{{ t('cap.groupHead', { area, n: rows.length }) }}</div>
         <div class="rows">
           <div v-for="r in rows" :key="r.name" class="rowx" :class="r.status">
             <el-tag size="small" :type="tagType(r.status)" effect="light">{{ r.status_label }}</el-tag>
@@ -33,16 +33,16 @@
           </div>
         </div>
       </div>
-      <p class="dim note">依据：知识库、技术栈画像与能力矩阵、执行环境检测；没有适配器的能力会明确标缺口，不假装支持。</p>
+      <p class="dim note">{{ t('cap.footNote') }}</p>
     </div>
 
     <div v-else-if="data" class="panel emptybox">
-      <div class="sb-h">尚未构建知识库</div>
-      <p class="dim">先到「项目知识」构建知识库，再回来做能力自评。</p>
-      <router-link :to="`/knowledge/${pid}`"><el-button type="primary">去构建知识库</el-button></router-link>
+      <div class="sb-h">{{ t('cap.emptyTitle') }}</div>
+      <p class="dim">{{ t('cap.emptyDesc') }}</p>
+      <router-link :to="`/knowledge/${pid}`"><el-button type="primary">{{ t('cap.btnGoKnowledge') }}</el-button></router-link>
     </div>
 
-    <div v-else class="panel"><p class="dim">探查中…</p></div>
+    <div v-else class="panel"><p class="dim">{{ t('cap.loading') }}</p></div>
   </div>
 </template>
 
@@ -50,6 +50,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Refresh } from '@element-plus/icons-vue'
 

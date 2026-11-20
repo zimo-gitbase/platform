@@ -1,62 +1,62 @@
 <template>
   <div v-if="d">
-    <PageHeader :title="d.code + ' · ' + d.title" crumb="缺陷 · 详情" back="/">
+    <PageHeader :title="d.code + ' · ' + d.title" :crumb="t('defect.crumb')" back="/">
       <el-tag size="large" :type="statusType(d.status)">{{ statusLabel(d.status) }}</el-tag>
       <el-tag size="large" type="danger">{{ severityLabel(d.severity) }}</el-tag>
       <span class="chip">v{{ d.current_version }}</span>
       <el-button type="primary" :loading="triageBusy" @click="runTriage">
-        <el-icon><MagicStick /></el-icon>AI 分诊
+        <el-icon><MagicStick /></el-icon>{{ t('defect.triage') }}
       </el-button>
     </PageHeader>
 
     <div class="cols">
       <div class="side">
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">来源需求</span><span class="section-sub">{{ d.requirements.length }} 个</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('defect.sourceReqs') }}</span><span class="section-sub">{{ t('defect.count', { n: d.requirements.length }) }}</span></div></div>
           <div v-if="d.requirements.length" class="linklist">
             <router-link v-for="r in d.requirements" :key="r.id" :to="`/requirement/${r.id}`" class="linkrow">
               <span class="liko"><el-icon><Document /></el-icon></span>
               <div class="limain">
                 <div class="lititle"><span class="mono">{{ r.code }}</span> {{ r.title }}</div>
-                <div class="lisub">BUG 产生时需求 v{{ r.requirement_version }}</div>
+                <div class="lisub">{{ t('defect.reqVersionAtBug', { v: r.requirement_version }) }}</div>
               </div>
               <el-icon class="ligo"><Right /></el-icon>
             </router-link>
           </div>
-          <div v-else class="hintbox">这条 BUG 没有关联需求（孤儿缺陷）。矩阵页会单独列出来。</div>
+          <div v-else class="hintbox">{{ t('defect.orphanHint') }}</div>
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">触发用例</span><span class="section-sub">{{ d.testcases.length }} 个</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('defect.triggeringCases') }}</span><span class="section-sub">{{ t('defect.count', { n: d.testcases.length }) }}</span></div></div>
           <div v-if="d.testcases.length" class="linklist">
             <router-link v-for="c in d.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="linkrow">
               <span class="liko ok"><el-icon><Tickets /></el-icon></span>
               <div class="limain">
                 <div class="lititle"><span class="mono">{{ c.code }}</span> {{ c.title }}</div>
-                <div class="lisub">用例 v{{ c.testcase_version }}</div>
+                <div class="lisub">{{ t('defect.caseVersion', { v: c.testcase_version }) }}</div>
               </div>
               <el-icon class="ligo"><Right /></el-icon>
             </router-link>
           </div>
-          <div v-else class="hintbox">没有触发用例记录。</div>
+          <div v-else class="hintbox">{{ t('defect.noTriggerCase') }}</div>
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">指派处理人</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('defect.assignHead') }}</span></div></div>
           <div class="row">
-            <el-input v-model="assignee" placeholder="处理人用户名" style="flex:1" @keyup.enter="assign" />
-            <el-button type="primary" plain :loading="assignBusy" @click="assign">指派</el-button>
+            <el-input v-model="assignee" :placeholder="t('defect.assigneePh')" style="flex:1" @keyup.enter="assign" />
+            <el-button type="primary" plain :loading="assignBusy" @click="assign">{{ t('defect.assign') }}</el-button>
           </div>
-          <p class="panel-note" style="margin-top:8px">单人模式下默认就是你自己；多人协作时填对方用户名。</p>
+          <p class="panel-note" style="margin-top:8px">{{ t('defect.assignHint') }}</p>
         </div>
       </div>
 
       <div class="side">
         <div class="panel" v-if="triage">
           <div class="panel-head">
-            <div class="left"><span class="panel-title">AI 分诊</span></div>
+            <div class="left"><span class="panel-title">{{ t('defect.triage') }}</span></div>
             <el-tag size="small" :type="triage.source === 'llm' ? 'primary' : 'info'">
-              {{ triage.source === 'llm' ? '大模型' : '规则回退' }}
+              {{ triage.source === 'llm' ? t('defect.sourceLlm') : t('defect.sourceRule') }}
             </el-tag>
           </div>
           <div class="triage-tags">
@@ -65,52 +65,52 @@
             <el-tag type="info">{{ triage.category }}</el-tag>
             <span v-if="triage.file_hint" class="mono dim">{{ triage.file_hint }}</span>
           </div>
-          <div class="triage-block"><div class="tb-h">根因判断</div><p>{{ triage.root_cause }}</p></div>
-          <div class="triage-block" v-if="triage.impact"><div class="tb-h">影响面</div><p>{{ triage.impact }}</p></div>
-          <div class="triage-block" v-if="triage.reproduce"><div class="tb-h">最短复现</div><pre class="tb-pre">{{ triage.reproduce }}</pre></div>
+          <div class="triage-block"><div class="tb-h">{{ t('defect.tbRootCause') }}</div><p>{{ triage.root_cause }}</p></div>
+          <div class="triage-block" v-if="triage.impact"><div class="tb-h">{{ t('defect.tbImpact') }}</div><p>{{ triage.impact }}</p></div>
+          <div class="triage-block" v-if="triage.reproduce"><div class="tb-h">{{ t('defect.tbReproduce') }}</div><pre class="tb-pre">{{ triage.reproduce }}</pre></div>
           <div class="triage-block" v-if="triage.fix_plan && triage.fix_plan.length">
-            <div class="tb-h">修复计划</div>
+            <div class="tb-h">{{ t('defect.tbFixPlan') }}</div>
             <ol class="fix-ol"><li v-for="s in triage.fix_plan" :key="s">{{ s }}</li></ol>
           </div>
           <div class="triage-block" v-if="triage.patch">
-            <div class="tb-h">补丁建议（仅建议，不会自动写入）</div>
+            <div class="tb-h">{{ t('defect.tbPatch') }}</div>
             <pre class="tb-pre patch">{{ triage.patch }}</pre>
           </div>
         </div>
 
         <div class="panel" v-if="d.fix_suggestion">
           <div class="panel-head">
-            <div class="left"><span class="panel-title">修复建议</span></div>
-            <el-tag size="small" type="info">规则生成</el-tag>
+            <div class="left"><span class="panel-title">{{ t('defect.fixHead') }}</span></div>
+            <el-tag size="small" type="info">{{ t('defect.ruleGenerated') }}</el-tag>
           </div>
           <p class="fix-summary">{{ d.fix_suggestion.summary }}</p>
 
           <div class="fixblock">
-            <div class="fix-h">可能根因</div>
+            <div class="fix-h">{{ t('defect.possibleCause') }}</div>
             <ul class="fix-ul"><li v-for="c in d.fix_suggestion.possible_causes" :key="c">{{ c }}</li></ul>
           </div>
           <div class="fixblock">
-            <div class="fix-h">处理步骤</div>
+            <div class="fix-h">{{ t('defect.steps') }}</div>
             <ol class="fix-ol"><li v-for="s in d.fix_suggestion.steps" :key="s">{{ s }}</li></ol>
           </div>
           <div class="fixblock">
-            <div class="fix-h">回归用例</div>
+            <div class="fix-h">{{ t('defect.regressionCases') }}</div>
             <div class="row">
               <router-link v-for="x in d.fix_suggestion.regression_testcases" :key="x.id" :to="`/testcase/${x.id}`" class="chip">{{ x.code }}</router-link>
             </div>
           </div>
 
           <div class="fixactions">
-            <el-button :loading="fixBusy" @click="refreshFix"><el-icon><MagicStick /></el-icon>用大模型刷新建议</el-button>
-            <el-button type="primary" :loading="extBusy" @click="submitExternal">提交到外部缺陷系统（免审批）</el-button>
+            <el-button :loading="fixBusy" @click="refreshFix"><el-icon><MagicStick /></el-icon>{{ t('defect.refreshFix') }}</el-button>
+            <el-button type="primary" :loading="extBusy" @click="submitExternal">{{ t('defect.submitExternal') }}</el-button>
             <span v-if="extMsg" class="panel-note">{{ extMsg }}</span>
           </div>
         </div>
         <div class="panel" v-else>
           <div class="empty">
             <div class="art"><el-icon :size="22"><Warning /></el-icon></div>
-            <div class="t">暂无修复建议</div>
-            <div class="d">手工新建的 BUG 没有自动分析；执行失败自动建单的 BUG 会带上建议。</div>
+            <div class="t">{{ t('defect.fixEmptyTitle') }}</div>
+            <div class="d">{{ t('defect.fixEmptyDesc') }}</div>
           </div>
         </div>
       </div>
@@ -123,6 +123,7 @@ import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel, severityLabel } from '../status'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Document, Tickets, Right, Warning, MagicStick } from '@element-plus/icons-vue'
 

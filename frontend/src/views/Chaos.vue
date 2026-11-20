@@ -1,64 +1,64 @@
 <template>
   <div>
-    <PageHeader crumb="执行与验证 · 故障演练" title="故障演练"
-      sub="小步注入网络故障，看系统是否按预期降级：先测直连基线，再经 Toxiproxy 注入，对照后自动删除代理恢复。目标限白名单或本机 / 内网。">
+    <PageHeader :crumb="t('chaos.crumb')" :title="t('chaos.title')"
+      :sub="t('chaos.sub')">
       <el-tag v-if="latest" :type="latest.status === 'passed' ? 'success' : latest.status === 'skipped' ? 'info' : 'danger'" size="large">{{ latest.status }}</el-tag>
     </PageHeader>
 
     <div class="loop">
       <div v-for="(s, i) in loop" :key="s" class="loopstep">
         <span class="lnum">{{ i + 1 }}</span>
-        <span class="ltext">{{ s }}</span>
+        <span class="ltext">{{ t(s) }}</span>
         <el-icon v-if="i < loop.length - 1" class="larrow"><Right /></el-icon>
       </div>
     </div>
 
     <div class="cols">
       <div class="panel">
-        <div class="panel-head"><div class="left"><span class="panel-title">演练配置</span></div></div>
+        <div class="panel-head"><div class="left"><span class="panel-title">{{ t('chaos.configHead') }}</span></div></div>
         <el-form label-position="top">
-          <el-form-item label="演练名"><el-input v-model="name" placeholder="如：订单接口 800ms 延迟演练" /></el-form-item>
-          <el-form-item label="目标 URL"><el-input v-model="targetUrl" placeholder="http://127.0.0.1:8000/api/health/" /></el-form-item>
-          <el-form-item label="故障类型">
+          <el-form-item :label="t('chaos.fieldName')"><el-input v-model="name" :placeholder="t('chaos.namePh')" /></el-form-item>
+          <el-form-item :label="t('chaos.fieldTarget')"><el-input v-model="targetUrl" placeholder="http://127.0.0.1:8000/api/health/" /></el-form-item>
+          <el-form-item :label="t('chaos.fieldToxic')">
             <div class="toxics">
-              <button v-for="t in toxicList" :key="t.key" class="toxic" :class="{ on: toxicType === t.key }" @click="toxicType = t.key">
-                <el-icon><component :is="t.icon" /></el-icon><span>{{ t.name }}</span>
+              <button v-for="it in toxicList" :key="it.key" class="toxic" :class="{ on: toxicType === it.key }" @click="toxicType = it.key">
+                <el-icon><component :is="it.icon" /></el-icon><span>{{ t(it.labelKey) }}</span>
               </button>
             </div>
           </el-form-item>
-          <el-form-item label="故障参数">
+          <el-form-item :label="t('chaos.fieldParams')">
             <div class="params">
               <template v-if="toxicType === 'latency'">
-                <span>延迟</span><el-input-number v-model="p.latency_ms" :min="0" :max="10000" /><span>ms</span>
-                <span>抖动</span><el-input-number v-model="p.jitter_ms" :min="0" :max="5000" /><span>ms</span>
+                <span>{{ t('chaos.latency') }}</span><el-input-number v-model="p.latency_ms" :min="0" :max="10000" /><span>ms</span>
+                <span>{{ t('chaos.jitter') }}</span><el-input-number v-model="p.jitter_ms" :min="0" :max="5000" /><span>ms</span>
               </template>
               <template v-else-if="toxicType === 'bandwidth'">
-                <span>限速</span><el-input-number v-model="p.rate_kbps" :min="1" :max="102400" /><span>KB/s</span>
+                <span>{{ t('chaos.rate') }}</span><el-input-number v-model="p.rate_kbps" :min="1" :max="102400" /><span>KB/s</span>
               </template>
               <template v-else-if="toxicType === 'timeout'">
-                <span>连接后</span><el-input-number v-model="p.timeout_ms" :min="0" :max="60000" /><span>ms 断开（0 = 立即断开）</span>
+                <span>{{ t('chaos.afterConnect') }}</span><el-input-number v-model="p.timeout_ms" :min="0" :max="60000" /><span>{{ t('chaos.timeoutSuffix') }}</span>
               </template>
               <template v-else>
-                <span>分片均值</span><el-input-number v-model="p.average_size" :min="64" :max="65536" /><span>字节</span>
-                <span>每片延迟</span><el-input-number v-model="p.delay_ms" :min="0" :max="1000" /><span>ms</span>
+                <span>{{ t('chaos.sliceAvg') }}</span><el-input-number v-model="p.average_size" :min="64" :max="65536" /><span>{{ t('chaos.bytes') }}</span>
+                <span>{{ t('chaos.sliceDelay') }}</span><el-input-number v-model="p.delay_ms" :min="0" :max="1000" /><span>ms</span>
               </template>
             </div>
           </el-form-item>
-          <el-form-item label="预期结果">
+          <el-form-item :label="t('chaos.fieldExpect')">
             <div class="expect">
               <el-radio-group v-model="expMode">
-                <el-radio-button value="completes">请求仍能完成</el-radio-button>
-                <el-radio-button value="fails_fast">快速失败（不挂死）</el-radio-button>
+                <el-radio-button value="completes">{{ t('chaos.expCompletes') }}</el-radio-button>
+                <el-radio-button value="fails_fast">{{ t('chaos.expFailsFast') }}</el-radio-button>
               </el-radio-group>
               <div class="row" style="margin-top:10px">
-                <span class="dim">耗时上限</span>
+                <span class="dim">{{ t('chaos.maxMs') }}</span>
                 <el-input-number v-model="expMaxMs" :min="0" :max="60000" controls-position="right" style="width:130px" />
-                <span class="dim">ms（0 = 不限）</span>
+                <span class="dim">{{ t('chaos.maxMsSuffix') }}</span>
               </div>
             </div>
           </el-form-item>
           <el-button type="primary" size="large" style="width:100%" :loading="running" @click="run">
-            {{ running ? '演练中…' : '开始演练' }}
+            {{ running ? t('chaos.running') : t('chaos.run') }}
           </el-button>
           <div v-if="runErr" class="callout danger" style="margin-top:12px"><el-icon class="ico"><WarningFilled /></el-icon>{{ runErr }}</div>
         </el-form>
@@ -66,7 +66,7 @@
 
       <div class="side">
         <div class="panel" v-if="latest">
-          <div class="panel-head"><div class="left"><span class="panel-title">最近一次演练</span></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('chaos.latestHead') }}</span></div>
             <el-tag :type="latest.status === 'passed' ? 'success' : latest.status === 'skipped' ? 'info' : 'danger'">{{ latest.status }}</el-tag>
           </div>
           <div class="lname">{{ latest.name }}</div>
@@ -75,46 +75,46 @@
           <div class="compare">
             <div class="cbar">
               <div class="cval"><b>{{ latest.observed.baseline_ms ?? '—' }}</b><span>ms</span></div>
-              <div class="clabel">基线（直连）<i>{{ latest.observed.baseline_status ?? '错误' }}</i></div>
+              <div class="clabel">{{ t('chaos.baselineLabel') }}<i>{{ latest.observed.baseline_status ?? t('chaos.errFallback') }}</i></div>
               <div class="ctrack"><div class="cfill base" :style="{ width: barWidth(latest.observed.baseline_ms) }"></div></div>
             </div>
             <div class="carrow"><el-icon><Bottom /></el-icon></div>
             <div class="cbar">
               <div class="cval"><b>{{ latest.observed.fault_ms ?? '—' }}</b><span>ms</span></div>
-              <div class="clabel">故障下<i>{{ latest.observed.fault_status ?? '错误' }}</i></div>
+              <div class="clabel">{{ t('chaos.faultLabel') }}<i>{{ latest.observed.fault_status ?? t('chaos.errFallback') }}</i></div>
               <div class="ctrack"><div class="cfill fault" :style="{ width: barWidth(latest.observed.fault_ms) }"></div></div>
             </div>
           </div>
 
           <div class="row" style="margin-top:12px">
-            <span class="chip"><el-icon><CircleCheck /></el-icon>代理已清理 {{ latest.observed.cleaned ? '是' : '—' }}</span>
+            <span class="chip"><el-icon><CircleCheck /></el-icon>{{ t('chaos.proxyCleaned') }} {{ latest.observed.cleaned ? t('chaos.yes') : '—' }}</span>
             <span class="dim">{{ fmtTime(latest.created_at) }}</span>
           </div>
-          <div v-if="latest.observed.fault_error" class="callout warn" style="margin-top:10px">故障下错误：{{ latest.observed.fault_error }}</div>
+          <div v-if="latest.observed.fault_error" class="callout warn" style="margin-top:10px">{{ t('chaos.faultError', { msg: latest.observed.fault_error }) }}</div>
           <p class="panel-note" style="margin-top:10px">{{ latest.note }}</p>
         </div>
         <div class="panel" v-else>
           <div class="empty">
             <div class="art"><el-icon :size="22"><Warning /></el-icon></div>
-            <div class="t">还没有演练记录</div>
-            <div class="d">左侧填目标与故障类型，点「开始演练」。Toxiproxy 守护没起来时平台会自动拉起。</div>
+            <div class="t">{{ t('chaos.emptyTitle') }}</div>
+            <div class="d">{{ t('chaos.emptyDesc') }}</div>
           </div>
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">历史演练</span><span class="section-sub">{{ runs.length }} 次</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('chaos.historyHead') }}</span><span class="section-sub">{{ t('chaos.times', { n: runs.length }) }}</span></div></div>
           <div v-if="runs.length" class="hist">
             <div v-for="r in runs" :key="r.id" class="hrow">
               <span class="hdot" :class="r.status"></span>
               <div class="hmain">
-                <div class="hline"><b>{{ r.name }}</b><span class="chip">{{ toxicLabel(r.toxic_type) }}</span></div>
+                <div class="hline"><b>{{ r.name }}</b><span class="chip">{{ t(toxicKey(r.toxic_type)) }}</span></div>
                 <div class="hsub mono">{{ r.target_url }}</div>
                 <div class="hcmp">{{ r.observed.baseline_ms ?? '—' }}ms → {{ r.observed.fault_ms ?? '—' }}ms</div>
               </div>
               <el-tag size="small" :type="r.status === 'passed' ? 'success' : r.status === 'skipped' ? 'info' : 'danger'">{{ r.status }}</el-tag>
             </div>
           </div>
-          <div v-else class="empty" style="padding:18px"><div class="t">暂无历史</div></div>
+          <div v-else class="empty" style="padding:18px"><div class="t">{{ t('chaos.historyEmpty') }}</div></div>
         </div>
       </div>
     </div>
@@ -126,6 +126,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { fmtTime } from '../status'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Right, Bottom, CircleCheck, WarningFilled, Warning, Timer, Odometer, Connection, Grid } from '@element-plus/icons-vue'
 
@@ -135,14 +136,14 @@ const p = reactive<any>({ latency_ms: 800, jitter_ms: 0, rate_kbps: 64, timeout_
 const expMode = ref('completes'); const expMaxMs = ref(0)
 const running = ref(false); const runErr = ref(''); const runs = ref<any[]>([]); const latest = ref<any>(null)
 
-const loop = ['测直连基线', '注入故障', '对照预期', '清理代理']
+const loop = ['chaos.loopBaseline', 'chaos.loopInject', 'chaos.loopCompare', 'chaos.loopClean']
 const toxicList = [
-  { key: 'latency', name: '延迟注入', icon: Timer },
-  { key: 'bandwidth', name: '带宽限制', icon: Odometer },
-  { key: 'timeout', name: '超时断连', icon: Connection },
-  { key: 'slicer', name: '分片延迟', icon: Grid },
+  { key: 'latency', labelKey: 'chaos.toxicLatency', icon: Timer },
+  { key: 'bandwidth', labelKey: 'chaos.toxicBandwidth', icon: Odometer },
+  { key: 'timeout', labelKey: 'chaos.toxicTimeout', icon: Connection },
+  { key: 'slicer', labelKey: 'chaos.toxicSlicer', icon: Grid },
 ]
-function toxicLabel(t: string) { return ({ latency: '延迟', bandwidth: '限速', timeout: '断连', slicer: '分片' } as any)[t] || t }
+function toxicKey(x: string) { return ({ latency: 'chaos.latency', bandwidth: 'chaos.rate', timeout: 'chaos.disconnect', slicer: 'chaos.slice' } as any)[x] || x }
 function barWidth(ms: number | null | undefined) {
   if (!ms) return '4%'
   const max = Math.max(latest.value?.observed?.baseline_ms || 0, latest.value?.observed?.fault_ms || 0, 1)

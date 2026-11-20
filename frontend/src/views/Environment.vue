@@ -1,39 +1,38 @@
 <template>
   <div>
-    <PageHeader crumb="概览 · 环境准备" title="环境准备"
-      sub="平台执行需要对应环境：缺什么、怎么装、装完点「重新检测」。平台不会替你安装，也不会在没有环境时伪造结果。">
-      <el-button :loading="loading" @click="load"><el-icon><Refresh /></el-icon>重新检测</el-button>
+    <PageHeader :crumb="t('env.crumb')" :title="t('env.title')" :sub="t('env.sub')">
+      <el-button :loading="loading" @click="load"><el-icon><Refresh /></el-icon>{{ t('env.recheck') }}</el-button>
     </PageHeader>
 
     <div class="guidebar panel">
       <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">
-        <span class="dim">执行机 OS</span>
+        <span class="dim">{{ t('env.hostOs') }}</span>
         <el-select v-model="guideOs" style="width:170px" @change="load">
-          <el-option label="自动（按执行机）" value="" />
+          <el-option :label="t('env.osAuto')" value="" />
           <el-option label="Windows" value="windows" />
           <el-option label="macOS" value="darwin" />
           <el-option label="Linux" value="linux" />
         </el-select>
-        <span class="dim" v-if="data">当前执行机：{{ data.host_os }}<template v-if="data.guide_overridden">（正在查看 {{ data.os }} 指导）</template></span>
+        <span class="dim" v-if="data">{{ t('env.currentHost', { os: data.host_os }) }}<template v-if="data.guide_overridden">{{ t('env.viewingGuide', { os: data.os }) }}</template></span>
         <span style="flex:1"></span>
-        <span class="dim">Appium 地址</span>
+        <span class="dim">{{ t('env.appiumAddr') }}</span>
         <el-input v-model="appiumUrl" style="width:260px" placeholder="http://127.0.0.1:4723" @keyup.enter="load" />
-        <el-button :loading="loading" @click="load">测连通</el-button>
+        <el-button :loading="loading" @click="load">{{ t('env.appiumTest') }}</el-button>
       </div>
     </div>
 
     <div class="row" style="margin:14px 0" v-if="data">
-      <span class="chip">操作系统：{{ data.os }}</span>
-      <span class="chip" style="color: var(--ok)">可用 {{ data.summary.available.length }}</span>
-      <span class="chip" style="color: var(--danger)">不可用 {{ data.summary.unavailable.length }}</span>
-      <span class="dim" style="font-size:12px">检测时间：{{ fmt(data.generated_at) }}</span>
+      <span class="chip">{{ t('env.osChip', { os: data.os }) }}</span>
+      <span class="chip" style="color: var(--ok)">{{ t('env.availableChip', { n: data.summary.available.length }) }}</span>
+      <span class="chip" style="color: var(--danger)">{{ t('env.unavailableChip', { n: data.summary.unavailable.length }) }}</span>
+      <span class="dim" style="font-size:12px">{{ t('env.checkedAt', { time: fmt(data.generated_at) }) }}</span>
     </div>
 
     <div class="envgrid" v-if="data">
       <div v-for="p in data.platforms" :key="p.platform" class="envcard" :class="{ off: !p.available }">
         <div class="ehead">
           <b>{{ p.label }}</b>
-          <el-tag size="small" :type="p.available ? 'success' : 'info'">{{ p.available ? '可用' : '不可用' }}</el-tag>
+          <el-tag size="small" :type="p.available ? 'success' : 'info'">{{ p.available ? t('env.tagAvailable') : t('env.tagUnavailable') }}</el-tag>
         </div>
         <div class="reason" v-if="!p.available">{{ p.reason }}</div>
 
@@ -46,10 +45,10 @@
         </div>
 
         <div class="ins" v-if="p.instructions?.length">
-          <div class="sb-h">安装 / 配置</div>
+          <div class="sb-h">{{ t('env.installHead') }}</div>
           <div v-for="(cmd, i) in p.instructions" :key="i" class="cmdrow">
             <code>{{ cmd }}</code>
-            <el-button size="small" text @click="copy(cmd)">复制</el-button>
+            <el-button size="small" text @click="copy(cmd)">{{ t('common.copy') }}</el-button>
           </div>
         </div>
         <div class="docs" v-if="p.docs?.length">
@@ -57,7 +56,7 @@
         </div>
       </div>
     </div>
-    <div v-else class="panel" style="padding:24px">检测中…</div>
+    <div v-else class="panel" style="padding:24px">{{ t('env.checking') }}</div>
   </div>
 </template>
 
@@ -65,6 +64,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Refresh } from '@element-plus/icons-vue'
 

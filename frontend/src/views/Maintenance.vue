@@ -1,30 +1,29 @@
 <template>
   <div>
-    <PageHeader title="运维" crumb="质量结论 · 运维" :back="`/report/${projectId}`">
-      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>刷新</el-button>
+    <PageHeader :title="t('maint.title')" :crumb="t('maint.crumb')" :back="`/report/${projectId}`">
+      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>{{ t('common.refresh') }}</el-button>
     </PageHeader>
 
     <div class="panel">
-      <div class="sb-h">备份（{{ info?.db_engine?.split('.').pop() }}）</div>
+      <div class="sb-h">{{ t('maint.sectionBackup', { n: info?.db_engine?.split('.').pop() }) }}</div>
       <div class="row" style="gap:10px;flex-wrap:wrap">
-        <el-button type="primary" :loading="busy" @click="backup">立即备份</el-button>
-        <el-button :loading="busy" @click="prune">清理预览（dry-run）</el-button>
-        <span class="dim" style="font-size:12px">目录：{{ info?.dir }}</span>
+        <el-button type="primary" :loading="busy" @click="backup">{{ t('maint.btnBackup') }}</el-button>
+        <el-button :loading="busy" @click="prune">{{ t('maint.btnDryRun') }}</el-button>
+        <span class="dim" style="font-size:12px">{{ t('maint.dirLabel') }}{{ info?.dir }}</span>
       </div>
       <div v-if="msg" class="hintbox" style="margin-top:10px;font-size:12px">{{ msg }}</div>
-      <el-table :data="info?.backups || []" size="small" style="margin-top:12px" empty-text="还没有备份">
-        <el-table-column prop="name" label="文件" min-width="300" />
-        <el-table-column label="大小" width="120">
+      <el-table :data="info?.backups || []" size="small" style="margin-top:12px" :empty-text="t('maint.emptyBackup')">
+        <el-table-column prop="name" :label="t('maint.colFile')" min-width="300" />
+        <el-table-column :label="t('maint.colSize')" width="120">
           <template #default="s">{{ (s.row.size / 1024 / 1024).toFixed(2) }} MB</template>
         </el-table-column>
-        <el-table-column label="时间" width="190">
+        <el-table-column :label="t('maint.colTime')" width="190">
           <template #default="s">{{ new Date(s.row.mtime * 1000).toLocaleString() }}</template>
         </el-table-column>
       </el-table>
       <p class="dim" style="margin-top:12px;font-size:12px">
-        命令行等价：<code>python manage.py backup --keep 7</code>、
-        <code>python manage.py prune_runs --days 30 [--dry-run]</code>。
-        非 SQLite 库请用命令行（pg_dump/mysqldump）。
+        {{ t('maint.cmdHintA') }}<code>python manage.py backup --keep 7</code>{{ t('maint.cmdHintMid') }}
+        <code>python manage.py prune_runs --days 30 [--dry-run]</code>{{ t('maint.cmdHintB') }}
       </p>
     </div>
   </div>
@@ -34,6 +33,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Refresh } from '@element-plus/icons-vue'
 

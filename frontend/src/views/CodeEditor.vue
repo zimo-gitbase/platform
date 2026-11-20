@@ -1,19 +1,19 @@
 <template>
   <div v-if="code">
-    <PageHeader title="测试代码" :sub="code.file_path" crumb="用例 · 代码版本" back="/">
+    <PageHeader :title="t('code.title')" :sub="code.file_path" :crumb="t('code.crumb')" back="/">
       <span class="chip">v{{ code.current_version }}</span>
       <el-tag size="large" :type="statusType(code.status)">{{ statusLabel(code.status) }}</el-tag>
     </PageHeader>
 
     <div class="panel meta">
       <div class="mrow">
-        <span class="mkey">关联用例</span>
+        <span class="mkey">{{ t('code.metaCase') }}</span>
         <router-link :to="'/testcase/' + code.testcase_id" class="chip">#{{ code.testcase_id }}</router-link>
-        <span class="dim">经用例可追溯到需求与 BUG</span>
+        <span class="dim">{{ t('code.metaCaseHint') }}</span>
       </div>
       <div class="mrow">
-        <span class="mkey">版本规则</span>
-        <span class="dim">保存即生成新版本；恢复 = 把旧版复制成一个新版本，历史不丢。</span>
+        <span class="mkey">{{ t('code.metaRule') }}</span>
+        <span class="dim">{{ t('code.metaRuleHint') }}</span>
       </div>
     </div>
 
@@ -22,12 +22,12 @@
         <div class="ed-file">
           <span class="fdot"></span>
           <span class="mono">{{ code.file_path }}</span>
-          <span class="dirty" v-if="dirty">未保存</span>
+          <span class="dirty" v-if="dirty">{{ t('code.dirty') }}</span>
         </div>
         <div class="ed-actions">
-          <el-input v-model="note" placeholder="本次修改说明" size="small" class="noteinput" @keyup.enter="save" />
-          <el-button type="primary" size="small" :loading="saving" @click="save"><el-icon><Select /></el-icon>保存为新版本</el-button>
-          <el-button size="small" :loading="debugging" @click="debug"><el-icon><VideoPlay /></el-icon>调试</el-button>
+          <el-input v-model="note" :placeholder="t('code.notePh')" size="small" class="noteinput" @keyup.enter="save" />
+          <el-button type="primary" size="small" :loading="saving" @click="save"><el-icon><Select /></el-icon>{{ t('code.saveVersion') }}</el-button>
+          <el-button size="small" :loading="debugging" @click="debug"><el-icon><VideoPlay /></el-icon>{{ t('code.debug') }}</el-button>
         </div>
       </div>
       <div class="ed-body">
@@ -37,27 +37,27 @@
         <textarea ref="ta" class="codearea" v-model="content" spellcheck="false" @scroll="syncScroll" @keydown.tab.prevent="insertTab"></textarea>
       </div>
       <div class="ed-foot">
-        <span>{{ lineCount }} 行</span>
+        <span>{{ t('code.lines', { n: lineCount }) }}</span>
         <span class="sep">·</span>
-        <span>Tab 缩进 2 空格</span>
+        <span>{{ t('code.tabHint') }}</span>
         <span class="msg" v-if="msg"><b>{{ msg }}</b></span>
       </div>
     </div>
 
     <div class="panel" style="margin-top:18px">
-      <div class="panel-head"><div class="left"><span class="panel-title">版本历史</span><span class="section-sub">{{ code.versions.length }} 个版本</span></div></div>
+      <div class="panel-head"><div class="left"><span class="panel-title">{{ t('code.history') }}</span><span class="section-sub">{{ t('code.versionCount', { n: code.versions.length }) }}</span></div></div>
       <div class="vers">
         <div v-for="v in code.versions" :key="v.version_no" class="ver">
           <div class="vnum" :class="{ current: v.version_no === code.current_version }">v{{ v.version_no }}</div>
           <div class="vmain">
             <div class="vtop">
               <span class="chip">{{ v.source }}</span>
-              <span class="dim">基于用例 v{{ v.based_on_testcase_version }}</span>
-              <span v-if="v.restored_from" class="chip">恢复自 v{{ v.restored_from }}</span>
+              <span class="dim">{{ t('code.basedOn', { v: v.based_on_testcase_version }) }}</span>
+              <span v-if="v.restored_from" class="chip">{{ t('code.restoredFrom', { v: v.restored_from }) }}</span>
             </div>
-            <div class="vnote">{{ v.change_note || '（无说明）' }}</div>
+            <div class="vnote">{{ v.change_note || t('code.noNote') }}</div>
           </div>
-          <el-button size="small" plain :disabled="v.version_no === code.current_version" @click="restore(v.version_no)">恢复此版本</el-button>
+          <el-button size="small" plain :disabled="v.version_no === code.current_version" @click="restore(v.version_no)">{{ t('code.restore') }}</el-button>
         </div>
       </div>
     </div>
@@ -68,6 +68,7 @@
 import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { statusLabel, statusType } from '../status'
 import { Select, VideoPlay } from '@element-plus/icons-vue'
