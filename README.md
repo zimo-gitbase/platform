@@ -399,4 +399,4 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 - **Appium 设备池**：`AppiumDevice` 注册/租约/心跳/释放；`use_pool=true` 自动分配，设备类失败最多 2 次换机重试。
 - **中英切换**：顶栏「中/EN」，覆盖导航/顶栏/登录/工作台/效果基准/报告/用例详情核心文案。
 
-真实设备 / 真实 broker / 故障注入召回仍未完成，详见《未完成任务.md》。
+真实设备（iOS/Android 模拟器）、Rabbit/Kafka/SQS/Celery、GraphQL/WebSocket、PostgreSQL 数据断言、Playwright TS 已完成真实验证；Windows 无主机、bili-music 无生产 DSN、全量缺陷召回仍待补，详见《未完成任务.md》。
