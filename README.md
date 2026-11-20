@@ -397,6 +397,11 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 - **SUT 单测直接执行**：`POST /api/projects/<id>/test-levels/run`，命令白名单、禁 shell、超时上限；与 JUnit 导入并存。
 - **报告性能**：`/report/` 995→13 条 SQL；小库 p95 391ms，大库（5200 用例）冷 3.26s、缓存后双项目并发 p95 26ms/384rps；`/standard-report` p95 15ms。缓存 60s，写库自动失效，`PLATFORM_REPORT_CACHE_TTL=0` 可关。压测造数：`manage.py seed_loadtest --cases 5200 ...`。
 - **Appium 设备池**：`AppiumDevice` 注册/租约/心跳/释放；`use_pool=true` 自动分配，设备类失败最多 2 次换机重试。
-- **中英切换**：顶栏「中/EN」，覆盖导航/顶栏/登录/工作台/效果基准/报告/用例详情核心文案。
+- **中英切换**：全站页面 + 状态/严重度 + 基准页（1008 键）。
+- **UI 探索/移动元素库**：Playwright 随机探索 + Appium page_source 元素采集。
+- **本地化检查**：`i18n_locale` 任务检查 zh/en 键一致性。
+- **部署/可观测**：Docker Compose 七服务、JSON 日志 + X-Request-ID、`/api/metrics`、GitHub Actions CI。
+- **Jira 同步**：`manage.py sync_jira --project KEY [--direction push|pull]`。
+- **安装包/备份**：`package_verify` 任务检查；`manage.py backup` / `restore_backup --confirm`。
 
 真实设备（iOS/Android 模拟器）、Rabbit/Kafka/SQS/Celery、GraphQL/WebSocket、PostgreSQL 数据断言、Playwright TS 已完成真实验证；Windows 无主机、bili-music 无生产 DSN、全量缺陷召回仍待补。终期审计见 `docs/final-audit-2026-11-21.md`，剩余事项见《未完成任务.md》。

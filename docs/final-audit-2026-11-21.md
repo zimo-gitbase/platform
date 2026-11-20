@@ -4,7 +4,7 @@
 
 ## 1. 证据基线
 
-- 后端：**487 tests 全绿**；`manage.py check` 无问题；`makemigrations --check` 无漂移。
+- 后端：**518 tests 全绿**；`manage.py check` 无问题；`makemigrations --check` 无漂移。
 - 前端构建、NestJS 构建、runner 构建通过；NestJS 校验脚本（insights 51 / members 58 / environment 131 项）全过。
 - CI：`.github/workflows/ci.yml` 四 job（backend/frontend/api/ci-status），YAML 可解析。
 - 真实环境：iOS 模拟器（XCUITest）与 Android 模拟器（UiAutomator2）经平台执行（#2563/#2566），设备池 #2567/#2568；RabbitMQ/Kafka/SQS(LocalStack)/Celery、GraphQL/WebSocket、PostgreSQL 数据断言、Playwright TS、Android 元素采集（22 元素）均实测。
@@ -30,7 +30,7 @@
 2. **无 bili-music 生产 DSN**：数据断言基建已在 PostgreSQL 容器真实验证；对 bili-music 真实库仍未验证（409）。
 3. **归因准确率/误报率**：需要人工标注样本，平台已提供导入接口与页面，但当前没有人工标签，不能给出数字。
 4. **历史缺陷全量召回**：5 条有明确接口的缺陷已真实复现（BUG-108/109/110/111/112，均与历史日志一致：期望 200/405、实际 400/500）；其余多为安全扫描/性能阈值/文件级问题，无法自动转成 HTTP 复现，需人工补步骤或故障注入。
-5. **NestJS 完全原生**：capability-audit 等依赖 ProjectKnowledge/Defect.source/TestLevelRun 等表，而 NestJS 用独立 PostgreSQL 库且 schema 未迁移这些表；当前保留代理，等数据库迁移决策。
+5. **NestJS 完全原生**：已原生 capability-audit/effectiveness/test-plan/process-audit/environment-check/members（含 Prisma 模型与夹具同步）；其余代理，而 NestJS 用独立 PostgreSQL 库且 schema 未迁移这些表；当前保留代理，等数据库迁移决策。
 6. **ISO 认证**：平台只能对齐 29119，认证需外部审计。
 7. **多租户/团队/SSO**：概念 §8 明确非目标。
 
@@ -43,3 +43,15 @@
 5. 决定 NestJS 数据库迁移策略，再谈 capability-audit 原生。
 
 > 本审计只陈述可回查事实；没有把“代理指标/未验证”写成“通过”。
+
+
+## 5. 追加实现（2026-11-21 晚）
+
+- 移动元素库：Android 真实采集 22 元素（`capture_elements=true`）。
+- UI 层探索式：真实 Playwright 页面执行 passed（pageerror/5xx/requestfailed 证据）。
+- 本地化检查：`i18n_locale` TaskCheck（zh/en 键一致性）。
+- 安装包校验（sha256/空文件/macOS codesign）+ 备份恢复（`--confirm`、integrity 回滚）。
+- 部署：Docker Compose 七服务 + JSON 结构化日志/X-Request-ID；GitHub Actions CI。
+- Jira 缺陷 push/pull 双向同步（状态映射、dry-run、快照）。
+- NestJS 原生 capability-audit（Prisma 模型 + 导出/导入夹具），代理清单进一步缩小。
+- 写操作缺数据断言纳入 ISO 退出准则（硬约束 3）。
