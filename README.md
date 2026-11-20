@@ -35,6 +35,59 @@
 
 暂缓/未做：外部缺陷系统对接（未配置时接口返回 409）、Docker 生产形态与 Appium 真机执行待本机实跑验证、设备云订阅未接入。
 
+### 2026-11-20 新增能力
+
+> 以下九项均已落地在 Django 后端（`backend/`），测试与实跑口径见 `docs/` 同名文档；`api/` TS 新后端尚未同步移植（与 7.7 节同一口径，切到新后端前需另做一轮移植）。页面端口按 3 节：前端 `127.0.0.1:5173`、后端 `127.0.0.1:8000`。
+
+1. **环境准备（执行机 OS 切换 + Windows 可复制命令 + 地址测连通）**
+   是什么：「环境准备」页顶部新增**执行机 OS** 选择（自动 / Windows / macOS / Linux），在 Mac 上也能查 Windows 侧需要什么，页面同时显示「实际执行机 OS」与「正在查看的指导 OS」；Windows 的 Android / Windows 桌面安装命令已补成可直接复制；新增 **TS 执行服务** 卡片（探 `EXECUTOR_TS_URL`，远程只改这个地址）；**Appium 地址** 输入框填 `http://<host>:4723` 后点「测连通」。只检测与给命令，**不自动安装**；缺环境时执行请求明确 409，不伪造结果。
+   入口：页面 `/environment/:projectId`；API `GET /api/projects/<id>/environment-check?os=windows&appium_url=http://127.0.0.1:4723`。
+   详见 `docs/environment-setup.md`。
+
+2. **Appium 执行驱动（Android / iOS / Windows / macOS）**
+   是什么：内置 W3C WebDriver 客户端（`apps/executions/appium.py`，无额外 SDK），按 capabilities 执行——`GET /status` 探活、`POST /session`（平台默认 caps 合并自定义 caps）、元素查找/点击/输入/取文本/截图/取源码、`DELETE /session`；步骤动作为 `find_click` / `find_send_keys` / `find_text_contains` / `find` / `screenshot` / `page_source` / `sleep`。默认 caps：android → UiAutomator2、ios → XCUITest、windows → Windows、macos → Mac2。`platform_run` 里出现 `appium_url` 或 `driver=appium` 即走 Appium，否则走本地驱动（macOS AppleScript）。证据含会话 id、caps、每步输出、截图路径，失败自动建缺陷。**真实设备必须有 Appium，平台不伪造结果**：`/status` 不通 → 409，不产生执行记录。
+   入口：页面 `/testcase/:id`（用例详情「平台执行」）/ `/environment/:projectId`；API `POST /api/testcases/<id>/run-platform`（body 带 `{"driver":"appium","appium_url":"...","platform":"android","capabilities":{...},"steps":[...]}`）。
+   详见 `docs/appium-driver.md`。
+
+3. **自动数据断言（schema + 需求 → 断言候选）**
+   是什么：从真实 schema（数据库 introspection / Prisma / SQL / Django models）**与需求文本**推导可执行的数据断言，写入用例 `test_data.data_checks` 并在执行时自动跑。规则侧按列名/类型/命名约定生成「违规查询」（结果为空 = 通过）：主键非空唯一、`*_id` 外键指向父表、金额数量不为负、必填文本非空，跳过 password/secret/token 等敏感列；AI 侧把需求约束写成 SQL 后**强校验**（只读 SELECT/WITH、单条、表必须在 schema 内），不合格进 `rejected` 并给原因，绝不写入。应用时写入用例新版本（保留审计、同 SQL 去重）。
+   入口：页面 `/testcase/:id`（数据断言面板）；API `POST /api/projects/<id>/assertions/generate`（候选）→ `POST /api/testcases/<id>/assertions/apply`（应用）→ `POST /api/testcases/<id>/assertions/run`（立即只读执行，失败建 BUG）。**未配置被测库 DSN 返回 409**（配置错误，不记为用例失败、不建 BUG）。
+   详见 `docs/assertion-generation.md`。
+
+4. **探索式测试（变异 / 边界 / 必填缺失 / pairwise）**
+   是什么：不靠人写用例，从已发现契约派生场景向真实服务发请求，主动撞校验缺失与 5xx——基线合法请求 + 单字段变异（空串/超长/特殊字符/脚本/错类型/负数/超大/空值/非法邮箱·手机号·URL）+ 必填缺失（query/body）+ pairwise（最多 4 字段）。分类 `ok/rejected/accepted/crash/timeout/error`：**crash(5xx)/timeout/error 自动建 BUG**（标题指纹去重），`accepted` 只记可疑不建单。安全边界：目标必须在项目**白名单**/本机/内网，场景上限 120，无 base_url 不执行。
+   入口：页面 `/testcase/:id`（「探索式测试」面板：选接口/策略 → 预览 → 执行）；API `POST /api/projects/<id>/exploratory/plan`、`POST /api/projects/<id>/exploratory/run`、`GET /api/projects/<id>/exploratory/run`、`GET /api/exploratory-runs/<id>`。
+   详见 `docs/exploratory-testing.md`。
+
+5. **需求变更自动再生（升版 → 新版本 → 待复核 → 挂接新版本）**
+   是什么：需求升版默认 `auto_regen=true`，升版后立即对每个关联用例生成新版本；先 `difflib` 对比当前版与上一版，无实际变更（仅空白/格式）不重生成；AI 可用时产出修订后的步骤/前置条件并做结构强校验，不可用时用**真实 diff 行**追加「验证变更点 / 确认移除行为」步骤，不编造接口。写入用例**新版本**（旧版保留）、`test_data.regen` 记需求版本与差异行、用例状态置 `needs_review`，并建立需求新版本 ↔ 用例新版本的挂接。
+   入口：页面 `/requirement/:id`（升版后自动触发）；API `POST /api/requirements/<id>/regenerate`（可选 `use_llm`）。
+   详见 `docs/regen-and-scenarios.md`。
+
+6. **高阶场景生成（业务流 → 多步骤 + request_chain）**
+   是什么：输入最近一份业务流模型（实体关系 + 状态语义 + 接口），每条流生成一条多步骤用例：准备前置数据 → 调用入口接口 → 按 transitions 执行状态变更（带 METHOD/path）→ 补充验证 → 最终状态与关联数据校验；`test_data.request_chain` 保存真实接口链；标签 `scenario` + `platform:api`，状态 draft。**只使用业务流里真实存在的接口**：没有可执行接口（纯实体推断流）→ 跳过并给原因，不生成空壳用例；按标题去重。
+   入口：页面 `/knowledge/:projectId`（「业务流 / 状态机」卡：先「AI 生成业务流」，再「生成高阶场景」）；API `GET|POST /api/projects/<id>/scenarios/generate`。
+   详见 `docs/regen-and-scenarios.md`。
+
+7. **能力自评页（支持 / 部分 / 缺口 + 下一步）**
+   是什么：回答「平台对当前这个项目到底能做什么、缺什么、下一步做什么」，汇总四类真实证据——知识资产（需求/接口/数据模型/代码地图/元素库）、执行能力（pytest、`EXECUTOR_TS_URL/health`、osascript、Appium `/status`）、适配能力（技术栈画像 → 能力矩阵，无适配器即缺口）、质量闭环（用例/执行历史/发布门禁），输出 `rows[]`（area/name/status/detail/next_action/evidence）、`summary`（支持/部分/缺口/覆盖率）与 `next_actions`。每项都带证据来源，探测失败标 partial/missing，缺就是缺。
+   入口：页面 `/capability/:projectId`（质量结论 → 能力自评，可重新探查）；API `GET /api/projects/<id>/capability-audit`。
+   详见 `docs/capability-audit.md`。
+
+8. **效果基准页（历史缺陷代理召回）**
+   是什么：历史缺陷可检测性基准，**代理口径**（页面明示）：关联召回（挂了用例）、断言召回（用例有可执行断言）、可复现（有代码产物且执行过）；结果**按缺陷来源分组**（执行失败 / 安全扫描 / Fuzz / 其他）。真实召回需要故障注入，平台不改业务代码，因此不把代理指标冒充召回结论。bili-music 实测：112 条缺陷中执行失败类 6 条 100% 有链路+断言，安全扫描类 98 条无用例挂接，总代理召回 5.4%。
+   入口：页面 `/effectiveness/:projectId`（质量结论 → 效果基准）；API `GET /api/projects/<id>/effectiveness`。
+   详见 `docs/production-hardening.md`。
+
+9. **生产化加固（加密 DSN、项目隔离、调度锁、备份/清理）**
+   是什么：① 凭据加密——`Project.db_url` 与知识库 `sources.db_path` 改为 Fernet 加密字段（`enc:v1:` 前缀，历史明文可平滑读，迁移 0016），展示时 `mask()` 保留协议/主机、隐藏账号密码，DSN 仍可被只读断言正常使用；② 多项目隔离——中间件 `apps/core/isolation.py` 校验项目/用例/需求/缺陷/产物/结果/计划的成员关系，非成员 API 403，项目列表按「owner 或成员」过滤，`PLATFORM_ENFORCE_PROJECT_ISOLATION=0` 可关（默认开），迁移 0017 把既有用户补为存量项目成员；③ 调度锁——`SchedulerLock` DB 行锁 + TTL，多实例不会重复跑计划；④ 备份/清理——`backup` 与 `prune_runs` 两个管理命令。
+   入口（命令，在 `backend/` 下用 `.venv/bin/python manage.py` 执行）：
+   ```bash
+   python manage.py backup --keep 7 [--dry-run]     # SQLite 快照到 PLATFORM_BACKUP_DIR（默认 backend/backups/）；PG/MySQL 走 pg_dump/mysqldump，缺工具明确报错
+   python manage.py prune_runs --days 30 [--dry-run] # 删过期执行记录与 media/evidence/run-* 证据目录
+   ```
+   详见 `docs/production-hardening.md`。
+
 ---
 
 ## 2. 系统架构
@@ -208,6 +261,13 @@ cd /Users/mac/项目/platform/frontend && npm run dev
 sh start-scheduler.sh
 ```
 
+启动后的使用流程（2026-11-20 补，只列与环境准备 / 断言 / 探索式 / 效果基准相关的最小步骤；`<id>` 换成实际项目 id）：
+
+1. **环境准备**：打开 `/environment/<id>` → 选择执行机 OS（自动/Windows/macOS/Linux，只是指导视角，不改实际执行机）→ Appium 地址填 `http://<host>:4723` 点「测连通」→ 按提示装完点「重新检测」。命令行等价：`curl "http://127.0.0.1:8000/api/projects/<id>/environment-check?os=windows&appium_url=http://127.0.0.1:4723"`。缺环境时执行请求 409，先修环境再跑，不会出假结果。
+2. **自动数据断言**：先在项目知识库里配被测库 DSN，再到 `/testcase/<id>` 点「自动生成断言」→ 勾选后应用（写入用例新版本）→ 点「执行数据断言」。**没配 DSN 会返回 409**（配置问题，不记用例失败、不建 BUG）。
+3. **探索式测试**：同页「探索式测试（真实请求）」选接口/策略 → 预览场景 → 执行；目标必须在项目白名单内，5xx/超时自动建单。
+4. **效果基准**：跑过一批执行后打开 `/effectiveness/<id>` 看历史缺陷代理召回（按来源分组，口径写在页面上——是代理指标，不是故障注入的真实召回）。
+
 TS 新后端（迁移第三步已完成；与 Django 并行运行，前端改指与数据迁移都可按下面的步骤随时执行、随时回滚）：
 
 ```bash
@@ -324,3 +384,7 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 - **调度器可观测性**：新增 SchedulerHeartbeat（迁移 0003，心跳由 run_due_plans 每次循环写），`GET /api/scheduler/status` 如实报 running/最近检查/下次到期/到期未跑数；计划页顶部加状态条，未运行时直接提示启动命令。start-scheduler.sh 改为优先用 backend/.venv/bin/python。
 - **同类扫查**：api.ts 重复的 `elements` 键已删（构建 Duplicate key 警告消除）；聚合标题去重改按「规则+组标签」前缀，避免复扫数量变化重复建单。
 - 验证：后端全量 92/92 绿（含新增 26 个验收测试）；真实后端 + rig 真实数据走 HTTP 实测通过（导出/详情 0.02s/取消/调度状态/必填参数提取）。TS 新后端（api/）本次未同步移植——上述修复目前只在 Django 后端，切换到新后端前需另做一轮移植。
+
+---
+
+真实设备 / 真实 broker / 故障注入召回仍未完成，详见《未完成任务.md》。
