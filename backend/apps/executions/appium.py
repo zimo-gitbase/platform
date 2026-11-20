@@ -25,6 +25,21 @@ def _media_dir(sub: str) -> Path:
     return path
 
 
+STANDARD_CAPS = {"platformName", "browserName", "platformVersion", "acceptInsecureCerts",
+                 "pageLoadStrategy", "proxy", "setWindowRect", "timeouts", "unhandledPromptBehavior"}
+
+
+def normalize_caps(caps: dict) -> dict:
+    """W3C：非标准能力必须带 vendor 前缀，自动补 appium:，避免真实设备 400。"""
+    out = {}
+    for key, value in caps.items():
+        if key in STANDARD_CAPS or key.startswith("appium:") or ":" in key:
+            out[key] = value
+        else:
+            out[f"appium:{key}"] = value
+    return out
+
+
 DEFAULT_CAPS = {
     "android": {"platformName": "Android", "automationName": "UiAutomator2", "deviceName": "Android"},
     "ios": {"platformName": "iOS", "automationName": "XCUITest", "deviceName": "iPhone"},
@@ -62,6 +77,7 @@ class AppiumDriver:
         platform = str(config.get("platform") or config.get("platformName") or "").lower()
         caps = dict(DEFAULT_CAPS.get(platform, {}))
         caps.update(config.get("capabilities") or {})
+        caps = normalize_caps(caps)
         if not caps:
             return {"passed": False, "output": "缺少 capabilities（platformName 等）", "exit_code": 2,
                     "engine": self.engine, "evidence": {"error": "missing capabilities"}}

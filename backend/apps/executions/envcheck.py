@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 DOC_LINKS = {
     "executor": [],
@@ -99,11 +100,15 @@ def _macos() -> dict:
 
 def _android() -> dict:
     checks = []
-    adb = shutil.which("adb")
+    adb = shutil.which("adb") or next(
+        (str(p) for p in (
+            Path.home() / "Library/Android/sdk/platform-tools/adb",
+            Path("/opt/homebrew/bin/adb"),
+        ) if p.exists()), None)
     checks.append(_check("adb", bool(adb), adb or "未安装（Android SDK platform-tools）"))
     devices = []
     if adb:
-        code, out = _run(["adb", "devices"], 10)
+        code, out = _run([adb, "devices"], 10)
         devices = [line.split()[0] for line in out.splitlines()[1:] if line.strip().endswith("device")]
         checks.append(_check("已连接设备/模拟器", bool(devices), "、".join(devices) or "未发现 device 状态的设备"))
     available = bool(adb) and bool(devices)

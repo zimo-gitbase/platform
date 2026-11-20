@@ -4,6 +4,19 @@ from __future__ import annotations
 import os
 import re
 
+def jsonable(value):
+    """DB 驱动可能返回 Decimal/date/datetime/bytes；证据必须可 JSON 序列化。"""
+    import datetime
+    import decimal
+    if isinstance(value, decimal.Decimal):
+        return float(value)
+    if isinstance(value, (datetime.datetime, datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return value.hex()[:200]
+    return value
+
+
 FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|attach|pragma\s+write)\b", re.I)
 
 
@@ -98,7 +111,8 @@ def run_checks(project, checks: list[dict]) -> list[dict]:
                 passed = len(rows) >= min_rows
             row.update({"passed": passed, "row_count": len(rows),
                         "expect": expect or "min_rows",
-                        "expect_rows_min": min_rows, "sample": rows[:3]})
+                        "expect_rows_min": min_rows,
+                        "sample": [[jsonable(v) for v in r] for r in rows[:3]]})
         except Exception as exc:
             row.update({"passed": False, "error": str(exc)[:300]})
         out.append(row)

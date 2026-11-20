@@ -153,3 +153,12 @@ class AssertionGenTest(DjangoTestCase):
             self.assertEqual(body["status"], "failed")
             self.assertGreaterEqual(body["failed"], 1)
             self.assertTrue(Defect.objects.filter(project=self.project).exists())
+
+
+def test_jsonable_decimal_and_datetime():
+    from decimal import Decimal
+    from datetime import datetime
+    from apps.executions.dbcheck import jsonable
+    assert jsonable(Decimal("1.50")) == 1.5
+    assert jsonable(datetime(2026, 11, 21, 10, 0)) == "2026-11-21T10:00:00"
+    assert jsonable(b"\x01\x02") == "0102"
