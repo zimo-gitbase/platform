@@ -2,6 +2,7 @@
   <div v-if="r">
     <PageHeader :crumb="'质量结论 · ' + r.project.key" :title="'测试报告 · ' + r.project.name"
       sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。先看结论，再看趋势，最后下钻到用例。">
+      <el-button :loading="stdBusy" @click="downloadStandard"><el-icon><Document /></el-icon>ISO 29119 报告</el-button>
       <el-button :loading="gateBusy" @click="checkGate"><el-icon><CircleCheck /></el-icon>门禁检查</el-button>
       <el-button type="warning" :loading="releaseBusy" @click="makeRelease"><el-icon><Promotion /></el-icon>发布判断</el-button>
       <el-button :loading="planLoading" @click="openPlan"><el-icon><MagicStick /></el-icon>AI 覆盖计划</el-button>
@@ -150,20 +151,29 @@
       <el-form label-position="top">
         <el-form-item label="名称"><el-input v-model="taskForm.name" placeholder="如：订单队列积压" /></el-form-item>
         <el-form-item label="类型">
-          <el-radio-group v-model="taskForm.kind">
-            <el-radio-button value="sql_absent">SQL 不应存在行</el-radio-button>
-            <el-radio-button value="redis_len">Redis 队列长度</el-radio-button>
-          </el-radio-group>
+          <el-select v-model="taskForm.kind" style="width: 280px">
+            <el-option label="SQL 不应存在行" value="sql_absent" />
+            <el-option label="Redis 队列长度" value="redis_len" />
+            <el-option label="gRPC 健康检查" value="grpc_health" />
+            <el-option label="RabbitMQ 队列深度" value="rabbit_depth" />
+            <el-option label="Kafka 主题/连通性" value="kafka_topics" />
+            <el-option label="SQS 队列深度" value="sqs_depth" />
+            <el-option label="Celery 队列积压" value="celery_queue" />
+          </el-select>
         </el-form-item>
         <el-form-item label="检查间隔（分钟）"><el-input-number v-model="taskForm.interval_minutes" :min="1" :max="1440" /></el-form-item>
         <el-form-item v-if="taskForm.kind === 'sql_absent'" label="SQL（只读，查出“不该存在”的行；0 行=通过）">
           <el-input v-model="taskForm.sql" type="textarea" :rows="3" placeholder="select * from jobs where status='pending' and created_at < now() - interval '15 minutes'" />
           <div class="dim" style="font-size:11.5px;margin-top:4px">使用项目配置的数据库（`项目 db_url`）或知识库构建时的数据库；只允许单条 SELECT。</div>
         </el-form-item>
-        <template v-else>
+        <template v-else-if="taskForm.kind === 'redis_len'">
           <el-form-item label="Redis 地址"><el-input v-model="taskForm.redis" placeholder="127.0.0.1:6379/0" /></el-form-item>
           <el-form-item label="队列名 / 最大长度"><div class="row"><el-input v-model="taskForm.queue" placeholder="jobs" style="width:200px" /><el-input-number v-model="taskForm.max" :min="0" /></div></el-form-item>
         </template>
+        <el-form-item v-else label="协议配置（JSON，只读检查）">
+          <el-input v-model="taskForm.proto" type="textarea" :rows="5"
+                    :placeholder="protoPlaceholder(taskForm.kind)" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="taskDlg = false">取消</el-button>
@@ -279,10 +289,32 @@ const health = computed(() => {
 const planDlg = ref(false); const planLoading = ref(false)
 const releaseBusy = ref(false); const releaseDlg = ref(false); const releaseData = ref<any>(null)
 const gateBusy = ref(false); const gateDlg = ref(false); const gateData = ref<any>(null)
+const stdBusy = ref(false)
+async function downloadStandard() {
+  stdBusy.value = true
+  try {
+    const r = await api.standardReport(Number(route.params.projectId))
+    const blob = new Blob([r.markdown || ''], { type: 'text/markdown;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `ISO29119-${r.project?.key || 'project'}.md`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  } catch (e: any) { alert(e.message) } finally { stdBusy.value = false }
+}
 const gateSched = ref<any>({ enabled: false, interval_hours: 24, min_coverage: 0.8, last_gate_at: null })
 const schedBusy = ref(false)
 const taskChecks = ref<any[]>([]); const taskDlg = ref(false); const taskBusy = ref(false)
-const taskForm = ref<any>({ name: '', kind: 'sql_absent', interval_minutes: 15, sql: '', redis: '127.0.0.1:6379/0', queue: 'jobs', max: 0 })
+const taskForm = ref<any>({ name: '', kind: 'sql_absent', interval_minutes: 15, sql: '',
+                           redis: '127.0.0.1:6379/0', queue: 'jobs', max: 0, proto: '' })
+function protoPlaceholder(kind: string) {
+  if (kind === 'grpc_health') return '{"target":"127.0.0.1:50051","service":""}'
+  if (kind === 'rabbit_depth') return '{"host":"127.0.0.1","port":5672,"queue":"celery","max":10}'
+  if (kind === 'kafka_topics') return '{"bootstrap":"127.0.0.1:9092","topics":["orders"]}'
+  if (kind === 'sqs_depth') return '{"queue_url":"https://sqs.../q","region":"us-east-1","max":10}'
+  if (kind === 'celery_queue') return '{"broker":"rabbitmq","host":"127.0.0.1","port":5672,"queue":"celery","max":10}'
+  return '{}'
+}
 function fmtTime(s: string) { return s ? s.replace('T', ' ').slice(0, 16) : '' }
 async function loadSchedule() {
   try { const r = await api.gateSchedule(Number(route.params.projectId)); gateSched.value = { ...gateSched.value, ...r } } catch { /* ignore */ }
@@ -305,11 +337,14 @@ async function createTask() {
   try {
     let config: any = {}
     if (taskForm.value.kind === 'sql_absent') config = { sql: taskForm.value.sql }
-    else {
+    else if (taskForm.value.kind === 'redis_len') {
       const [hp, db] = taskForm.value.redis.split('/')
       const [host, port] = hp.split(':')
       config = { host: host || '127.0.0.1', port: Number(port || 6379), db: Number(db || 0),
                  queue: taskForm.value.queue, max: taskForm.value.max }
+    } else {
+      try { config = JSON.parse(taskForm.value.proto || '{}') }
+      catch { throw new Error('协议配置必须是合法 JSON') }
     }
     await api.createTaskCheck(Number(route.params.projectId), { ...taskForm.value, config })
     taskDlg.value = false; await loadTasks()

@@ -113,6 +113,7 @@ export const api = {
   latestRelease: (pid: number) => req(`/api/projects/${pid}/release-decision`),
   gate: (pid: number, minCoverage = 0.8) => req(`/api/projects/${pid}/gate?min_coverage=${minCoverage}`),
   gateSchedule: (pid: number) => req(`/api/projects/${pid}/gate-schedule`),
+  standardReport: (pid: number) => req(`/api/projects/${pid}/standard-report`),
   updateGateSchedule: (pid: number, body: any) => req(`/api/projects/${pid}/gate-schedule`, { method: 'POST', body: JSON.stringify(body) }),
   taskChecks: (pid: number) => req(`/api/projects/${pid}/task-checks`),
   createTaskCheck: (pid: number, body: any) => req(`/api/projects/${pid}/task-checks`, { method: 'POST', body: JSON.stringify(body) }),
