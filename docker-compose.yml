@@ -1,38 +1,205 @@
+# 生产形态编排：postgres / redis / rabbitmq + backend / frontend / api / runner。
+# 用法、初始化、健康检查、日志与限制见 docs/deploy.md；敏感值走 .env 或 shell 环境，
+# 这里只给能跑通本机的默认值（上线前必须改 DJANGO_SECRET_KEY / POSTGRES_PASSWORD / RUNNER_TOKEN）。
+name: platform
+
+x-logging: &default-logging
+  # 统一 json-file + 轮转，防止日志把宿主机磁盘写满；采集方案见 docs/deploy.md §6
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
-  mysql:
-    image: mysql:8.0
+  # ---------- 依赖 ----------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
     environment:
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-platform}
-      MYSQL_USER: ${MYSQL_USER:-platform}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-me-root}
-    ports: ["3306:3306"]
-    volumes: ["mysql_data:/var/lib/mysql"]
+      POSTGRES_DB: ${POSTGRES_DB:-platform}
+      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-platform} -d ${POSTGRES_DB:-platform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *default-logging
+    networks: [platform]
+
   redis:
-    image: redis:7
-    ports: ["6379:6379"]
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    ports: ["9000:9000", "9001:9001"]
-    volumes: ["minio_data:/data"]
-  backend:
-    build: ./backend
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    logging: *default-logging
+    networks: [platform]
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
     environment:
-      DB_ENGINE: mysql
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-platform}
-      MYSQL_USER: ${MYSQL_USER:-platform}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-platform}
-      MYSQL_HOST: mysql
-      DJANGO_DEBUG: "false"
-      PLATFORM_AUTOFIX: "1"
-    volumes: ["./.env:/app/../.env:ro"]
-    ports: ["8000:8000"]
-    depends_on: [mysql]
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-platform}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-platform}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 20s
+      timeout: 10s
+      retries: 10
+      start_period: 40s
+    logging: *default-logging
+    networks: [platform]
+
+  # ---------- 应用 ----------
+  backend:
+    build:
+      context: ./backend
+    image: platform-backend:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    environment:
+      # 默认 PostgreSQL；SQLite 单机形态设 DB_ENGINE=sqlite（库落在 backend_data 卷 /data）
+      DB_ENGINE: ${DB_ENGINE:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-platform}
+      POSTGRES_USER: ${POSTGRES_USER:-platform}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-platform}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      SQLITE_PATH: /data/db.sqlite3
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-change-me}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      PLATFORM_AUTH_REQUIRED: ${PLATFORM_AUTH_REQUIRED:-1}
+      PLATFORM_AUTOFIX: ${PLATFORM_AUTOFIX:-1}
+      # 结构化日志：1=单行 JSON（含 request_id）；0=文本（本地开发观感）
+      PLATFORM_LOG_JSON: ${PLATFORM_LOG_JSON:-1}
+      PLATFORM_LOG_LEVEL: ${PLATFORM_LOG_LEVEL:-INFO}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      RABBITMQ_URL: "amqp://${RABBITMQ_USER:-platform}:${RABBITMQ_PASSWORD:-platform}@rabbitmq:5672/"
+      EXECUTOR_TS_URL: ${EXECUTOR_TS_URL:-http://runner:8931}
+      EXECUTOR_TS_TOKEN: ${RUNNER_TOKEN:-}
+      MAGPIE_API_BASE: ${MAGPIE_API_BASE:-}
+      MAGPIE_API_KEY: ${MAGPIE_API_KEY:-}
+      MAGPIE_MODEL: ${MAGPIE_MODEL:-}
+    volumes:
+      - backend_media:/app/media   # 用例证据 / 截图 / trace
+      - backend_data:/data         # SQLite 文件（仅 DB_ENGINE=sqlite 时使用）
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging: *default-logging
+    networks: [platform]
+
   frontend:
-    build: ./frontend
-    ports: ["5173:5173"]
-    depends_on: [backend]
+    build:
+      context: ./frontend
+    image: platform-frontend:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    environment:
+      # nginx 启动时 envsubst 写进 default.conf：/api 与 /admin 反代到这个上游
+      BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:-backend:8000}
+    ports:
+      - "${FRONTEND_PORT:-5173}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *default-logging
+    networks: [platform]
+
+  api:
+    build:
+      context: ./api
+    image: platform-api:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      # 上游 Node 只监听 127.0.0.1；容器内端口桥把 0.0.0.0:8002 转进去（见 api/Dockerfile）
+      API_PORT: "8003"
+      API_PUBLISH_PORT: "8002"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-platform}:${POSTGRES_PASSWORD:-platform}@postgres:5432/${POSTGRES_DB:-platform}?schema=public"
+      DJANGO_BASE_URL: http://backend:8000
+      EXECUTOR_TS_URL: ${EXECUTOR_TS_URL:-http://runner:8931}
+      EXECUTOR_TS_TOKEN: ${RUNNER_TOKEN:-}
+      PLATFORM_AUTH_REQUIRED: ${PLATFORM_AUTH_REQUIRED:-1}
+      PLATFORM_AUTOFIX: ${PLATFORM_AUTOFIX:-1}
+      MAGPIE_API_BASE: ${MAGPIE_API_BASE:-}
+      MAGPIE_API_KEY: ${MAGPIE_API_KEY:-}
+      MAGPIE_MODEL: ${MAGPIE_MODEL:-}
+    ports:
+      - "${API_PORT:-8002}:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8002/api/health/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging: *default-logging
+    networks: [platform]
+
+  runner:
+    build:
+      context: ./runner
+    image: platform-runner:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      PORT: "8931"
+      RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+    volumes:
+      - runner_work:/app/work     # 每次执行的用例文件、trace.zip、results.json
+    ports:
+      - "${RUNNER_PORT:-8931}:8931"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8931/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+    networks: [platform]
+
 volumes:
-  mysql_data:
-  minio_data:
+  pg_data:
+  redis_data:
+  rabbitmq_data:
+  backend_media:
+  backend_data:
+  runner_work:
+
+networks:
+  platform:
+    driver: bridge

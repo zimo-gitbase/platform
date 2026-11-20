@@ -8,6 +8,14 @@ import time
 
 from django.http import JsonResponse, Http404
 
+from .logging import (
+    REQUEST_ID_HEADER,
+    new_request_id,
+    normalize_request_id,
+    reset_request_id,
+    set_request_id,
+)
+
 logger = logging.getLogger("platform.metrics")
 
 # /api/metrics 自身不计数：否则每次抓取都会污染 http_requests_total，
@@ -107,4 +115,36 @@ class MetricsMiddleware:
             record_http_request(method, response.status_code, elapsed)
         except Exception:  # pragma: no cover - 观测失败不影响业务
             logger.warning("指标记录失败", exc_info=True)
+        return response
+
+
+class RequestIdMiddleware:
+    """请求级 request_id：透传或生成 ``X-Request-ID``，全链路日志自动带上（概念图纸缺口 17）。
+
+    - 上游（nginx / 网关 / 前端）带了合法 ``X-Request-ID`` 就沿用，**同一笔请求跨服务同名**；
+      缺失或不合法（超长、含换行等）则生成 32 位十六进制 uuid4。
+    - 写入 contextvar：本次请求内所有 ``logger.*`` 调用（含被测业务、DB 慢查询告警）经
+      ``JsonFormatter`` 输出时都会带 ``request_id``，不必逐个函数传参。
+    - 响应头回写 ``X-Request-ID``：前端/压测工具报错时拿着这个值就能在日志里精确定位。
+    - 放在 ``MIDDLEWARE`` 最外层：连 MetricsMiddleware 的计数、TokenAuth 直接返回的
+      401/403 也在同一个 request_id 下留痕；``finally`` 保证异常路径也会清理上下文，
+      不会串到下一个请求（gunicorn worker 是复用的）。
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        incoming = request.META.get("HTTP_X_REQUEST_ID") or request.headers.get(REQUEST_ID_HEADER)
+        request_id = normalize_request_id(incoming) or new_request_id()
+        token = set_request_id(request_id)
+        request.request_id = request_id
+        try:
+            response = self.get_response(request)
+        finally:
+            reset_request_id(token)
+        try:
+            response[REQUEST_ID_HEADER] = request_id
+        except Exception:  # pragma: no cover - 响应头写不进去（极少见）也不影响业务
+            logger.warning("回写 X-Request-ID 失败", exc_info=True)
         return response

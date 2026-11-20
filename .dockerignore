@@ -1,0 +1,14 @@
+# 根上下文（docker build .）用的忽略表；各服务构建上下文见 backend|frontend|api|runner/.dockerignore
+.git
+.github
+.idea
+.env
+.env.*
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+*.log
+.DS_Store
+k6-v0.54.0-macos-arm64
+tools

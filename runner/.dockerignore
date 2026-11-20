@@ -1,0 +1,10 @@
+# 构建上下文 = runner/
+node_modules/
+dist/
+work/
+reports/
+test-results/
+playwright-report/
+.env
+.env.*
+*.log

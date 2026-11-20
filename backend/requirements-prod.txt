@@ -1,5 +1,7 @@
-# 生产依赖：MySQL 驱动与异步队列。macOS 安装 mysqlclient 前需先 brew install mysql pkg-config
+# 生产依赖：关系库驱动与异步队列。macOS 安装 mysqlclient 前需先 brew install mysql pkg-config
 mysqlclient>=2.2
+# PostgreSQL 驱动（compose 默认 DB_ENGINE=postgres；binary 轮自带 libpq，免编译）
+psycopg[binary]>=3.1
 celery>=5.3
 redis>=5.0
 gunicorn>=21.2

@@ -29,6 +29,8 @@ INSTALLED_APPS = [
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MIDDLEWARE = [
+    # RequestId 放最外层：先生成/透传 X-Request-ID，后续所有中间件与视图的日志都带同一个 id
+    "apps.core.middleware.RequestIdMiddleware",
     # 指标采集放最外层：连 TokenAuth 直接返回的 401/403 也能计数（见 apps/core/metrics.py）
     "apps.core.middleware.MetricsMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -44,9 +46,20 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "DIRS": [], "APP_DIRS": True,
               "OPTIONS": {"context_processors": ["django.template.context_processors.request", "django.contrib.auth.context_processors.auth", "django.contrib.messages.context_processors.messages"]}}]
-if os.environ.get("DB_ENGINE", "sqlite") == "sqlite":  # 默认本地开发用 SQLite，生产设置 DB_ENGINE=mysql
+_DB_ENGINE = os.environ.get("DB_ENGINE", "sqlite").lower()
+if _DB_ENGINE == "sqlite":  # 默认本地开发用 SQLite；生产用 postgres（compose 默认）或 mysql
     DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3",
                              "NAME": os.environ.get("SQLITE_PATH", str(os.path.join(os.path.dirname(__file__), "..", "db.sqlite3")))}}
+elif _DB_ENGINE in ("postgres", "postgresql"):  # docker-compose 默认走这里；依赖 psycopg[binary]（requirements-prod.txt）
+    DATABASES = {"default": {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.environ.get("POSTGRES_DB", "platform"),
+        "USER": os.environ.get("POSTGRES_USER", "platform"),
+        "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
+        "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
+        "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+        "CONN_MAX_AGE": int(os.environ.get("DB_CONN_MAX_AGE", "60")),
+    }}
 else:
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.mysql",
@@ -74,3 +87,33 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 PLATFORM_AUTH_REQUIRED = os.environ.get("PLATFORM_AUTH_REQUIRED", "1") != "0"
+
+# ---- 结构化日志（概念图纸生产化缺口 17）----
+# PLATFORM_LOG_JSON=1：console 输出单行 JSON（ts/level/logger/message/request_id[/exc_info]），
+# 给容器与日志采集（docker logs → Loki/ELK/CloudWatch）直接解析；默认 0 = 原来的文本日志，本地观感不变。
+# PLATFORM_LOG_LEVEL 调级别（默认 INFO）。实现见 apps/core/logging.py；request_id 由
+# apps.core.middleware.RequestIdMiddleware 注入（contextvar），同一次请求的所有日志共用。
+PLATFORM_LOG_JSON = os.environ.get("PLATFORM_LOG_JSON", "0") == "1"
+PLATFORM_LOG_LEVEL = os.environ.get("PLATFORM_LOG_LEVEL", "INFO")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"request_id": {"()": "apps.core.logging.RequestIdFilter"}},
+    "formatters": {
+        "platform_json": {"()": "apps.core.logging.JsonFormatter"},
+        "text": {"format": "[%(asctime)s] %(levelname)s %(name)s: %(message)s"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "platform_json" if PLATFORM_LOG_JSON else "text",
+            "filters": ["request_id"],
+        },
+    },
+    "root": {"handlers": ["console"], "level": PLATFORM_LOG_LEVEL},
+    # 与 Django 默认一致：django.server（runserver 访问日志）自己一条，不再冒到 root 重复打印
+    "loggers": {
+        "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+    },
+}
