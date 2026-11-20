@@ -960,6 +960,11 @@ const zh = {
   'code.restoredFrom': '恢复自 v{v}',
   'code.noNote': '（无说明）',
   'code.restore': '恢复此版本',
+  'status.passed': '通过', 'status.failed': '失败', 'status.skipped': '跳过',
+  'status.new': '新建', 'status.confirmed': '已确认', 'status.fixed': '已修复', 'status.verified': '已验证', 'status.closed': '已关闭',
+  'status.draft': '草稿', 'status.active': '生效', 'status.needs_review': '待复核', 'status.fresh': '最新', 'status.stale': '已过期',
+  'status.open': '未关闭', 'status.valid': '有效',
+  'severity.critical': '致命', 'severity.major': '严重', 'severity.minor': '一般', 'severity.trivial': '轻微',
 }
 
 const en: Record<keyof typeof zh, string> = {
@@ -1879,6 +1884,11 @@ const en: Record<keyof typeof zh, string> = {
   'code.restoredFrom': 'Restored from v{v}',
   'code.noNote': '(no note)',
   'code.restore': 'Restore this version',
+  'status.passed': 'Passed', 'status.failed': 'Failed', 'status.skipped': 'Skipped',
+  'status.new': 'New', 'status.confirmed': 'Confirmed', 'status.fixed': 'Fixed', 'status.verified': 'Verified', 'status.closed': 'Closed',
+  'status.draft': 'Draft', 'status.active': 'Active', 'status.needs_review': 'Needs review', 'status.fresh': 'Fresh', 'status.stale': 'Stale',
+  'status.open': 'Open', 'status.valid': 'Valid',
+  'severity.critical': 'Critical', 'severity.major': 'Major', 'severity.minor': 'Minor', 'severity.trivial': 'Trivial',
 }
 
 export const messages = { zh, en }

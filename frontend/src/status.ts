@@ -1,3 +1,5 @@
+import { t } from './i18n'
+
 export function statusType(s: string): string {
   const map: Record<string, string> = {
     passed: 'success', failed: 'danger', skipped: 'info',
@@ -8,18 +10,13 @@ export function statusType(s: string): string {
   return map[s] || 'info'
 }
 export function statusLabel(s: string): string {
-  const map: Record<string, string> = {
-    passed: '通过', failed: '失败', skipped: '跳过',
-    new: '新建', confirmed: '已确认', fixed: '已修复', verified: '已验证', closed: '已关闭',
-    draft: '草稿', active: '生效', needs_review: '待复核', fresh: '最新', stale: '已过期',
-    open: '未关闭', valid: '有效',
-  }
-  return map[s] || s
+  const known = ['passed', 'failed', 'skipped', 'new', 'confirmed', 'fixed', 'verified', 'closed',
+    'draft', 'active', 'needs_review', 'fresh', 'stale', 'open', 'valid']
+  return known.includes(s) ? t(`status.${s}`) : s
 }
 
 export function severityLabel(s: string): string {
-  const map: Record<string, string> = { critical: '致命', major: '严重', minor: '一般', trivial: '轻微' }
-  return map[s] || s
+  return ['critical', 'major', 'minor', 'trivial'].includes(s) ? t(`severity.${s}`) : s
 }
 export function fmtTime(iso: string): string {
   if (!iso) return ''
