@@ -15,6 +15,10 @@ def _dsn(project) -> str:
     return ((snap.sources or {}).get("db_path") if snap else "") or ""
 
 
+def dsn_for(project) -> str:
+    return _dsn(project)
+
+
 def validate_sql(sql: str) -> str:
     text = (sql or "").strip()
     if not text:
@@ -82,9 +86,16 @@ def run_checks(project, checks: list[dict]) -> list[dict]:
         try:
             clean = validate_sql(sql)
             rows = _run_sql(dsn, clean)
+            expect = str(chk.get("expect") or "").strip().lower()
             min_rows = int(chk.get("expect_rows_min") or 0)
-            passed = len(rows) >= min_rows
+            if expect == "empty":
+                passed = len(rows) == 0
+            elif expect == "non_empty":
+                passed = len(rows) > 0
+            else:
+                passed = len(rows) >= min_rows
             row.update({"passed": passed, "row_count": len(rows),
+                        "expect": expect or "min_rows",
                         "expect_rows_min": min_rows, "sample": rows[:3]})
         except Exception as exc:
             row.update({"passed": False, "error": str(exc)[:300]})

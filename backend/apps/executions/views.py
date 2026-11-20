@@ -90,6 +90,14 @@ def run_testcase_view(request, case_id: int):
         version = case.versions.filter(version_no=case.current_version).first()
         checks = ((version.test_data or {}).get("data_checks") if version else None) or []
         runnable = [c for c in checks if isinstance(c, dict) and c.get("sql")]
+        from apps.executions.dbcheck import dsn_for
+        if runnable and not dsn_for(case.project):
+            evidence = dict(result.evidence or {})
+            evidence["data_check_error"] = "未配置被测数据库（项目 db_url 或知识库 db_path），已跳过数据断言；" \
+                                          "这是环境配置问题，不记为用例失败"
+            result.evidence = evidence
+            result.save(update_fields=["evidence"])
+            runnable = []
         if runnable:
             results = run_checks(case.project, runnable)
             evidence = dict(result.evidence or {})

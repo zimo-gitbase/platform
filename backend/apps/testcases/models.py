@@ -65,3 +65,19 @@ class CaseReview(TimeStampedModel):
     action = models.CharField(max_length=12)  # approve / reject / needs_review
     note = models.CharField(max_length=500, blank=True, default="")
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+
+class ExploratoryRun(TimeStampedModel):
+    """探索式测试运行：参数变异/边界/pairwise 场景的真实执行记录。"""
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="exploratory_runs")
+    base_url = models.CharField(max_length=500)
+    strategy = models.CharField(max_length=20, default="mixed")  # boundary / pairwise / missing / mixed
+    target = models.CharField(max_length=300, blank=True, default="")
+    status = models.CharField(max_length=20, default="finished")
+    scenario_count = models.PositiveIntegerField(default=0)
+    summary = models.JSONField(default=dict, blank=True)
+    results = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        ordering = ["-id"]

@@ -122,6 +122,43 @@
             </div>
           </div>
 
+          <div class="genbox">
+            <div class="sb-h">自动数据断言</div>
+            <div class="row">
+              <el-button size="small" :loading="agBusy" @click="openAssertions">
+                <el-icon><MagicStick /></el-icon>自动生成断言
+              </el-button>
+              <el-button size="small" :loading="arBusy" @click="runAssertions">执行数据断言</el-button>
+              <span class="dim" style="font-size:11.5px">{{ dataChecks.length }} 条已写入</span>
+            </div>
+            <p class="panel-note" style="margin:6px 0 0;font-size:11.5px">
+              规则来自真实 schema；配置大模型后会补需求语义断言。应用后写入用例新版本，执行时自动跑。
+            </p>
+          </div>
+
+          <div class="genbox">
+            <div class="sb-h">探索式测试（真实请求）</div>
+            <div class="genrow">
+              <el-select v-model="exploreApiId" placeholder="选择接口" filterable style="flex:1">
+                <el-option v-for="a in apis" :key="a.id" :label="`${a.method} ${a.path}`" :value="a.id" />
+              </el-select>
+              <el-select v-model="exploreStrategy" style="width:120px">
+                <el-option label="混合" value="mixed" />
+                <el-option label="边界" value="boundary" />
+                <el-option label="必填缺失" value="missing" />
+                <el-option label="两两组合" value="pairwise" />
+              </el-select>
+            </div>
+            <div class="row" style="margin-top:8px">
+              <el-button size="small" :loading="exPlanBusy" @click="planExplore">预览场景</el-button>
+              <el-button size="small" type="warning" :loading="exRunBusy" @click="runExplore">
+                执行探索（5xx 建 BUG）
+              </el-button>
+              <span class="dim" style="font-size:11.5px">{{ baseUrl ? '目标：' + baseUrl : '先填被测服务地址' }}</span>
+            </div>
+            <pre v-if="exploreResult" class="out">{{ exploreResult }}</pre>
+          </div>
+
           <pre v-if="runResult" class="out">{{ runResult }}</pre>
         </div>
       </div>
@@ -154,11 +191,36 @@
         </div>
       </div>
     </div>
+
+    <el-dialog v-model="agDlg" title="自动生成的数据断言" width="780px">
+      <p class="dim" style="margin:0 0 10px;font-size:12.5px">
+        已通过只读校验；勾选后写入用例新版本。执行时查询结果为空 = 通过。
+      </p>
+      <el-table :data="agCands" height="360" @selection-change="(rows: any[]) => agPicked = rows">
+        <el-table-column type="selection" width="44" />
+        <el-table-column prop="title" label="断言" min-width="300" show-overflow-tooltip />
+        <el-table-column prop="table" label="表" width="120" />
+        <el-table-column prop="source" label="来源" width="80" />
+        <el-table-column label="置信度" width="90">
+          <template #default="scope">{{ Math.round((scope.row.confidence || 0) * 100) }}%</template>
+        </el-table-column>
+      </el-table>
+      <div v-if="agNotes.length" class="hintbox" style="margin-top:10px">
+        <div v-for="(n, i) in agNotes" :key="i" style="font-size:12px">{{ n }}</div>
+      </div>
+      <template #footer>
+        <span class="dim" style="float:left;font-size:12px">已选 {{ agPicked.length }} 条</span>
+        <el-button @click="agDlg = false">取消</el-button>
+        <el-button type="primary" :loading="agApplyBusy" :disabled="!agPicked.length" @click="applyAssertions">
+          应用所选
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
@@ -242,7 +304,95 @@ async function probeConcurrent() {
   } catch (e: any) { runResult.value = '并发探测失败：' + e.message }
   finally { ccBusy.value = false }
 }
-onMounted(load)
+// ---------- 自动断言 / 探索式 ----------
+const apis = ref<any[]>([])
+const agTable = ref<any>(null)
+const pid = computed(() => c.value?.project_id || 0)
+const agBusy = ref(false); const agDlg = ref(false); const agCands = ref<any[]>([])
+const agNotes = ref<string[]>([]); const agPicked = ref<any[]>([]); const agApplyBusy = ref(false)
+const arBusy = ref(false); const exploreApiId = ref<number | null>(null)
+const exploreStrategy = ref('mixed'); const exPlanBusy = ref(false); const exRunBusy = ref(false)
+const exploreResult = ref('')
+
+async function loadApis() {
+  try {
+    const r = await api.listDiscovered(pid.value)
+    apis.value = r.apis || []
+    if (apis.value.length && !exploreApiId.value) exploreApiId.value = apis.value[0].id
+  } catch { apis.value = [] }
+}
+async function openAssertions() {
+  agBusy.value = true; agNotes.value = []
+  try {
+    const r = await api.generateAssertions(pid.value,
+      { case_id: Number(route.params.id), use_llm: true })
+    agCands.value = (r.candidates || []).filter((x: any) => x.kind === 'db')
+    agNotes.value = r.notes || []
+    agPicked.value = agCands.value.slice(0, Math.min(5, agCands.value.length))
+    agDlg.value = true
+    await nextTick()
+    for (const row of agPicked.value) agTable.value?.toggleRowSelection(row, true)
+    if (!agCands.value.length) runResult.value = '没有生成断言：' + (agNotes.value.join('；') || '知识库缺数据模型')
+  } catch (e: any) { runResult.value = '断言生成失败：' + e.message }
+  finally { agBusy.value = false }
+}
+async function applyAssertions() {
+  agApplyBusy.value = true
+  try {
+    const r = await api.applyAssertions(Number(route.params.id), agPicked.value)
+    agDlg.value = false
+    runResult.value = `断言已写入 v${r.version}：新增 ${r.added.length} 条，跳过重复 ${r.skipped.length} 条，共 ${r.total_checks} 条`
+    await load()
+  } catch (e: any) { runResult.value = '断言写入失败：' + e.message }
+  finally { agApplyBusy.value = false }
+}
+async function runAssertions() {
+  arBusy.value = true
+  try {
+    const r = await api.runAssertions(Number(route.params.id))
+    const lines = [`数据断言：${r.status}（失败 ${r.failed} / ${r.checks.length}）`]
+    for (const c of r.checks || []) {
+      lines.push(`· ${c.table || '—'} ${c.assert || ''}：${c.passed ? '通过' : '未通过'}` +
+        (c.error ? '（' + c.error + '）' : (c.row_count !== undefined ? '（返回 ' + c.row_count + ' 行）' : '')))
+    }
+    if (r.defect) lines.push('已建 BUG：' + r.defect.code)
+    runResult.value = lines.join('\n')
+  } catch (e: any) { runResult.value = '数据断言执行失败：' + e.message }
+  finally { arBusy.value = false }
+}
+async function planExplore() {
+  if (!exploreApiId.value) { runResult.value = '先选择接口'; return }
+  exPlanBusy.value = true
+  try {
+    const r = await api.exploratoryPlan(pid.value,
+      { api_id: exploreApiId.value, strategy: exploreStrategy.value, max_cases: 40 })
+    const lines = [`场景预览：${r.api}（${r.count} 个）`]
+    for (const s of (r.scenarios || []).slice(0, 15)) lines.push('· ' + s.name)
+    if (r.note) lines.push('说明：' + r.note)
+    exploreResult.value = lines.join('\n')
+  } catch (e: any) { exploreResult.value = '场景规划失败：' + e.message }
+  finally { exPlanBusy.value = false }
+}
+async function runExplore() {
+  if (!exploreApiId.value) { runResult.value = '先选择接口'; return }
+  if (!baseUrl.value) { runResult.value = '先填被测服务地址（右侧「被测服务地址」）'; return }
+  exRunBusy.value = true
+  try {
+    const r = await api.exploratoryRun(pid.value,
+      { api_id: exploreApiId.value, base_url: baseUrl.value,
+        strategy: exploreStrategy.value, max_cases: 40 })
+    const lines = [`探索式执行：${r.total} 个场景，${r.duration_ms}ms`]
+    const counts = r.counts || {}
+    lines.push('分布：' + Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(' / '))
+    for (const f of (r.findings || []).slice(0, 10)) {
+      lines.push(`· [${f.type}] ${f.name} → ${f.status} ${f.url}`)
+    }
+    if (r.defects?.length) lines.push('已建 BUG：' + r.defects.map((d: any) => d.code).join('、'))
+    exploreResult.value = lines.join('\n')
+  } catch (e: any) { exploreResult.value = '探索式执行失败：' + e.message }
+  finally { exRunBusy.value = false }
+}
+onMounted(async () => { await load(); await loadApis() })
 </script>
 
 <style scoped>
