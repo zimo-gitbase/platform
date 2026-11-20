@@ -230,3 +230,31 @@ def parse_postman_collection(collection: dict) -> list[dict]:
 
     walk(collection.get("item"))
     return rows
+
+
+def parse_jmx(text: str) -> list[dict]:
+    """解析 JMeter .jmx：提取 HTTPSamplerProxy 的 method/path/testname。
+
+    只取可确定的 HTTP 采样器；路径必须是 / 开头（变量化路径 ${...} 不臆造，跳过）。
+    """
+    import xml.etree.ElementTree as ET
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise ValueError("JMX 不允许 DOCTYPE/ENTITY")
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise ValueError(f"JMX 解析失败：{exc}") from exc
+    rows = []
+    for sampler in root.iter("HTTPSamplerProxy"):
+        props = {p.get("name"): (p.text or "").strip()
+                 for p in sampler.findall("stringProp")}
+        path = props.get("HTTPSampler.path") or ""
+        method = (props.get("HTTPSampler.method") or "GET").upper()
+        if not path.startswith("/") or "${" in path:
+            continue
+        rows.append({"method": method, "path": path,
+                     "summary": (sampler.get("testname") or "")[:300],
+                     "source": "manual"})
+    if not rows:
+        raise ValueError("JMX 中没有可导入的 HTTP 采样器（路径需以 / 开头且不含变量）")
+    return rows
