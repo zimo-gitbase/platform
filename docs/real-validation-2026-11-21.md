@@ -67,7 +67,9 @@
 - 项目 `VERIFY` 注册设备 `android-emu`（emulator-5554 → Appium 4723）。
 - 用例 `V-POOL-1` 配置 `use_pool=true`，经 `POST /run-platform` 自动租用设备：
   `ExecutionResult#2567`（run 30）→ `passed`；执行后设备状态回到 `idle`、租约清空。
-- 说明：租约/释放/证据（设备名）在真实设备上走通；iOS 设备同理可注册。
+- 再注册 iOS 设备 `ios-sim`（iPhone 17）；用例 `V-POOL-IOS` 经 `use_pool` 执行：
+  `ExecutionResult#2568`（run 31）→ passed；两台设备执行后均回 `idle`。
+- 说明：租约/释放/证据（设备名）在 Android 与 iOS 真实设备上均走通。
 
 ## 9. SQS（LocalStack）与 Celery（真实 worker）
 
