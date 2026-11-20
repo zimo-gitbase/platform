@@ -88,6 +88,7 @@ export const api = {
   exploratoryRun: (pid: number, body: any) => req(`/api/projects/${pid}/exploratory/run`, { method: 'POST', body: JSON.stringify(body) }),
   generateScenarios: (pid: number, body: any = {}) => req(`/api/projects/${pid}/scenarios/generate`, { method: 'POST', body: JSON.stringify(body) }),
   scenarios: (pid: number) => req(`/api/projects/${pid}/scenarios/generate`),
+  capabilityAudit: (pid: number) => req(`/api/projects/${pid}/capability-audit`),
   runPlatform: (caseId: number, body: any) => req(`/api/testcases/${caseId}/run-platform`, { method: 'POST', body: JSON.stringify(body) }),
   code: (artifactId: number) => req(`/api/code/${artifactId}/`),
   saveCode: (artifactId: number, content: string, note: string) => req(`/api/code/${artifactId}/save`, { method: 'POST', body: JSON.stringify({ content, change_note: note }) }),

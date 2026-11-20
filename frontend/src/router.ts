@@ -17,6 +17,7 @@ import TestData from './views/TestData.vue'
 import Pipeline from './views/Pipeline.vue'
 import Knowledge from './views/Knowledge.vue'
 import Environment from './views/Environment.vue'
+import CapabilityAudit from './views/CapabilityAudit.vue'
 import { api, getToken } from './api'
 
 const router = createRouter({
@@ -40,6 +41,7 @@ const router = createRouter({
     { path: '/pipeline/:projectId', component: Pipeline },
     { path: '/knowledge/:projectId', component: Knowledge },
     { path: '/environment/:projectId', component: Environment },
+    { path: '/capability/:projectId', component: CapabilityAudit },
   ]
 })
 

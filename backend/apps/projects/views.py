@@ -691,3 +691,7 @@ def ai_flows_view(request, project_id: int):
         return ok({"flows": [], "source": "", "note": "还没有业务流模型"})
     return ok({"id": row.id, "source": row.source, "model": row.model, "flows": row.flows,
                "created_at": row.created_at.isoformat()})
+
+
+# 能力自评（探查/校准）
+from .audit import capability_audit_view  # noqa: E402,F401
