@@ -12,17 +12,11 @@ export class ParityController {
   @All('projects/:projectId/exploratory/:action')
   async exploratory(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
+  // 能力自评：仍代理。整页由 ProjectKnowledge.sections（Prisma 无该模型）与本机驱动探测
+  // （Appium / osascript / EXECUTOR_TS_URL）派生，无法在 NestJS 等价重算。
+  // effectiveness / test-plan / process-audit 已原生移植到 src/insights/，见 docs/nestjs-parity.md。
   @All('projects/:projectId/capability-audit')
   async capabilityAudit(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
-
-  @All('projects/:projectId/effectiveness')
-  async effectiveness(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
-
-  @All('projects/:projectId/test-plan')
-  async testPlan(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
-
-  @All('projects/:projectId/process-audit')
-  async processAudit(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
   @All('projects/:projectId/members')
   async members(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }

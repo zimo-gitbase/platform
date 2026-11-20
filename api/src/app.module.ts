@@ -16,13 +16,14 @@ import { PerfModule } from './perf/perf.module';
 import { SecscanModule } from './secscan/secscan.module';
 import { ChaosModule } from './chaos/chaos.module';
 import { PipelineModule } from './pipeline/pipeline.module';
+import { InsightsModule } from './insights/insights.module';
 import { ParityModule } from './parity/parity.module';
 import { AuthGuard } from './auth/auth.guard';
 import { ProjectsModule } from './projects/projects.module';
 import { HealthController } from './health.controller';
 
 @Module({
-  imports: [PrismaModule, CommonModule, AuthModule, ProjectsModule, RequirementsModule, TestcasesModule, TraceabilityModule, DefectsModule, CodegenModule, ExecutionsModule, ElementsModule, ProjectsExtModule, AssistantModule, PerfModule, SecscanModule, ChaosModule, PipelineModule, ParityModule],
+  imports: [PrismaModule, CommonModule, AuthModule, ProjectsModule, RequirementsModule, TestcasesModule, TraceabilityModule, DefectsModule, CodegenModule, ExecutionsModule, ElementsModule, ProjectsExtModule, AssistantModule, PerfModule, SecscanModule, ChaosModule, PipelineModule, InsightsModule, ParityModule],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }],
 })

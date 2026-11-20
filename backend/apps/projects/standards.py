@@ -295,7 +295,9 @@ def build_test_plan(project) -> dict:
     stack = sec.get("stack_profile") or {}
     matrix = sec.get("capability_matrix") or {}
     try:
-        risks = risk_mod.ranking(project, limit=8).get("rows") or []
+        risk_rows = risk_mod.rank(project, limit=8)
+        risks = [{"requirement": row["requirement"]["code"], "score": row["score"],
+                  "reasons": (row.get("reasons") or [])[:3]} for row in risk_rows]
     except Exception:
         risks = []
     try:
