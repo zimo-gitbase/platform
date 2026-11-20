@@ -141,6 +141,52 @@ class ReleaseDecision(TimeStampedModel):
     source = models.CharField(max_length=10, default="rule")
 
 
+class BenchmarkRun(TimeStampedModel):
+    """度量基准的一次运行快照（归因准确率 / 历史 BUG 复现）。
+
+    只存度量结果，不冒充真实结论：
+    - kind=attribution：correct/false_positive/false_negative 按混淆矩阵口径，
+      metric 里带 accuracy、false_positive_rate、false_negative_rate、confusion 明细；
+    - kind=reproduction：total=步骤数，correct=满足预期的步骤数，false_negative=失败步骤数。
+    """
+    KINDS = [("attribution", "归因准确率"), ("reproduction", "历史 BUG 复现")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="benchmark_runs")
+    kind = models.CharField(max_length=20, choices=KINDS, default="attribution")
+    total = models.PositiveIntegerField(default=0)
+    correct = models.PositiveIntegerField(default=0)
+    false_positive = models.PositiveIntegerField(default=0)
+    false_negative = models.PositiveIntegerField(default=0)
+    metric = models.JSONField(default=dict, blank=True)   # 指标明细（口径见 metric["definition"]）
+    notes = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="benchmark_runs")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class ReproductionCase(TimeStampedModel):
+    """历史 BUG 复现用例：把已修 BUG 的复现步骤固化成可重跑的 HTTP 步骤序列。
+
+    只做度量，不建新缺陷：跑失败说明该 BUG 仍可复现，记 failed 供人判断。
+    steps: [{method, path, body, expect_status, expect_json_path}]
+    """
+    STATUS = [("draft", "草稿"), ("passed", "通过"), ("failed", "失败")]
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="reproduction_cases")
+    defect = models.ForeignKey("defects.Defect", null=True, blank=True,
+                               on_delete=models.SET_NULL, related_name="reproduction_cases")
+    name = models.CharField(max_length=200)
+    steps = models.JSONField(default=list, blank=True)
+    base_url = models.CharField(max_length=600, blank=True, default="")
+    status = models.CharField(max_length=10, choices=STATUS, default="draft")
+    last_result = models.JSONField(default=dict, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="reproduction_cases")
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
 class TaskCheck(TimeStampedModel):
     """任务/队列断言：定时检查“该消费的消费了、该跑的跑了”。
 

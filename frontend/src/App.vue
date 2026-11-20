@@ -123,7 +123,7 @@ import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
 import { t, lang, setLang } from './i18n'
 import AssistantDrawer from './components/AssistantDrawer.vue'
-import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, User, Document, Setting } from '@element-plus/icons-vue'
+import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, Aim, User, Document, Setting } from '@element-plus/icons-vue'
 
 const store = usePlatformStore()
 const route = useRoute(); const router = useRouter()
@@ -180,6 +180,7 @@ const navGroups = computed(() => [
       { label: t('page.report'), icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
       { label: t('page.capability'), icon: Odometer, path: `/capability/${PID.value}`, tint: 'violet' },
       { label: t('page.effectiveness'), icon: DataLine, path: `/effectiveness/${PID.value}`, tint: 'blue' },
+      { label: '度量基准', icon: Aim, path: `/benchmark/${PID.value}`, tint: 'cyan' },
       { label: t('page.iso'), icon: Document, path: `/iso/${PID.value}`, tint: 'slate' },
       { label: t('page.maintenance'), icon: Setting, path: `/maintenance/${PID.value}`, tint: 'amber' },
     ],
@@ -193,13 +194,14 @@ const TITLES: Record<string, string> = {
   '/plans': 'page.plans', '/pipeline': 'page.pipeline', '/security': 'page.security', '/perf': 'page.perf',
   '/chaos': 'page.chaos', '/matrix': 'page.matrix', '/report': 'page.report',
   '/knowledge': 'page.knowledge', '/environment': 'page.environment', '/capability': 'page.capability',
-  '/effectiveness': 'page.effectiveness', '/members': 'page.members', '/iso': 'page.iso',
+  '/effectiveness': 'page.effectiveness', '/benchmark': '度量基准', '/members': 'page.members', '/iso': 'page.iso',
   '/maintenance': 'page.maintenance', '/requirement': 'page.requirement', '/testcase': 'page.testcase',
   '/defect': 'page.defect', '/code': 'page.code',
 }
 const pageName = computed(() => {
   const key = '/' + (route.path.split('/')[1] || '')
-  return t(TITLES[key] || TITLES[route.path] || 'page.workbench')
+  const mapped = TITLES[key] || TITLES[route.path] || 'page.workbench'
+  return mapped.startsWith('page.') ? t(mapped) : mapped  // 允许直接写中文（未覆盖 i18n 的新页面）
 })
 function isActive(path: string) {
   if (path === '/') return route.path === '/'

@@ -19,6 +19,7 @@ import Knowledge from './views/Knowledge.vue'
 import Environment from './views/Environment.vue'
 import CapabilityAudit from './views/CapabilityAudit.vue'
 import Effectiveness from './views/Effectiveness.vue'
+import Benchmark from './views/Benchmark.vue'
 import Members from './views/Members.vue'
 import IsoProcess from './views/IsoProcess.vue'
 import Maintenance from './views/Maintenance.vue'
@@ -47,6 +48,7 @@ const router = createRouter({
     { path: '/environment/:projectId', component: Environment },
     { path: '/capability/:projectId', component: CapabilityAudit },
     { path: '/effectiveness/:projectId', component: Effectiveness },
+    { path: '/benchmark/:projectId', component: Benchmark },
     { path: '/members/:projectId', component: Members },
     { path: '/iso/:projectId', component: IsoProcess },
     { path: '/maintenance/:projectId', component: Maintenance },

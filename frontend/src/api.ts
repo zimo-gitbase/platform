@@ -90,6 +90,18 @@ export const api = {
   scenarios: (pid: number) => req(`/api/projects/${pid}/scenarios/generate`),
   capabilityAudit: (pid: number) => req(`/api/projects/${pid}/capability-audit`),
   effectiveness: (pid: number) => req(`/api/projects/${pid}/effectiveness`),
+  attributionBenchmark: (pid: number, labels: any[], minSamples?: number) =>
+    req(`/api/projects/${pid}/benchmarks/attribution`,
+        { method: 'POST', body: JSON.stringify(minSamples ? { labels, min_samples: minSamples } : { labels }) }),
+  benchmarks: (pid: number) => req(`/api/projects/${pid}/benchmarks`),
+  reproductions: (pid: number) => req(`/api/projects/${pid}/reproductions`),
+  createReproduction: (pid: number, body: any) =>
+    req(`/api/projects/${pid}/reproductions`, { method: 'POST', body: JSON.stringify(body) }),
+  seedReproductions: (pid: number, defectCodes: string[] = []) =>
+    req(`/api/projects/${pid}/reproductions`,
+        { method: 'POST', body: JSON.stringify({ seed_from_defects: true, defect_codes: defectCodes }) }),
+  runReproduction: (id: number, baseUrl = '') =>
+    req(`/api/reproductions/${id}/run`, { method: 'POST', body: JSON.stringify(baseUrl ? { base_url: baseUrl } : {}) }),
   testPlan: (pid: number) => req(`/api/projects/${pid}/test-plan`),
   processAudit: (pid: number) => req(`/api/projects/${pid}/process-audit`),
   testLevels: (pid: number) => req(`/api/projects/${pid}/test-levels`),

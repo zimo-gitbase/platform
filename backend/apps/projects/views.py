@@ -875,3 +875,116 @@ def maintenance_view(request):
         out = prune_older_than(days, dry_run=dry)
         return ok(out)
     return fail("action 只支持 backup/prune", status=400)
+
+
+# ---------------------------------------------------------------- 度量基准（归因准确率 / 历史 BUG 复现）
+@csrf_exempt
+def benchmark_attribution_view(request, project_id: int):
+    """POST：导入人工归因标签 {labels:[{execution_id, expected_category}]} 并计算指标，落 BenchmarkRun。"""
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    from . import benchmarks
+    data = parse_body(request)
+    labels = data.get("labels")
+    if labels is None:
+        return fail("需要 labels：[{execution_id, expected_category}]", status=400)
+    try:
+        min_samples = int(data.get("min_samples") or benchmarks.MIN_SAMPLES)
+    except (TypeError, ValueError):
+        return fail("min_samples 必须是整数", status=400)
+    try:
+        payload = benchmarks.record_attribution_labels(
+            project, labels, user=current_operator(request), min_samples=min_samples)
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    return ok(payload)
+
+
+@csrf_exempt
+def benchmarks_view(request, project_id: int):
+    """GET：基准运行列表（归因 + 复现），并带最新归因指标口径摘要。"""
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "GET":
+        return fail("仅支持 GET", status=405)
+    from . import benchmarks
+    from .models import BenchmarkRun
+    kind = (request.GET.get("kind") or "").strip()
+    qs = BenchmarkRun.objects.filter(project=project)
+    if kind:
+        if kind not in dict(BenchmarkRun.KINDS):
+            return fail("kind 只支持 attribution / reproduction", status=400)
+        qs = qs.filter(kind=kind)
+    try:
+        limit = max(1, min(int(request.GET.get("limit") or 30), 200))
+    except ValueError:
+        limit = 30
+    runs = qs.order_by("-created_at")[:limit]
+    return ok({"kind": kind, "runs": [benchmarks.serialize_run(r) for r in runs],
+               "attribution": benchmarks.attribution_summary(project)})
+
+
+@csrf_exempt
+def reproductions_view(request, project_id: int):
+    """GET：复现用例列表；POST：创建（steps 校验）；POST 带 seed_from_defects 从历史缺陷派生。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import benchmarks
+    from .models import ReproductionCase
+    if request.method == "GET":
+        cases = list(ReproductionCase.objects.filter(project=project)
+                     .select_related("defect").order_by("-created_at")[:100])
+        with_steps = [c for c in cases if c.steps]
+        return ok({"cases": [benchmarks.serialize_case(c) for c in cases],
+                   "needs_manual_steps": not with_steps,
+                   "hint": "" if with_steps else
+                           "需人工补充复现步骤：历史缺陷描述里没有可提取的明确接口"})
+    if request.method != "POST":
+        return fail("仅支持 GET/POST", status=405)
+    data = parse_body(request)
+    if data.get("seed_from_defects"):
+        created = benchmarks.seed_reproduction_cases(
+            project, user=current_operator(request),
+            defect_codes=data.get("defect_codes") or None)
+        return ok({"created": len(created),
+                   "cases": [benchmarks.serialize_case(c) for c in created]}, status=201)
+    name = (data.get("name") or "").strip()
+    if not name:
+        return fail("name 必填", status=400)
+    try:
+        steps = benchmarks.validate_steps(data.get("steps"))
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    base_url = (data.get("base_url") or "").strip()
+    if base_url and not base_url.lower().startswith(("http://", "https://")):
+        return fail("base_url 必须是 http:// 或 https:// 开头", status=400)
+    defect = None
+    if data.get("defect_id"):
+        from apps.defects.models import Defect
+        defect = Defect.objects.filter(id=int(data["defect_id"]), project=project).first()
+        if defect is None:
+            return fail("缺陷不存在或不属于该项目", status=400)
+    case = ReproductionCase.objects.create(
+        project=project, defect=defect, name=name[:200], steps=steps, base_url=base_url,
+        status="draft", created_by=current_operator(request))
+    return ok(benchmarks.serialize_case(case), status=201)
+
+
+@csrf_exempt
+def reproduction_run_view(request, reproduction_id: int):
+    """POST：跑一条复现用例（真实 HTTP，白名单外 403）；失败只记 failed，不建 BUG。"""
+    from . import benchmarks
+    from .models import ReproductionCase
+    case = get_object_or_404(ReproductionCase, id=reproduction_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    data = parse_body(request)
+    try:
+        result = benchmarks.run_reproduction(case.project, case,
+                                             base_url=data.get("base_url"),
+                                             user=current_operator(request))
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    if not result.get("allowed", True):
+        return fail(result.get("error") or "目标不在授权白名单内", status=403)
+    return ok(result)
+
