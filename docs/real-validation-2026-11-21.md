@@ -76,3 +76,11 @@
 - Celery 5.7 worker 连 RabbitMQ，队列 `celery`：发布任务后深度保持 0（被消费）；
   `celery_queue` max=0 → pass；TaskCheck pass。
 - 适配器补 SQS `access_key/secret_key/session_token` 配置（LocalStack/AWS 均可）。
+
+## 10. Web / Playwright TS（真实 runner）
+
+- runner 1.65.0（8931）启动；静态页面 `http://127.0.0.1:4022`（UTF-8）。
+- 通过 `ts_client.run_ts_spec` 提交 spec：标题断言 + `h1` 文本断言 → `passed`；
+  `tests[0].status=passed`，trace/结果产物均生成（job `job_d464b72599c99121`）。
+- 首跑失败原因：静态页缺 `meta charset`，浏览器按 latin-1 解码导致中文断言失败——
+  属测试环境问题，修正页面后通过；这本身验证了 runner 会如实报失败而不是假通过。
