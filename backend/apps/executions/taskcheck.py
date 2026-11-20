@@ -3,6 +3,8 @@
 两类检查，均只读：
 - sql_absent：用 SQL 找“不该存在的行”（积压/超时/失败重试超限），0 行通过
 - redis_len：Redis 列表长度不超过阈值（原生 RESP，无需额外依赖）
+- 协议类：grpc_health / rabbit_depth / kafka_topics / sqs_depth / celery_queue /
+  graphql_query / ws_check / kafka_lag（见 apps/executions/protocols.py）
 失败建缺陷（同标题未关闭去重）；连接失败记 error 不建缺陷（环境类）。
 """
 from __future__ import annotations
@@ -11,6 +13,10 @@ import socket
 from datetime import timedelta
 
 from django.utils import timezone
+
+# 走 protocols.ADAPTERS 的 kind；连接类异常 → error，断言不通过 → fail
+_PROTOCOL_KINDS = ("grpc_health", "rabbit_depth", "kafka_topics", "sqs_depth", "celery_queue",
+                   "graphql_query", "ws_check", "kafka_lag")
 
 
 def _dsn(project, config: dict) -> str:
@@ -85,12 +91,17 @@ def run_check(check) -> dict:
             status = "pass" if len(rows) == 0 else "fail"
             if status == "fail":
                 result["message"] = "存在不该出现的行（积压/超时/重试超限）"
-        elif check.kind in ("grpc_health", "rabbit_depth", "kafka_topics", "sqs_depth", "celery_queue"):
+        elif check.kind in _PROTOCOL_KINDS:
             from apps.executions import protocols
             out = protocols.run(check.kind, check.config or {})
-            result = out.get("detail") or {}
-            status = "pass" if out.get("passed") else "fail"
-            if status == "fail":
+            result = dict(out.get("detail") or {})
+            if out.get("error"):
+                status = "error"
+                result["error"] = str(out["error"])[:300]
+            elif out.get("passed"):
+                status = "pass"
+            else:
+                status = "fail"
                 result["message"] = f"{check.kind} 断言未通过"
         elif check.kind == "redis_len":
             cfg = check.config or {}

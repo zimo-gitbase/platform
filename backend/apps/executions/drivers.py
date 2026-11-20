@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -42,6 +44,83 @@ def _exec(cmd: list[str], timeout: int = 60) -> tuple[int, str, str]:
         return 127, "", f"命令不存在：{cmd[0]}"
     except subprocess.TimeoutExpired:
         return 124, "", f"命令超时（{timeout}s）：{' '.join(cmd[:2])}"
+
+
+# ---------------------------------------------------------------- CLI 执行策略
+# 本地命令行驱动：不经 shell（shlex 解析成 argv 直传），因此管道/重定向/命令替换
+# 这类元字符一律拒绝；首命令必须命中白名单（可用 EXECUTOR_CLI_ALLOW 扩展）。
+CLI_ALLOW_DEFAULT = (
+    "ls", "cat", "echo", "printf", "pwd", "head", "tail", "wc", "grep", "find",
+    "sleep", "python", "python3", "pytest", "npm", "node", "npx", "git", "curl",
+)
+CLI_META_CHARS = frozenset("|&;<>$`\\\n\r\t\x00")
+CLI_TIMEOUT_DEFAULT = 60.0
+CLI_TIMEOUT_MAX = 600.0
+CLI_OUTPUT_LIMIT = 8000
+
+
+def cli_allowlist() -> set[str]:
+    """默认白名单 + EXECUTOR_CLI_ALLOW（逗号分隔）扩展，调用时读取以便按项目覆盖。"""
+    extra = os.environ.get("EXECUTOR_CLI_ALLOW", "")
+    return set(CLI_ALLOW_DEFAULT) | {n.strip() for n in extra.split(",") if n.strip()}
+
+
+def _cli_timeout(value) -> float:
+    try:
+        timeout = float(value) if value not in (None, "") else CLI_TIMEOUT_DEFAULT
+    except (TypeError, ValueError):
+        timeout = CLI_TIMEOUT_DEFAULT
+    return max(0.05, min(timeout, CLI_TIMEOUT_MAX))
+
+
+def _as_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode(errors="replace")
+    return str(value)
+
+
+def _cli_workdir(project) -> tuple[str, str]:
+    """工作目录只允许「项目知识库 code_path」或本次运行新建的临时目录。"""
+    if project is not None:
+        try:
+            from apps.projects import knowledge
+
+            snap = knowledge.latest(project)
+            sources = (snap.sources or {}) if snap is not None else {}
+            raw = sources.get("code_path") if isinstance(sources, dict) else ""
+            if isinstance(raw, str) and raw.strip():
+                candidate = os.path.abspath(os.path.expanduser(raw.strip()))
+                if os.path.isdir(candidate):
+                    return candidate, "knowledge.code_path"
+        except Exception:  # 知识库缺失/未迁移时退化为临时目录，不阻断执行
+            pass
+    return tempfile.mkdtemp(prefix="cli-run-"), "tempdir"
+
+
+def _cli_policy_error(command, allow: set[str]) -> tuple[int, str] | None:
+    """返回 (exit_code, reason) 表示拒绝；None 表示放行。"""
+    if not isinstance(command, str) or not command.strip():
+        return 2, '缺少 command：platform_run 需要 {"command": "..."}'
+    try:
+        argv = shlex.split(command, posix=True)
+    except ValueError as exc:
+        return 2, f"command 无法解析为参数列表：{exc}"
+    if not argv:
+        return 2, "command 解析为空"
+    for token in argv:
+        bad = next((c for c in token if c in CLI_META_CHARS), "")
+        if bad:
+            return 126, (f"检测到 shell 元字符 {bad!r}（参数 {token!r}）：驱动不经 shell 执行，"
+                         "禁止管道/重定向/命令替换/变量展开")
+    head = argv[0]
+    if "/" in head:
+        return 126, f"首命令不允许带路径：{head!r}（只接受白名单里的命令名）"
+    if head not in allow:
+        return 126, (f"首命令 {head!r} 不在白名单；允许：{', '.join(sorted(allow))}；"
+                     "可用环境变量 EXECUTOR_CLI_ALLOW=cmd1,cmd2 扩展")
+    return None
 
 
 class BaseDriver:
@@ -240,7 +319,104 @@ class WindowsDriver(BaseDriver):
                 "engine": self.engine, "evidence": {"error": "unsupported"}}
 
 
-DRIVERS = {d.platform: d for d in (MacOSDriver(), WindowsDriver(), AndroidDriver(), IOSDriver())}
+class CLIDriver(BaseDriver):
+    """本地命令行驱动：argv 直传（无 shell）、首命令白名单、cwd 受限、超时可控。
+
+    config：{"command": "..."}；可选 {"expect_stdout": "...", "timeout": 60}。
+    cwd 不由 config 指定，只取项目知识库 sources.code_path 或临时目录（执行后清理）。
+    退出码：0 成功；124 超时；126 策略拒绝（白名单/元字符/带路径）；127 命令不存在。
+    """
+    platform = "cli"
+    label = "本地命令行"
+    engine = "cli-shlex"
+
+    def available(self) -> tuple[bool, str]:
+        return True, ""
+
+    def run(self, case, config: dict, run_id: int) -> dict:
+        config = dict(config or {})
+        command = config.get("command")
+        expect = config.get("expect_stdout")
+        started = time.monotonic()
+        cwd, cwd_source = _cli_workdir(getattr(case, "project", None))
+        evidence: dict = {
+            "platform": self.platform, "engine": self.engine, "command": command,
+            "cwd": cwd, "cwd_source": cwd_source, "exit_code": None,
+            "stdout": "", "stderr": "", "timed_out": False,
+        }
+        if isinstance(expect, str) and expect:
+            evidence["expect_stdout"] = expect
+        timeout = _cli_timeout(config.get("timeout"))
+        evidence["timeout_s"] = timeout
+
+        denied = _cli_policy_error(command, cli_allowlist())
+        if denied is not None:
+            code, reason = denied
+            evidence.update({"denied": True, "error": reason, "exit_code": code,
+                             "duration_ms": int((time.monotonic() - started) * 1000)})
+            self._cleanup(cwd_source, cwd)
+            evidence["cwd_removed"] = cwd_source == "tempdir"
+            return {"passed": False, "output": reason, "exit_code": code,
+                    "engine": self.engine, "evidence": evidence}
+
+        argv = shlex.split(command, posix=True)
+        evidence["argv"] = argv
+        exit_code, out, err, timed_out = None, "", "", False
+        try:
+            proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True,
+                                  timeout=timeout, stdin=subprocess.DEVNULL)
+            exit_code, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
+        except FileNotFoundError:
+            exit_code, err = 127, f"命令不存在：{argv[0]}"
+        except subprocess.TimeoutExpired as exc:
+            timed_out, exit_code = True, 124
+            out, err = _as_text(exc.stdout), _as_text(exc.stderr)
+            err = f"{err}\n命令超时（{timeout:g}s）：{' '.join(argv[:3])}".strip()
+        except OSError as exc:
+            exit_code, err = 125, f"命令无法启动：{exc}"
+        except Exception as exc:  # 驱动不把异常抛给调用方，按执行失败收口
+            exit_code, err = 125, f"命令执行异常：{exc}"
+        finally:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            self._cleanup(cwd_source, cwd)
+
+        expect_ok = not (isinstance(expect, str) and expect) or expect in out
+        passed = exit_code == 0 and expect_ok and not timed_out
+        evidence.update({
+            "exit_code": exit_code, "stdout": out[:CLI_OUTPUT_LIMIT],
+            "stderr": err[:CLI_OUTPUT_LIMIT], "timed_out": timed_out,
+            "exit_code_ok": exit_code == 0, "expect_ok": expect_ok,
+            "duration_ms": duration_ms,
+            "stdout_truncated": len(out) > CLI_OUTPUT_LIMIT,
+            "stderr_truncated": len(err) > CLI_OUTPUT_LIMIT,
+            "cwd_removed": cwd_source == "tempdir",
+        })
+        try:
+            log_path = _media_dir(f"run-{int(run_id or 0)}") / "cli-log.json"
+            log_path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
+            evidence["log_path"] = str(log_path)
+        except OSError:
+            pass
+
+        lines = [f"$ {' '.join(argv)}", f"cwd: {cwd}（{cwd_source}）",
+                 f"exit_code: {exit_code}（{duration_ms}ms）"]
+        if out:
+            lines.append(f"stdout:\n{out[:2000]}")
+        if err:
+            lines.append(f"stderr:\n{err[:2000]}")
+        if isinstance(expect, str) and expect and not expect_ok:
+            lines.append(f"expect_stdout 未匹配：期望输出包含 {expect!r}")
+        return {"passed": passed, "output": "\n".join(lines)[:6000],
+                "exit_code": exit_code, "engine": self.engine, "evidence": evidence}
+
+    @staticmethod
+    def _cleanup(cwd_source: str, cwd: str) -> None:
+        if cwd_source == "tempdir":
+            shutil.rmtree(cwd, ignore_errors=True)
+
+
+DRIVERS = {d.platform: d for d in (MacOSDriver(), WindowsDriver(), AndroidDriver(), IOSDriver(),
+                                   CLIDriver())}
 
 
 def driver_for(platform: str):

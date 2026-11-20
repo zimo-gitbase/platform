@@ -24,8 +24,10 @@
 ## 3. Kafka（真实 broker）
 
 - 容器：`platform-kafka`（apache/kafka:3.9.0，KRaft，9092），健康启动。
-- 实测 `KafkaAdminClient.list_topics()` 连接成功（空 topic 列表）。
-- 说明：`kafka-python 3.x` 移除了 `api_version_auto_timeout_ms`，适配器需去掉该参数后才可跑（已列入修复）。
+- 建 topic `verify-topic`、消费组 `verify-group`：消费 6 条并提交后，`kafka_lag` 返回
+  `total_lag=0 / partition_count=1`；提交前无位点时返回 error（语义正确）。
+- TaskCheck `Kafka 消费 lag(真实 broker)`（id=7）→ `pass`。
+- 修复：`kafka-python 3.x` 移除 `api_version_auto_timeout_ms`，适配器已去掉该参数。
 
 ## 4. Android 模拟器 + Appium（真实执行）
 
@@ -49,3 +51,12 @@
   - 无违规数据 → `passed`，返回 0 行（真实 SELECT）。
   - 插入 amount=-5 → `failed`，自动建 BUG（BUG-001），失败路径真实走通。
 - 过程中发现并修复：PostgreSQL 返回 `Decimal` 导致证据 JSON 序列化 500，`dbcheck.jsonable` 统一转换。
+
+
+## 7. GraphQL / WebSocket（真实服务进程）
+
+- GraphQL：本机 HTTP 服务（4020），`graphql_query` 路径断言 `user.name` → pass；
+  不存在路径 `user.email` → fail（HTTP 200 但 data 路径为空）。
+- WebSocket：本机 `websockets` 回显服务（4021），发送 `hello` 收到 `echo:hello` → pass；
+  期望不匹配 → fail（不建缺陷）。
+- TaskCheck：`GraphQL 查询(真实服务)` id=5、`WebSocket 回显(真实服务)` id=6 → 均 pass。

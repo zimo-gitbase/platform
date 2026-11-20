@@ -147,11 +147,13 @@ class TaskCheck(TimeStampedModel):
     kind:
     - sql_absent：SQL 查出“不该存在的行”（积压任务/超时心跳），0 行=通过
     - redis_len：Redis 列表长度不超过阈值（无依赖，原生 RESP）
+    - 协议类：graphql_query（GraphQL 查询）/ ws_check（WebSocket 消息）/ kafka_lag（消费组积压）
     """
     KIND = [("sql_absent", "SQL 不应存在行"), ("redis_len", "Redis 队列长度"),
             ("grpc_health", "gRPC 健康检查"), ("rabbit_depth", "RabbitMQ 队列深度"),
             ("kafka_topics", "Kafka 主题/连通性"), ("sqs_depth", "SQS 队列深度"),
-            ("celery_queue", "Celery 队列积压")]
+            ("celery_queue", "Celery 队列积压"), ("graphql_query", "GraphQL 查询"),
+            ("ws_check", "WebSocket 消息断言"), ("kafka_lag", "Kafka 消费组积压")]
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="task_checks")
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=20, choices=KIND, default="sql_absent")

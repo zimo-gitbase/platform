@@ -4,3 +4,6 @@ celery>=5.3
 redis>=5.0
 gunicorn>=21.2
 cryptography==50.0.2
+# 协议断言（GraphQL/WebSocket/Kafka lag；无 broker 时明确报 error）
+kafka-python==3.0.13
+websocket-client==1.9.2

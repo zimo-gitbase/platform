@@ -10,6 +10,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { spawn, spawnSync, ChildProcess } from 'child_process';
+import { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE, deviceForPlatform, renderProject } from './devices';
 
 const RUNNER_ROOT = path.resolve(__dirname, '..');
 const WORK_ROOT = path.join(RUNNER_ROOT, 'work');
@@ -97,7 +98,8 @@ export interface MatrixSpec {
 }
 
 export const MATRIX_BROWSERS = ['chromium', 'firefox', 'webkit'];
-export const MATRIX_DEVICES = ['iPhone 14', 'iPhone 15', 'Pixel 7', 'Pixel 8', 'iPad Pro 11'];
+// 设备预设（含平板 iPad Pro 11 / iPad Mini / Galaxy Tab S9 / Pixel Tablet）见 src/devices.ts
+export { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE };
 
 function defaultConfig(timeoutSeconds: number, matrix?: MatrixSpec): string {
   const hasMatrix = !!matrix && matrix.browsers.length + matrix.devices.length > 0;
@@ -131,7 +133,7 @@ function defaultConfig(timeoutSeconds: number, matrix?: MatrixSpec): string {
       lines.push(`    { name: '${b}', use: { ${useParts.join(', ')} } },`);
     }
     for (const d of matrix.devices) {
-      lines.push(`    { name: ${JSON.stringify(d)}, use: { ...devices[${JSON.stringify(d)}] } },`);
+      lines.push(renderProject(d));
     }
     lines.push(`  ],`);
   }
@@ -294,7 +296,8 @@ function handleCreateJob(req: http.IncomingMessage, res: http.ServerResponse): v
   });
   req.on('end', () => {
     let body: { files?: JobFile[]; timeout_seconds?: number; env?: Record<string, string>;
-                matrix?: { browsers?: string[]; devices?: string[] } };
+                platform?: string;
+                matrix?: { browsers?: string[]; devices?: string[]; platform?: string } };
     try {
       body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     } catch {
@@ -350,9 +353,16 @@ function handleCreateJob(req: http.IncomingMessage, res: http.ServerResponse): v
       return base === 'playwright.config.ts' || base === 'playwright.config.js';
     });
     if (!hasConfig) {
+      // platform:pad（iPad 横屏等用例标签）→ 平板设备预设；显式 devices 优先
+      const requestedPlatform = String(body.platform || body.matrix?.platform || '').trim();
+      let devices = (body.matrix?.devices || []).filter((d) => MATRIX_DEVICES.includes(d));
+      if (devices.length === 0) {
+        const auto = deviceForPlatform(requestedPlatform);
+        if (auto) devices = [auto];
+      }
       const matrix: MatrixSpec = {
         browsers: (body.matrix?.browsers || []).filter((b) => MATRIX_BROWSERS.includes(b)),
-        devices: (body.matrix?.devices || []).filter((d) => MATRIX_DEVICES.includes(d)),
+        devices,
       };
       const hasMatrix = matrix.browsers.length + matrix.devices.length > 0;
       fs.writeFileSync(path.join(dir, 'playwright.config.ts'),
@@ -665,6 +675,16 @@ const server = http.createServer((req, res) => {
 
   if (!authorized(req)) {
     json(res, 401, { error: 'unauthorized' });
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/presets') {
+    json(res, 200, {
+      browsers: MATRIX_BROWSERS,
+      devices: MATRIX_DEVICES,
+      pads: PAD_PRESETS,
+      platform_map: PLATFORM_DEVICE,
+    });
     return;
   }
 
