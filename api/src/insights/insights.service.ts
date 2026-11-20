@@ -6,15 +6,16 @@
  * - 聚合全部在内存完成（数据量=单项目级），少一次 SQL 也少一处方言差异；
  * - 输出键与 Django 一一对应，缺数据时给空数组 / 0 / 空串，绝不编造行。
  *
- * 能力自评（/capability-audit）仍走 parity 代理：它整页都由 ProjectKnowledge.sections
- * 与宿主机驱动探测（Appium / osascript / EXECUTOR_TS_URL）派生，Prisma 侧无对应模型，
- * 详见 docs/nestjs-parity.md。
+ * 能力自评（/capability-audit）已原生：ProjectKnowledge.sections 进 Nest 数据模型后，
+ * 由 `capability-audit.ts::buildCapabilityAudit` + envcheck 探针等价重算，详见 docs/nestjs-parity.md。
  */
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { notFound } from '../testcases/testcases.service';
 import { InsightsDb } from './db';
+import { buildCapabilityAudit } from './capability-audit';
 import { buildEffectiveness, CaseFacts } from './effectiveness';
+import { EnvProbes } from './environment-check';
 import { buildProcessAudit } from './process-audit';
 import { buildTestPlan, TestLevelRunFacts } from './test-plan';
 import { decideRelease } from './release';
@@ -43,6 +44,18 @@ export class InsightsService {
     });
     if (!project) throw notFound();
     return project;
+  }
+
+  // ---------- GET /api/projects/:id/capability-audit ----------
+
+  /**
+   * 能力自评：先 404 校验项目（对齐 Django `get_object_or_404`），再取最新知识快照。
+   * 没有快照 → has_knowledge=false（Django 同分支，无 built_at 键）。
+   */
+  async capabilityAudit(projectId: number, options: { probes?: EnvProbes } = {}) {
+    await this.getProjectOr404(projectId);
+    const knowledge = await this.db.projectKnowledge.findUnique({ where: { projectId } });
+    return buildCapabilityAudit(knowledge, { probes: options.probes });
   }
 
   // ---------- GET /api/projects/:id/effectiveness ----------

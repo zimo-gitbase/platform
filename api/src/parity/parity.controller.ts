@@ -12,11 +12,9 @@ export class ParityController {
   @All('projects/:projectId/exploratory/:action')
   async exploratory(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
-  // 能力自评：仍代理。整页由 ProjectKnowledge.sections（Prisma 无该模型）与本机驱动探测
-  // （Appium / osascript / EXECUTOR_TS_URL）派生，无法在 NestJS 等价重算。
-  // effectiveness / test-plan / process-audit 已原生移植到 src/insights/，见 docs/nestjs-parity.md。
-  @All('projects/:projectId/capability-audit')
-  async capabilityAudit(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
+  // 能力自评已原生移植 → src/insights/capability-audit.ts（ProjectKnowledge + envcheck 探针），
+  // 对应 @All('projects/:projectId/capability-audit') 已删除。
+  // effectiveness / test-plan / process-audit / environment-check 同样已在 src/insights/，见 docs/nestjs-parity.md。
 
   // members 已原生移植：GET/POST/DELETE → src/projects/project-members.*（见 docs/nestjs-parity.md）。
   // environment-check 已原生移植 → src/insights/environment-check.ts（同上）。

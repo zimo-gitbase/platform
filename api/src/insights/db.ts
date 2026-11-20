@@ -7,6 +7,10 @@ export interface InsightsDb {
   project: {
     findUnique(args: any): Promise<any>;
   };
+  /** 能力自评的数据源：Django ProjectKnowledge 最新快照（Nest 侧 projectId unique）。 */
+  projectKnowledge: {
+    findUnique(args: any): Promise<any>;
+  };
   defect: {
     findMany(args: any): Promise<any[]>;
   };

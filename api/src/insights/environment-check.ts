@@ -219,7 +219,8 @@ function fallbackPath(cmd: string, platform: NodeJS.Platform): string[] {
   return dirs.map((dir) => path.join(dir, exe));
 }
 
-const defaultProbes: EnvProbes = {
+/** 默认真实探针（capability-audit 复用同一套探测，校验脚本可替换）。 */
+export const defaultProbes: EnvProbes = {
   platform: process.platform,
   env: (name: string) => process.env[name],
   homedir: () => os.homedir(),

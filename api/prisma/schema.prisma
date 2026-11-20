@@ -50,6 +50,7 @@ model User {
   chaosRuns                ChaosRun[]
   pipelineRuns             PipelineRun[]
   supervisorBriefs         SupervisorBrief[]
+  caseReviews              CaseReview[]
 }
 
 // ============ core ============
@@ -79,15 +80,21 @@ model ApiToken {
 // ============ projects ============
 
 model Project {
-  id           Int      @id @default(autoincrement())
-  name         String
-  key          String   @unique
-  description  String   @default("")
-  owner        User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
-  ownerId      Int
-  allowedHosts Json     @default("[]")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                Int      @id @default(autoincrement())
+  name              String
+  key               String   @unique
+  description       String   @default("")
+  owner             User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  ownerId           Int
+  allowedHosts      Json     @default("[]")
+  gateEnabled       Boolean  @default(false) // Django gate_enabled：定时门禁开关
+  gateIntervalHours Int      @default(24) // Django gate_interval_hours
+  gateMinCoverage   Float    @default(0.8) // Django gate_min_coverage
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  knowledge     ProjectKnowledge?
+  testLevelRuns TestLevelRun[]
 
   iterations        Iteration[]
   members           ProjectMember[]
@@ -110,6 +117,21 @@ model Project {
   chaosRuns         ChaosRun[]
   pipelineRuns      PipelineRun[]
   supervisorBriefs  SupervisorBrief[]
+}
+
+/// Django `apps/projects/models.py::ProjectKnowledge`：项目世界模型快照。
+/// 由 `manage.py export_nest_fixtures` + `scripts/import-fixtures.js` 导入；
+/// Django 侧是版本化快照（version 递增），Nest 侧只保留最新一份（projectId unique）。
+model ProjectKnowledge {
+  id        Int      @id @default(autoincrement())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId Int      @unique
+  sections  Json     @default("{}") // requirements/apis/data_model/code_map/elements/stack_profile/capability_matrix/history/gate
+  sources   Json     @default("{}") // code_path/db_path（已加密，原样搬运）/schema_from/指纹
+  status    String   @default("ready") // choices: ready | failed
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Iteration {
@@ -282,9 +304,11 @@ model TestCase {
   iterationId    Int?
   currentVersion Int        @default(1)
   status         String     @default("draft") // choices: draft | active | needs_review | disabled
+  tags           Json       @default("[]") // Django tags：平台/能力标签，发布判断按它降级
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
+  reviews                CaseReview[]
   versions               TestCaseVersion[]
   codeArtifacts          TestCodeArtifact[]
   requirementLinks       RequirementCaseLink[]
@@ -293,6 +317,18 @@ model TestCase {
   requirementDefectLinks RequirementDefectLink[]
 
   @@unique([projectId, code])
+}
+
+/// Django `apps/testcases/models.py::CaseReview`：用例评审记录（AI 生成/人工修改后的接受、退回、待复核）。
+model CaseReview {
+  id         Int      @id @default(autoincrement())
+  case       TestCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  caseId     Int
+  action     String // choices: approve | reject | needs_review
+  note       String   @default("")
+  reviewer   User?    @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewerId Int?
+  createdAt  DateTime @default(now())
 }
 
 model TestCaseVersion {
@@ -440,6 +476,7 @@ model Defect {
   code             String
   title            String
   severity         String     @default("major")
+  source           String     @default("manual") // choices: execution | fuzz | exploratory | security | perf | taskcheck | manual
   status           String     @default("new") // choices: new | assigned | fixing | fixed | verified | closed | reopened
   reporter         User?      @relation("DefectReporter", fields: [reporterId], references: [id], onDelete: SetNull)
   reporterId       Int?
@@ -542,6 +579,23 @@ model ExecutionResult {
   createdAt       DateTime     @default(now())
 
   caseDefectLinks CaseDefectLink[]
+}
+
+// ============ test levels（Django apps/executions/models.py::TestLevelRun） ============
+
+/// 单元/集成级测试结果：平台不自执行这两级，只导入外部 JUnit 报告并统计。
+model TestLevelRun {
+  id         Int      @id @default(autoincrement())
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId  Int
+  level      String // choices: unit | integration | system | acceptance
+  source     String   @default("junit")
+  total      Int      @default(0)
+  passed     Int      @default(0)
+  failed     Int      @default(0)
+  skipped    Int      @default(0)
+  durationMs Int      @default(0)
+  createdAt  DateTime @default(now())
 }
 
 // ============ elements ============
