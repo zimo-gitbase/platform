@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 DOC_LINKS = {
+    "executor": [],
     "android": ["https://developer.android.com/tools/adb"],
     "ios": ["https://developer.apple.com/documentation/xcode/simulator"],
     "windows": ["https://github.com/microsoft/WinAppDriver"],
@@ -16,10 +17,22 @@ DOC_LINKS = {
 }
 
 INSTRUCTIONS = {
+    "executor": {
+        "darwin": ["cd runner && npm install && npm run build", "EXECUTOR_TS_URL=http://127.0.0.1:8931 npm run start",
+                   "远程执行机：把 EXECUTOR_TS_URL 改成 http://<host>:8931 后重启后端"],
+        "linux": ["cd runner && npm install && npm run build", "EXECUTOR_TS_URL=http://127.0.0.1:8931 npm run start"],
+        "windows": ["cd runner; npm install; npm run build", "$env:EXECUTOR_TS_URL='http://127.0.0.1:8931'; npm run start"],
+    },
     "android": {
         "darwin": ["brew install --cask android-platform-tools", "adb devices", "启动 Android 模拟器或连接真机后重新检测"],
         "linux": ["sudo apt install android-tools-adb", "adb devices"],
-        "windows": ["下载 Android SDK Platform-Tools 并加入 PATH", "adb devices"],
+        "windows": [
+            "winget install --id Google.PlatformTools -e",
+            "# 或手动下载并解压后加入 PATH（当前窗口）：",
+            "$env:Path += \";$env:USERPROFILE\\platform-tools\"",
+            "[Environment]::SetEnvironmentVariable(\"Path\", $env:Path, \"User\")",
+            "adb devices",
+        ],
     },
     "ios": {
         "darwin": ["xcode-select --install（如未安装 Xcode）", "open -a Simulator", "xcrun simctl list devices booted"],
@@ -29,7 +42,15 @@ INSTRUCTIONS = {
     "windows": {
         "darwin": ["准备一台 Windows 执行机（VM/云主机）", "在 Windows 上安装 WinAppDriver 或 Appium", "把执行地址接入平台（阶段 6 后续）"],
         "linux": ["同 macOS：需要 Windows 执行机"],
-        "windows": ["安装 WinAppDriver：https://github.com/microsoft/WinAppDriver/releases", "启动 WinAppDriver.exe"],
+        "windows": [
+            "# 方式一：winget 安装 Appium（推荐，跨平台）",
+            "winget install --id OpenJS.NodeJS.LTS -e",
+            "npm i -g appium; appium driver install uiautomator2",
+            "# 方式二：安装 WinAppDriver（管理员 PowerShell）",
+            "Invoke-WebRequest -Uri https://github.com/microsoft/WinAppDriver/releases/download/v1.2.99/WinAppDriver.msi -OutFile $env:TEMP\\WinAppDriver.msi",
+            "Start-Process msiexec.exe -ArgumentList \"/i $env:TEMP\\WinAppDriver.msi /quiet\" -Wait",
+            "& \"C:\\Program Files (x86)\\Windows Application Driver\\WinAppDriver.exe\"",
+        ],
     },
     "macos": {
         "darwin": ["系统自带 osascript/screencapture；首次自动化需在 系统设置→隐私与安全性 授权辅助功能/屏幕录制"],
@@ -37,9 +58,12 @@ INSTRUCTIONS = {
         "windows": ["macOS 应用测试需要一台 Mac 执行机"],
     },
     "appium": {
-        "darwin": ["npm i -g appium", "appium driver install uiautomator2 xcuitest", "appium（默认 http://127.0.0.1:4723）"],
-        "linux": ["npm i -g appium", "appium driver install uiautomator2", "appium"],
-        "windows": ["npm i -g appium", "appium driver install uiautomator2", "appium"],
+        "darwin": ["npm i -g appium", "appium driver install uiautomator2 xcuitest", "appium --address 0.0.0.0 --port 4723",
+                   "在下方填 Appium 地址（如 http://127.0.0.1:4723）后点「重新检测」"],
+        "linux": ["npm i -g appium", "appium driver install uiautomator2", "appium --address 0.0.0.0 --port 4723",
+                  "在下方填 Appium 地址后点「重新检测」"],
+        "windows": ["winget install --id OpenJS.NodeJS.LTS -e", "npm i -g appium", "appium driver install uiautomator2",
+                    "appium --address 0.0.0.0 --port 4723", "在下方填 Appium 地址后点「重新检测」"],
     },
 }
 
@@ -115,8 +139,23 @@ def _windows() -> dict:
             "checks": checks}
 
 
-def _appium() -> dict:
-    url = os.environ.get("APPIUM_URL", "http://127.0.0.1:4723")
+def _executor() -> dict:
+    url = os.environ.get("EXECUTOR_TS_URL", "http://127.0.0.1:8931")
+    ok, detail = False, f"未连接（{url}）"
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=1.5) as resp:
+            ok = resp.status < 500
+            detail = f"HTTP {resp.status} · {url}"
+    except Exception as exc:
+        detail = f"连接失败：{exc}"
+    return {"platform": "executor", "label": "TS 执行服务（远程/本地）", "available": ok,
+            "reason": "" if ok else "执行服务未启动或地址不可达",
+            "checks": [_check("执行服务 /health", ok, detail)]}
+
+
+def _appium(url_override: str = "") -> dict:
+    url = url_override or os.environ.get("APPIUM_URL", "http://127.0.0.1:4723")
     host, port = "127.0.0.1", 4723
     try:
         from urllib.parse import urlparse
@@ -135,15 +174,18 @@ def _appium() -> dict:
             "reason": "" if ok else "Appium 未运行（可选）", "checks": [_check("Appium Server", ok, detail)]}
 
 
-def check_all() -> dict:
-    rows = [_macos(), _android(), _ios(), _windows(), _appium()]
-    os_key = _os_key()
+def check_all(os_override: str = "", appium_url: str = "") -> dict:
+    rows = [_executor(), _macos(), _android(), _ios(), _windows(), _appium(appium_url)]
+    host_os = _os_key()
+    os_key = os_override if os_override in ("darwin", "windows", "linux") else host_os
     for row in rows:
         row["instructions"] = INSTRUCTIONS.get(row["platform"], {}).get(os_key) or \
                               INSTRUCTIONS.get(row["platform"], {}).get("darwin") or []
         row["docs"] = DOC_LINKS.get(row["platform"], [])
         row["os"] = os_key
     return {"generated_at": __import__("django.utils.timezone", fromlist=["now"]).now().isoformat(),
-            "os": os_key, "platforms": rows,
+            "os": os_key, "host_os": host_os, "guide_overridden": os_key != host_os,
+            "appium_url": appium_url or os.environ.get("APPIUM_URL", "http://127.0.0.1:4723"),
+            "platforms": rows,
             "summary": {"available": [r["platform"] for r in rows if r["available"]],
                         "unavailable": [r["platform"] for r in rows if not r["available"]]}}

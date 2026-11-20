@@ -27,6 +27,31 @@ class EnvCheckTest(TestCase):
             if out["os"] == "darwin":
                 self.assertTrue(any("brew" in c for c in android["instructions"]))
 
+    def test_os_override_changes_guide(self):
+        out = check_all(os_override="windows")
+        self.assertEqual(out["os"], "windows")
+        self.assertEqual(out["host_os"] in ("darwin", "linux", "windows"), True)
+        android = next(p for p in out["platforms"] if p["platform"] == "android")
+        self.assertTrue(any("winget" in c for c in android["instructions"]))
+        windows = next(p for p in out["platforms"] if p["platform"] == "windows")
+        self.assertTrue(any("WinAppDriver" in c for c in windows["instructions"]))
+
+    def test_appium_url_override(self):
+        import socket, threading
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+        port = srv.getsockname()[1]
+        threading.Thread(target=lambda: srv.accept(), daemon=True).start()
+        out = check_all(appium_url=f"http://127.0.0.1:{port}")
+        appium = next(p for p in out["platforms"] if p["platform"] == "appium")
+        self.assertTrue(appium["available"])
+        srv.close()
+
+    def test_api_os_query(self):
+        client = Client()
+        with self.settings(PLATFORM_AUTH_REQUIRED=False):
+            r = client.get(f"/api/projects/{self.project.id}/environment-check?os=windows")
+        self.assertEqual(r.json()["os"], "windows")
+
     def test_api(self):
         client = Client()
         with self.settings(PLATFORM_AUTH_REQUIRED=False):

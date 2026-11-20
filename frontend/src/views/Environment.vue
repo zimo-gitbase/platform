@@ -5,7 +5,24 @@
       <el-button :loading="loading" @click="load"><el-icon><Refresh /></el-icon>重新检测</el-button>
     </PageHeader>
 
-    <div class="row" style="margin-bottom:16px" v-if="data">
+    <div class="guidebar panel">
+      <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">
+        <span class="dim">执行机 OS</span>
+        <el-select v-model="guideOs" style="width:170px" @change="load">
+          <el-option label="自动（按执行机）" value="" />
+          <el-option label="Windows" value="windows" />
+          <el-option label="macOS" value="darwin" />
+          <el-option label="Linux" value="linux" />
+        </el-select>
+        <span class="dim" v-if="data">当前执行机：{{ data.host_os }}<template v-if="data.guide_overridden">（正在查看 {{ data.os }} 指导）</template></span>
+        <span style="flex:1"></span>
+        <span class="dim">Appium 地址</span>
+        <el-input v-model="appiumUrl" style="width:260px" placeholder="http://127.0.0.1:4723" @keyup.enter="load" />
+        <el-button :loading="loading" @click="load">测连通</el-button>
+      </div>
+    </div>
+
+    <div class="row" style="margin:14px 0" v-if="data">
       <span class="chip">操作系统：{{ data.os }}</span>
       <span class="chip" style="color: var(--ok)">可用 {{ data.summary.available.length }}</span>
       <span class="chip" style="color: var(--danger)">不可用 {{ data.summary.unavailable.length }}</span>
@@ -55,10 +72,18 @@ const route = useRoute()
 const pid = Number(route.params.projectId)
 const data = ref<any>(null)
 const loading = ref(false)
+const guideOs = ref('')
+const appiumUrl = ref('')
 function fmt(s: string) { return s ? s.replace('T', ' ').slice(0, 19) : '' }
 async function load() {
   loading.value = true
-  try { data.value = await api.environmentCheck(pid) } catch (e: any) { alert(e.message) }
+  try {
+    const params: any = {}
+    if (guideOs.value) params.os = guideOs.value
+    if (appiumUrl.value.trim()) params.appium_url = appiumUrl.value.trim()
+    data.value = await api.environmentCheck(pid, params)
+    if (data.value.appium_url && !appiumUrl.value) appiumUrl.value = ''
+  } catch (e: any) { alert(e.message) }
   finally { loading.value = false }
 }
 async function copy(text: string) {
@@ -68,6 +93,7 @@ onMounted(load)
 </script>
 
 <style scoped>
+.guidebar { padding: 12px 16px; margin-bottom: 4px; }
 .envgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .envcard { background: var(--surface); border: 1px solid var(--line-soft); border-radius: 14px; padding: 16px 18px; }
 .envcard.off { background: var(--surface-2); }

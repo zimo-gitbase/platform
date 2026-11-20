@@ -59,3 +59,16 @@ Linux：`sudo apt install android-tools-adb`；iOS/macOS 应用需要一台 Mac 
 - 不自动 `brew install`/`npm i`，不修改系统设置；
 - 不在没有设备/驱动时生成“通过”结果；
 - 不把 Appium 未连接误判成平台可用（当前 Appium 仅做连通性检测，驱动接入是后续项）。
+
+---
+
+## 6. 执行机 OS 与 Windows 指导（2026-11-20 补）
+
+- 「环境准备」页顶部新增 **执行机 OS** 选择（自动 / Windows / macOS / Linux）：在 Mac 上也能查看 Windows 侧需要什么；页面同时显示“实际执行机 OS”与“正在查看的指导 OS”。
+- Windows 命令已补成可直接复制：
+  - Android：`winget install --id Google.PlatformTools -e`，或解压后 `$env:Path += ";$env:USERPROFILE\platform-tools"` 并写回用户 PATH，再 `adb devices`。
+  - Windows 桌面：`winget install OpenJS.NodeJS.LTS` → `npm i -g appium` → `appium driver install uiautomator2`；或下载 WinAppDriver MSI（PowerShell 安装命令已给）。
+- 新增 **TS 执行服务** 卡片：检测 `EXECUTOR_TS_URL`（默认 `http://127.0.0.1:8931/health`），远程时只改这个地址，不用本机装驱动。
+- **Appium 地址** 输入框：填 `http://<host>:4723` 后点“测连通”，可用即显示 Appium 卡为可用；说明文字从“本机安装”变成“填地址 + 测连通”。
+
+> 注意：Windows 应用的真实执行仍需 Windows 执行机（WinAppDriver 驱动尚未接入）；Appium 目前只做连通性检测，执行驱动是后续项。
