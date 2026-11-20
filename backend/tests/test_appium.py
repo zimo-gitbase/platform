@@ -17,6 +17,7 @@ from apps.defects.models import Defect
 
 class FakeAppium(BaseHTTPRequestHandler):
     caps = {}
+    actions = {}
     deleted = {"value": False}
 
     def log_message(self, *args):
@@ -45,6 +46,9 @@ class FakeAppium(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path.endswith("/actions"):
+            FakeAppium.actions = body
+            return self._send({"value": None})
         if self.path == "/session":
             FakeAppium.caps = body
             return self._send({"value": {"sessionId": "fake-session", "capabilities": {}}})
@@ -84,6 +88,21 @@ class AppiumTest(TestCase):
                                         current_version=1, tags=["platform:android"])
         TestCaseVersion.objects.create(testcase=case, version_no=1, steps=[], test_data=kw)
         return case
+
+    def test_gesture_actions(self):
+        driver = AppiumDriver()
+        out = driver.run(self._case(), {
+            "driver": "appium", "appium_url": self.url, "platform": "android",
+            "steps": [
+                {"action": "tap", "x": 10, "y": 20},
+                {"action": "long_press", "x": 30, "y": 40, "duration": 900},
+                {"action": "swipe", "x1": 1, "y1": 2, "x2": 100, "y2": 200, "duration": 400},
+            ]}, run_id=2)
+        self.assertTrue(out["passed"], out["output"])
+        actions = FakeAppium.actions["actions"][0]["actions"]
+        self.assertEqual(actions[0]["type"], "pointerMove")
+        self.assertEqual(actions[-1]["type"], "pointerUp")
+        self.assertGreaterEqual(len(actions), 4)
 
     def test_driver_run_and_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -707,3 +707,46 @@ def effectiveness_view(request, project_id: int):
 
 # 能力自评（探查/校准）
 from .audit import capability_audit_view  # noqa: E402,F401
+
+
+@csrf_exempt
+def project_members_view(request, project_id: int):
+    """项目成员：owner/admin 可增删；成员可查看。"""
+    from django.contrib.auth import get_user_model
+    from .models import ProjectMember
+    project = get_object_or_404(Project, id=project_id)
+    operator = current_operator(request)
+    membership = ProjectMember.objects.filter(project=project, user=operator).first()
+    can_manage = (project.owner_id == operator.id or operator.is_superuser
+                  or (membership and membership.role in ("owner", "admin")))
+    if request.method == "GET":
+        if not (can_manage or membership):
+            return fail("无权查看该项目成员", status=403)
+        rows = [{"user_id": m.user_id, "username": m.user.username, "role": m.role}
+                for m in project.members.select_related("user").all()]
+        return ok({"members": rows, "can_manage": bool(can_manage),
+                   "owner": project.owner.username})
+    if not can_manage:
+        return fail("只有 Owner/管理员可以管理成员", status=403)
+    data = parse_body(request)
+    if request.method == "POST":
+        username = str(data.get("username") or "").strip()
+        role = str(data.get("role") or "tester")
+        if role not in dict(ProjectMember.ROLE_CHOICES):
+            return fail("role 不合法", status=400)
+        user = get_user_model().objects.filter(username=username).first()
+        if user is None:
+            return fail(f"用户不存在：{username}", status=404)
+        member, created = ProjectMember.objects.update_or_create(
+            project=project, user=user, defaults={"role": role})
+        return ok({"user_id": user.id, "username": user.username, "role": member.role,
+                   "created": created}, status=201 if created else 200)
+    if request.method == "DELETE":
+        user_id = int(data.get("user_id") or 0)
+        if user_id == project.owner_id:
+            return fail("不能移除项目 Owner", status=400)
+        deleted, _ = ProjectMember.objects.filter(project=project, user_id=user_id).delete()
+        if not deleted:
+            return fail("该用户不是项目成员", status=404)
+        return ok({"removed": user_id})
+    return fail("仅支持 GET/POST/DELETE", status=405)

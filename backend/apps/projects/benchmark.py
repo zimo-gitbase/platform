@@ -19,15 +19,16 @@ GROUP_PATTERNS = [
     ("探索式", re.compile(r"^\[探索式\]")),
     ("安全扫描", re.compile(r"^\[安全\]")),
     ("性能检查", re.compile(r"^\[性能\]")),
-    ("其他/导入", re.compile(r".*")),
+    ("契约/接口", re.compile(r"^\[(契约|接口)\]")),
+    ("数据一致性", re.compile(r"^\[(数据|并发|幂等)\]")),
 ]
 
 
-def _group_of(title: str) -> str:
+def _group_of(title: str, external_id: str = "") -> str:
     for name, pattern in GROUP_PATTERNS:
         if pattern.match(title or ""):
             return name
-    return "其他/导入"
+    return "外部导入" if external_id else "其他"
 
 
 def _case_has_assertion(case) -> bool:
@@ -51,7 +52,7 @@ def historical_defect_recall(project) -> dict:
     groups: dict[str, dict] = {}
     rows = []
     for defect in defects:
-        g = _group_of(defect.title)
+        g = _group_of(defect.title, getattr(defect, "external_id", "") or "")
         stat = groups.setdefault(g, {"total": 0, "with_case": 0, "assertion_backed": 0,
                                      "executed": 0, "has_artifact": 0})
         stat["total"] += 1

@@ -127,6 +127,33 @@ class AppiumDriver:
                         continue
                     outputs.append({"step": idx, "action": kind, "using": using, "value": selector})
                     continue
+                if kind in ("tap", "swipe", "long_press"):
+                    if kind == "tap":
+                        x, y = int(step.get("x") or 0), int(step.get("y") or 0)
+                        actions = [{"type": "pointerMove", "duration": 0, "x": x, "y": y},
+                                   {"type": "pointerDown", "button": 0},
+                                   {"type": "pause", "duration": int(step.get("duration") or 60)},
+                                   {"type": "pointerUp", "button": 0}]
+                    elif kind == "long_press":
+                        x, y = int(step.get("x") or 0), int(step.get("y") or 0)
+                        actions = [{"type": "pointerMove", "duration": 0, "x": x, "y": y},
+                                   {"type": "pointerDown", "button": 0},
+                                   {"type": "pause", "duration": int(step.get("duration") or 800)},
+                                   {"type": "pointerUp", "button": 0}]
+                    else:
+                        x1, y1 = int(step.get("x1") or 0), int(step.get("y1") or 0)
+                        x2, y2 = int(step.get("x2") or 0), int(step.get("y2") or 0)
+                        actions = [{"type": "pointerMove", "duration": 0, "x": x1, "y": y1},
+                                   {"type": "pointerDown", "button": 0},
+                                   {"type": "pointerMove", "duration": int(step.get("duration") or 300),
+                                    "x": x2, "y": y2},
+                                   {"type": "pointerUp", "button": 0}]
+                    do("POST", "/actions", {"actions": [{"type": "pointer", "id": "finger",
+                                                        "parameters": {"pointerType": "touch"},
+                                                        "actions": actions}]})
+                    outputs.append({"step": idx, "action": kind,
+                                    "coords": {k: v for k, v in step.items() if k in ("x", "y", "x1", "y1", "x2", "y2")}})
+                    continue
                 if kind == "page_source":
                     source = str(do("GET", "/source") or "")[:2000]
                     outputs.append({"step": idx, "action": kind, "source": source[:400], "length": len(source)})
