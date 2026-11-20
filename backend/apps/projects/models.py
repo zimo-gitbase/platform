@@ -199,7 +199,8 @@ class TaskCheck(TimeStampedModel):
             ("grpc_health", "gRPC 健康检查"), ("rabbit_depth", "RabbitMQ 队列深度"),
             ("kafka_topics", "Kafka 主题/连通性"), ("sqs_depth", "SQS 队列深度"),
             ("celery_queue", "Celery 队列积压"), ("graphql_query", "GraphQL 查询"),
-            ("ws_check", "WebSocket 消息断言"), ("kafka_lag", "Kafka 消费组积压")]
+            ("ws_check", "WebSocket 消息断言"), ("kafka_lag", "Kafka 消费组积压"),
+            ("i18n_locale", "本地化键一致性")]
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="task_checks")
     name = models.CharField(max_length=120)
     kind = models.CharField(max_length=20, choices=KIND, default="sql_absent")

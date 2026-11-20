@@ -83,7 +83,14 @@ def run_check(check) -> dict:
     now = timezone.now()
     status, result = "pass", {}
     try:
-        if check.kind == "sql_absent":
+        if check.kind == "i18n_locale":
+            from .localization import check_locales
+            cfg = check.config or {}
+            out = check_locales(cfg.get("dir") or "", cfg.get("source") or "zh",
+                                cfg.get("target") or "en")
+            result = out["detail"]
+            status = "pass" if out["passed"] else "fail"
+        elif check.kind == "sql_absent":
             cfg = check.config or {}
             sql = cfg.get("sql") or ""
             rows = dbcheck._run_sql(_dsn(check.project, cfg), dbcheck.validate_sql(sql))

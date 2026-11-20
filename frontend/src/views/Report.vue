@@ -163,6 +163,7 @@
             <el-option label="GraphQL 查询" value="graphql_query" />
             <el-option label="WebSocket 检查" value="ws_check" />
             <el-option label="Kafka 消费 lag" value="kafka_lag" />
+            <el-option label="本地化键一致性" value="i18n_locale" />
           </el-select>
         </el-form-item>
         <el-form-item label="检查间隔（分钟）"><el-input-number v-model="taskForm.interval_minutes" :min="1" :max="1440" /></el-form-item>
@@ -318,6 +319,7 @@ const protoDefaults: Record<string, string> = {
   graphql_query: '{"url":"http://127.0.0.1:4000/graphql","query":"{ __typename }","expect_json_path":""}',
   ws_check: '{"url":"ws://127.0.0.1:4000","send_text":"ping","expect_substring":"pong"}',
   kafka_lag: '{"bootstrap":"127.0.0.1:9092","group":"my-group","max_lag":0}',
+  i18n_locale: '{"dir":"/path/to/locales","source":"zh","target":"en"}',
 }
 function protoPlaceholder(kind: string) {
   if (protoDefaults[kind]) return protoDefaults[kind]
@@ -332,6 +334,7 @@ function protoHint(kind: string) {
   if (kind === 'graphql_query') return '字段：url（GraphQL endpoint）、query（查询串）、expect_json_path（可选，响应 JSON 断言路径，如 data.__typename；留空只要求返回无 errors）。'
   if (kind === 'ws_check') return '字段：url（ws:// 或 wss://）、send_text（建连后发送的文本，可留空）、expect_substring（须在回包中出现的子串）。'
   if (kind === 'kafka_lag') return '字段：bootstrap（Broker 地址）、group（消费组）、max_lag（允许的最大滞后条数，超过即失败）。'
+  if (kind === 'i18n_locale') return '字段：dir（locale JSON 目录，含 zh.json/en.json）、source/target（语言码）；缺键或多键即失败，未翻译值单独列出。'
   return ''
 }
 function onKindChange(kind: string) {
