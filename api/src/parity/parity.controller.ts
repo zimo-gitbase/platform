@@ -18,8 +18,7 @@ export class ParityController {
   @All('projects/:projectId/capability-audit')
   async capabilityAudit(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
-  @All('projects/:projectId/members')
-  async members(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
+  // members 已原生移植：GET/POST/DELETE → src/projects/project-members.*（见 docs/nestjs-parity.md）。
 
   @All('projects/:projectId/scenarios/generate')
   async scenarios(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }

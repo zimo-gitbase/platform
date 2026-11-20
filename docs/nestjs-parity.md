@@ -3,7 +3,7 @@
 > 迁移路线：绞杀者模式。Django 仍在提供全部接口；NestJS 按域逐步原生接管，
 > 未接管的先经 `src/parity/` 反向代理。本文件只记「哪些已原生、哪些仍代理、差在哪、下一步」。
 >
-> 最近更新：insights 域（效果基准 / 测试计划 / 过程审计）原生移植。
+> 最近更新：项目成员（`/api/projects/:id/members` GET/POST/DELETE）原生移植，parity 代理删除。
 
 ## 1. 原生 vs 仍代理清单
 
@@ -12,9 +12,12 @@
 | `GET /api/projects/:id/effectiveness` | **原生** | `src/insights/`（`effectiveness`） | `apps/projects/benchmark.py::historical_defect_recall` |
 | `GET /api/projects/:id/test-plan` | **原生** | `src/insights/`（`test-plan`） | `apps/projects/standards.py::build_test_plan` |
 | `GET /api/projects/:id/process-audit` | **原生** | `src/insights/`（`process-audit`） | `apps/projects/standards.py::process_audit` |
+| `GET /api/projects/:id/members` | **原生** | `src/projects/project-members.controller.ts` | `apps/projects/views.py::project_members_view` |
+| `POST /api/projects/:id/members` | **原生** | `src/projects/`（`update_or_create` 语义，201/200） | 同上 |
+| `DELETE /api/projects/:id/members` | **原生** | `src/projects/`（`{removed}`） | 同上 |
 | `GET /api/projects/:id/capability-audit` | **仍代理** | `src/parity/parity.controller.ts` | `apps/projects/audit.py::audit` |
 | `GET|POST /api/projects/:id/test-levels` | 仍代理 | `src/parity/` | `apps/projects/views.py::test_levels_view` |
-| 其余 `assertions/generate`、`exploratory/*`、`members`、`scenarios/generate`、`environment-check`、`testcases/:id/assertions/*`、`requirements/:id/regenerate`、`maintenance`、`exploratory-runs/:id` | 仍代理 | `src/parity/` | 见 `backend/config/urls.py` |
+| 其余 `assertions/generate`、`exploratory/*`、`scenarios/generate`、`environment-check`、`testcases/:id/assertions/*`、`requirements/:id/regenerate`、`maintenance`、`exploratory-runs/:id` | 仍代理 | `src/parity/` | 见 `backend/config/urls.py` |
 
 「仍代理」意味着请求原样转发到 `DJANGO_BASE_URL`（默认 `http://127.0.0.1:8000`），
 **不是**空实现、也不是假数据：Django 没起时返回 502 并说明后端不可达。
@@ -33,6 +36,52 @@ macOS `osascript` 驱动、`APPIUM_URL`（Appium）、`apps.executions.envcheck.
 
 两项都缺 ⇒ 无法等价重算。按「宁可代理也不要假数据」的原则保留代理，待 `ProjectKnowledge`
 进 schema、且 `EXECUTOR_TS_URL`/Appium 探测有明显复用价值时再接管。
+
+### 1.2 项目成员已经原生（本次）
+
+`/api/projects/:projectId/members` 的 GET/POST/DELETE 全部由 `src/projects/` 原生提供，
+`src/parity/parity.controller.ts` 里对应的 `@All('projects/:projectId/members')` 已删除。
+
+```
+api/src/projects/
+├── projects.controller.ts        # 既有：项目列表/创建
+├── project-members.controller.ts # 新增：GET/POST/DELETE members（:projectId → parseId）
+├── project-members.service.ts    # 新增：权限判定 + update_or_create + 错误文案
+├── project-members.db.ts         # 新增：用到的 Prisma 委托子集（fake 可注入）
+└── projects.module.ts            # 注册 ProjectMembersController / ProjectMembersService
+```
+
+权限口径与 Django 逐字一致（`views.py:803`）：
+
+```
+can_manage = project.ownerId === operator.id
+             or operator.isSuperuser                      # Django operator.is_superuser
+             or 成员且 role ∈ {owner, admin}
+```
+
+- GET：`can_manage or membership` 否则 403「无权查看该项目成员」；
+- POST/DELETE：`can_manage` 否则 403「只有 Owner/管理员可以管理成员」（**先判权限**，
+  所以 tester 提交非法 role 得到的是 403 而不是 400，与 Django 同序）；
+- 认证：`req.user ?? auth.operator()`（与 `projects.controller.ts` 一致）；拿不到操作者时 403。
+
+Django 的 `int()`/`or` 真值语义由 `pyInt`/`pyStr`/`pyOrZero` 复刻，因此：
+
+| 入参 | Django | 原生 |
+|---|---|---|
+| `{"user_id": "4"}` | `int("4")` → 4 | `removed: 4` |
+| `{"user_id": 缺省/""}` | `0` → 删不到 → 404 | 404「该用户不是项目成员」 |
+| `{"user_id": "abc"}` | `ValueError` → 500 | 500「服务器内部错误：invalid literal for int() …」 |
+| `{"role": ""}` / 缺省 | `"tester"` | `"tester"` |
+| `{"role": "boss"}` | 400「role 不合法」 | 400「role 不合法」 |
+
+### 1.3 已知差异（members）
+
+1. **其它方法的状态码**：Django 对 `PUT/PATCH` 返回 405「仅支持 GET/POST/DELETE」，
+   NestJS 未注册这些动词 ⇒ 框架返回 404。前端只用到 GET/POST/DELETE，影响为零。
+2. **未登录的状态码**：无效 Bearer Token 由全局 `AuthGuard` 返回 401
+   （与 Django `TokenAuthMiddleware` 同口径）；服务层只在「完全拿不到操作者」时返回 403。
+   在 `PLATFORM_AUTH_REQUIRED=0` 或系统未初始化时，`auth.operator()` 会像 Django
+   `current_operator` 一样兜底到首个用户，因此权限判定仍能生效。
 
 ## 2. 模块结构
 
@@ -77,6 +126,13 @@ api/src/insights/
 `ExecutionResult`(status/evidence/createdAt)、`Requirement`/`RequirementCaseLink`、
 `Iteration`、`TestPlan`、`SecurityRun.findings`、`Defect`(code/title/severity/status/externalId)、`Project.owner`。
 
+**项目成员域（本次）无字段差异**：`ProjectMember`(projectId/userId/role, `@@unique([projectId,userId])`)、
+`Project.ownerId`、`User.username`/`isSuperuser` 与 Django 一一对应，`ROLE_CHOICES`
+（owner/admin/tester/developer/viewer）取值与顺序也完全一致。差异只在**语义复刻**层面：
+Django `operator.is_superuser` → Prisma `User.isSuperuser`；Django `ProjectMember.ROLE_CHOICES`
+是元组列表，Prisma 只有注释，因此 `role` 白名单常量写在 `project-members.service.ts::ROLE_CHOICES`
+（并带中文标签 `ROLE_LABELS`，目前未输出，因为 Django 接口只回 role 原值）。
+
 ### 3.1 已知的可见差异（不粉饰）
 
 1. **效果基准分组**：若历史缺陷 `source='fuzz'` 但标题没有 `[接口Fuzz]` 前缀，Django 分到「接口 Fuzz」，
@@ -94,9 +150,23 @@ api/src/insights/
 ```bash
 cd api
 npm run build                 # 必需：脚本跑编译产物，不引 ts-node
-node scripts/check-insights.js
+node scripts/check-insights.js   # insights 域：3 个接口
+node scripts/check-members.js    # 项目成员域：GET/POST/DELETE + 403/404/400/500 全分支
 # 退出码：0=全通过，1=有断言失败，2=缺 dist/运行异常
 ```
+
+`scripts/check-members.js`（58 项断言）用 fake Prisma（`project/projectMember/user`）注入
+`ProjectMembersService`，并额外实例化 `ProjectMembersController` 验证路由接线，覆盖：
+
+- GET：顶层键 `members/can_manage/owner`、行键 `user_id/username/role`、id 升序与 username 关联、
+  owner 的 `can_manage=true`、admin 角色 `true`、tester 可看但 `false`、超管（非成员）`true`、
+  「别的项目的 owner 在本项目只是 viewer → false」、非成员 403、项目不存在 404、无操作者 403；
+- POST：键 `user_id/username/role/created`、新建 201 `created=true`、重复提交 200 `created=false`
+  且只落一行、admin/超管可写、tester 与非成员 403（**先判权限后判 role**）、非法 role 400、
+  用户不存在 404 `用户不存在：ghost`、空 username 404 `用户不存在：`、缺省 role → tester；
+- DELETE：`{removed}` 键、字符串 `user_id` 被 `int()` 化、移除 owner 400、非成员 404、缺省 404、
+  非数字 `user_id` 500（Django ValueError 口径）、删除后不再出现在列表；
+- 控制器：`:projectId` 非整数 404、无 `req.user` 时回落 `auth.operator()`、`res.status(201/200)` 透出。
 
 `scripts/check-insights.js` 用一个 fake Prisma（`project/defect/caseDefectLink/testCase/
 testCaseVersion/testCodeArtifact/codeVersion/executionResult/requirement/requirementCaseLink/
@@ -126,8 +196,9 @@ iteration/testPlan/securityRun`）注入 `InsightsService`，覆盖：
 5. **`TestCase.tags` + `Project.gate_*` 进 schema** → release 降级规则与门禁文案对齐；
    同时可把「风险与决策」的 `TestCase.tags` 两条风险项补齐。
 6. 以上就绪后，按 `backend/config/urls.py` 顺序继续接管其余代理路由
-   （`test-levels`、`environment-check`、`members`、`scenarios/generate` …），
-   每接管一条就删掉 `src/parity/parity.controller.ts` 里对应的一行。
+   （`test-levels`、`environment-check`、`scenarios/generate`、`assertions/generate` …），
+   每接管一条就删掉 `src/parity/parity.controller.ts` 里对应的一行，并在 4.1 加一个 check 脚本。
+   （`members` 已于本次完成，可当模板：controller + service + db 子集 + fake 注入脚本。）
 
 ### 4.3 未做 / 明确不在本次范围
 
