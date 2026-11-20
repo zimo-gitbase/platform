@@ -1,14 +1,18 @@
 /**
- * 洞察域控制器：Django 三个只读审计接口的原生实现（GET，无鉴权覆盖差异）。
- * 契约（JSON 顶层字段）见 apps/projects/{benchmark,standards}.py，逐键对齐。
+ * 洞察域控制器：Django 三个只读审计接口 + 环境自检的原生实现（GET，无鉴权覆盖差异）。
+ * 契约（JSON 顶层字段）见 apps/projects/{benchmark,standards}.py 与 apps/executions/envcheck.py，逐键对齐。
  */
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import { parseId } from '../testcases/testcases.service';
+import { EnvironmentCheckService } from './environment-check';
 import { InsightsService } from './insights.service';
 
 @Controller('projects/:projectId')
 export class InsightsController {
-  constructor(private readonly service: InsightsService) {}
+  constructor(
+    private readonly service: InsightsService,
+    private readonly environment: EnvironmentCheckService,
+  ) {}
 
   /** 效果基准：历史缺陷的可检测性（代理口径）。 */
   @Get('effectiveness')
@@ -26,5 +30,18 @@ export class InsightsController {
   @Get('process-audit')
   async processAudit(@Param('projectId') projectId: string) {
     return this.service.processAudit(parseId(projectId));
+  }
+
+  /**
+   * 环境自检（`?os=` 覆盖被指导系统、`?appium_url=` 覆盖 Appium 地址）。
+   * 完整路径：GET /api/projects/:projectId/environment-check（前缀来自 @Controller）。
+   */
+  @Get('environment-check')
+  async environmentCheck(
+    @Param('projectId') projectId: string,
+    @Query('os') osOverride?: string,
+    @Query('appium_url') appiumUrl?: string,
+  ) {
+    return this.environment.check(parseId(projectId), { os: osOverride, appium_url: appiumUrl });
   }
 }

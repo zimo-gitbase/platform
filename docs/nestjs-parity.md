@@ -3,7 +3,7 @@
 > 迁移路线：绞杀者模式。Django 仍在提供全部接口；NestJS 按域逐步原生接管，
 > 未接管的先经 `src/parity/` 反向代理。本文件只记「哪些已原生、哪些仍代理、差在哪、下一步」。
 >
-> 最近更新：项目成员（`/api/projects/:id/members` GET/POST/DELETE）原生移植，parity 代理删除。
+> 最近更新：环境自检（`GET /api/projects/:id/environment-check`）原生移植，parity 代理删除。
 
 ## 1. 原生 vs 仍代理清单
 
@@ -13,11 +13,12 @@
 | `GET /api/projects/:id/test-plan` | **原生** | `src/insights/`（`test-plan`） | `apps/projects/standards.py::build_test_plan` |
 | `GET /api/projects/:id/process-audit` | **原生** | `src/insights/`（`process-audit`） | `apps/projects/standards.py::process_audit` |
 | `GET /api/projects/:id/members` | **原生** | `src/projects/project-members.controller.ts` | `apps/projects/views.py::project_members_view` |
+| `GET /api/projects/:id/environment-check` | **原生** | `src/insights/environment-check.ts`（`checkAll` + `EnvironmentCheckService`） | `apps/executions/envcheck.py::check_all` |
 | `POST /api/projects/:id/members` | **原生** | `src/projects/`（`update_or_create` 语义，201/200） | 同上 |
 | `DELETE /api/projects/:id/members` | **原生** | `src/projects/`（`{removed}`） | 同上 |
 | `GET /api/projects/:id/capability-audit` | **仍代理** | `src/parity/parity.controller.ts` | `apps/projects/audit.py::audit` |
 | `GET|POST /api/projects/:id/test-levels` | 仍代理 | `src/parity/` | `apps/projects/views.py::test_levels_view` |
-| 其余 `assertions/generate`、`exploratory/*`、`scenarios/generate`、`environment-check`、`testcases/:id/assertions/*`、`requirements/:id/regenerate`、`maintenance`、`exploratory-runs/:id` | 仍代理 | `src/parity/` | 见 `backend/config/urls.py` |
+| 其余 `assertions/generate`、`exploratory/*`、`scenarios/generate`、`testcases/:id/assertions/*`、`requirements/:id/regenerate`、`maintenance`、`exploratory-runs/:id` | 仍代理 | `src/parity/` | 见 `backend/config/urls.py` |
 
 「仍代理」意味着请求原样转发到 `DJANGO_BASE_URL`（默认 `http://127.0.0.1:8000`），
 **不是**空实现、也不是假数据：Django 没起时返回 502 并说明后端不可达。
@@ -83,6 +84,49 @@ Django 的 `int()`/`or` 真值语义由 `pyInt`/`pyStr`/`pyOrZero` 复刻，因�
    在 `PLATFORM_AUTH_REQUIRED=0` 或系统未初始化时，`auth.operator()` 会像 Django
    `current_operator` 一样兜底到首个用户，因此权限判定仍能生效。
 
+### 1.4 环境自检已经原生（本次）
+
+`GET /api/projects/:projectId/environment-check?os=&appium_url=` 由 `src/insights/environment-check.ts`
+原生提供，`src/parity/parity.controller.ts` 里对应的 `@All('projects/:projectId/environment-check')` 已删除。
+
+- **路由**：`@Controller('projects/:projectId')` + `@Get('environment-check')` ⇒ 完整路径
+  `/api/projects/:projectId/environment-check`；查询参数 `os`、`appium_url` 直接透传给 `checkAll`。
+- **项目校验**：先 `prisma.project.findUnique({ select: { id: true } })`，不存在 404（对齐 Django
+  `get_object_or_404(Project, id=project_id)`）；非整数 id 由 `parseId()` 404（对齐 `<int:>`）。
+- **契约**：顶层 `generated_at / os / host_os / guide_overridden / appium_url / platforms / summary`；
+  `platforms` 顺序 `executor / macos / android / ios / windows / appium`；每项
+  `platform / label / available / reason / checks[{name,ok,detail}] / instructions / docs / os`，
+  appium 行另带 `drivers`（与 Django 同）。`instructions` 按 `?os=` 选 darwin/linux/windows 三套之一
+  （未知/缺省回落宿主系统），Windows 那套是可复制的 PowerShell 命令。
+- **探测（只用 Node 内置 `node:child_process` / `node:fs` / `node:http(s)` / `node:net` / `node:os`）**：
+
+  | 平台 | 探测方式 | 判定 |
+  |---|---|---|
+  | executor | `GET ${EXECUTOR_TS_URL \|\| http://127.0.0.1:8931}/health`（2s） | `status < 400`（Django 用 urlopen，4xx/5xx 抛异常） |
+  | appium | TCP 连 `${?appium_url= \|\| APPIUM_URL \|\| http://127.0.0.1:4723}`（1.5s），连通后 `GET /status`、`GET /appium/drivers` | TCP 连通即 `available`；`/status`、驱动只做信息补充 |
+  | macos | `which osascript / screencapture / open`（`execFileSync('which')`，失败再查常见目录） | 三项全在 PATH 才可用 |
+  | android | `adb`（PATH → `~/Library/Android/sdk/platform-tools/adb` → `/opt/homebrew/bin/adb`）+ `adb devices`（10s） | 有 `device` 状态行才可用，解析出设备名 |
+  | ios | `xcrun simctl list devices booted`（15s），非 darwin 直接给「需要 macOS 执行机」 | 有 `Booted` 行才可用 |
+  | windows | `process.platform === 'win32'` 或 `WINAPPDRIVER_URL`（配了就探测 `/status`） | 见下方差异 2 |
+
+- **探针可注入**：`checkAll({ probes })` 的 `EnvProbes` 把 `platform / env / homedir / which / exists /
+  run / httpGet / tcpConnect / now` 全部替换掉，`scripts/check-environment.js` 靠它做离线校验（不连库、不碰网络）。
+
+已实测的等价性：在本机同时跑 Django `check_all()` 与原生 `checkAll()`，剔除 `generated_at` 与新增的
+`Appium /status` 一项后 **JSON 逐行 0 差异**（executor 的 `HTTP 200 · url`、macos 的三条绝对路径、
+adb 设备名、iOS Booted 设备、docs/instructions/os 全部一致）。
+
+与 Django 的可见差异（有意为之，不粉饰）：
+
+1. **appium 多一项 `Appium /status` 检查**（任务要求探测 `/status`）。`available` 仍只由 TCP 连通性决定；
+   旧版 Appium 没有 `/status` 时该项 `ok=true` 并注明「不影响连通性」——与 Django 对
+   `/appium/drivers` 的兜底同思路。
+2. **windows 配了 `WINAPPDRIVER_URL` 时**会探测 `${WINAPPDRIVER_URL}/status`，连通则 `available=true`
+   （与 `apps/executions/drivers.py::WindowsDriver.available` 同口径）；Django envcheck **恒 false**。
+   未配置时与 Django 逐字一致：`reason=当前主机不是 Windows` / `WinAppDriver: 尚未接入（阶段 6 后续）`。
+3. **错误文案与时间格式**：Django 直接 `str(exc)`（`[Errno 61] Connection refused`），原生给 Node 的
+   `connect ECONNREFUSED 127.0.0.1:4723`；`generated_at` 用 `util.djangoIso()`（无微秒位）。
+
 ## 2. 模块结构
 
 ```
@@ -94,6 +138,7 @@ api/src/insights/
 ├── effectiveness.ts        # benchmark.historical_defect_recall 的纯函数实现
 ├── test-plan.ts            # build_test_plan + render_test_plan
 ├── process-audit.ts        # process_audit
+├── environment-check.ts    # envcheck.check_all：平台/驱动探测 + EnvironmentCheckService（可注入 EnvProbes）
 ├── release.ts              # release.decide 的只读子集（test-plan 的发布判断结论）
 └── util.ts                 # round1 / asArray / asObject / djangoIso / dateOnly
 ```
@@ -150,8 +195,9 @@ Django `operator.is_superuser` → Prisma `User.isSuperuser`；Django `ProjectMe
 ```bash
 cd api
 npm run build                 # 必需：脚本跑编译产物，不引 ts-node
-node scripts/check-insights.js   # insights 域：3 个接口
-node scripts/check-members.js    # 项目成员域：GET/POST/DELETE + 403/404/400/500 全分支
+node scripts/check-insights.js      # insights 域：3 个接口
+node scripts/check-members.js       # 项目成员域：GET/POST/DELETE + 403/404/400/500 全分支
+node scripts/check-environment.js   # 环境自检：131 项断言（结构 / OS 覆盖 / Appium URL / 不可用必带 reason）
 # 退出码：0=全通过，1=有断言失败，2=缺 dist/运行异常
 ```
 
@@ -180,6 +226,20 @@ iteration/testPlan/securityRun`）注入 `InsightsService`，覆盖：
 - process-audit：11 条条款、`summary` 计数自洽、各条款证据串；
 - 未知项目 → 404。
 
+`scripts/check-environment.js`（131 项断言）不连数据库、不真探本机，用 fake 探针注入 `checkAll`：
+
+- 结构：顶层键、`summary` 键、六行平台顺序、每行键集合（appium 多 `drivers`）、`checks[]` 键
+  `name/ok/detail`、每行 `docs` 与 Django `DOC_LINKS` 一致、`instructions` 非空；
+- 不可用必带 `reason`、可用必 `reason == ''`、`summary` 与各平台 `available` 自洽；
+- OS 覆盖：`?os=windows|linux` → `guide_overridden=true`、android 指令换成 winget/apt、windows 行 7 行
+  PowerShell；未知 `?os=beos` 回落 `host_os`；`hostOsKey(win32)=windows`；
+- Appium：`?appium_url=` 与 `APPIUM_URL` 都生效且探测到对应 host:port、末尾斜杠不产生双斜杠、
+  连通后解析 `/appium/drivers` 的 `value` keys、无 `/status` 时仍 `available=true`；
+- 本机探测：executor 200/503/不可达三种文案、`adb devices` 只认 `device` 行（忽略 `unauthorized`）、
+  PATH 无 adb 回落 SDK 路径、`simctl` 只认 `Booted`、linux 主机 iOS 说明、`WINAPPDRIVER_URL` 通/不通；
+- 服务层：未知项目 404、`os`/`appium_url` 透传；
+- 路由接线：编译产物里 insights 控制器含 `environment-check` 与两个查询参数、parity 控制器已无该路由。
+
 想加新的真实数据回归时，只需把 fake 换成 `new InsightsService(new PrismaService())` 并连测试库，
 断言逻辑可原样复用。
 
@@ -196,7 +256,7 @@ iteration/testPlan/securityRun`）注入 `InsightsService`，覆盖：
 5. **`TestCase.tags` + `Project.gate_*` 进 schema** → release 降级规则与门禁文案对齐；
    同时可把「风险与决策」的 `TestCase.tags` 两条风险项补齐。
 6. 以上就绪后，按 `backend/config/urls.py` 顺序继续接管其余代理路由
-   （`test-levels`、`environment-check`、`scenarios/generate`、`assertions/generate` …），
+   （`test-levels`、`scenarios/generate`、`assertions/generate` …），
    每接管一条就删掉 `src/parity/parity.controller.ts` 里对应的一行，并在 4.1 加一个 check 脚本。
    （`members` 已于本次完成，可当模板：controller + service + db 子集 + fake 注入脚本。）
 

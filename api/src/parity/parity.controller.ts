@@ -19,12 +19,10 @@ export class ParityController {
   async capabilityAudit(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
   // members 已原生移植：GET/POST/DELETE → src/projects/project-members.*（见 docs/nestjs-parity.md）。
+  // environment-check 已原生移植 → src/insights/environment-check.ts（同上）。
 
   @All('projects/:projectId/scenarios/generate')
   async scenarios(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
-
-  @All('projects/:projectId/environment-check')
-  async environment(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
   @All('projects/:projectId/test-levels')
   async testLevels(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
