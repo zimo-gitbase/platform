@@ -23,6 +23,17 @@ docker compose ps             # 等 health 全部 healthy
 
 端口都可用环境变量改：`BACKEND_PORT` / `FRONTEND_PORT` / `API_PORT` / `RUNNER_PORT`。
 
+冒烟验证（每条都应在容器里返回 200）：
+
+```sh
+curl -fsS http://127.0.0.1:8000/api/health/      # {"status":"ok","database":true}
+curl -fsS http://127.0.0.1:5173/healthz         # ok
+curl -fsS http://127.0.0.1:5173/api/health/     # 经 nginx 反代到 backend
+curl -fsS http://127.0.0.1:8002/api/health/     # 经端口桥到 api
+curl -fsS http://127.0.0.1:8931/health          # runner + playwright 版本
+curl -sS -D - -o /dev/null http://127.0.0.1:8000/api/health/ | grep -i x-request-id  # 中间件回写的 id
+```
+
 日常操作：
 
 ```sh
@@ -79,6 +90,11 @@ docker compose exec api npx prisma generate          # 需要重新生成 Client
 ```
 
 数据迁移/备份前的库导出见 §5 卷位置；Django 侧还有 `manage.py backup`（见 docs/production-hardening.md）。
+
+**nginx 上游解析**：模板里用 `set $backend_upstream http://${BACKEND_UPSTREAM};` + `resolver 127.0.0.11`
+（Docker 内置 DNS）。好处是后端容器重建换了 IP 能自动跟上，且 nginx 启动不因为上游容器还没起来就退出
+（静态 `proxy_pass http://backend:8000` 会在启动期解析 DNS，解析不到直接 1 号退出）。
+代价是请求期才解析：后端没起时访问 `/api/*` 得到 502，而不是容器起不来。
 
 **多副本提醒**：backend 扩到 `--scale backend>1` 时，把 migrate 从启动命令里拿出来，
 单独跑一次性容器 `docker compose run --rm backend python manage.py migrate`，
@@ -152,6 +168,16 @@ docker compose logs backend api runner | grep '"request_id":"<id>"'
 接日志平台：compose 已给所有服务配 `json-file` 驱动 + 20 MiB × 5 轮转（`docker-compose.yml` 顶部
 `x-logging`）。要集中化时把该 anchor 换成 `driver: loki`（需装 Loki 插件）或改用
 `fluentd`/`awslogs`，文件不用改结构。日志已按行输出，Loki/ELK 侧只需 `| json` 解析。
+
+三个服务的访问日志也都是 JSON（同一套 `logger`/`status`/`request_id` 字段，方便按请求串起来）：
+
+- backend：`gunicorn.conf.py` 里 `access_log_format` 是 JSON（`logger=gunicorn.access`），
+  `request_id` 取自入站 `X-Request-ID` 头；没有该头时是 `"-"`（应用内生成的 id 只在应用日志里，
+  从响应头 `X-Request-ID` 拿即可）。
+- frontend：nginx `log_format platform_json escape=json`（`logger=nginx.access`），在 server 级
+  覆盖了默认 access_log，所以每个请求只有一行 JSON，不会多一行 main 文本格式。
+- **预期例外**：容器启动时的 entrypoint 横幅、`manage.py migrate` 输出、gunicorn 启动与
+  worker 错误日志仍是文本行（一次性/异常路径），采集侧可忽略非 JSON 行。
 
 ## 7. 本地开发 vs 生产形态
 
