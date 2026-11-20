@@ -104,7 +104,8 @@ def list_elements(request, project_id: int):
     """按页面/视图分组返回；多视图共有的元素（页头/导航等全局框架）单独归组，
     各视图里只标 shared，展示时默认不重复列出。"""
     project = get_object_or_404(Project, id=project_id)
-    page_objs = list(project.page_objects.all().order_by("id"))
+    # 移动端页面（platform 非空）由 mobile_elements_view 单独提供，不混进网页元素库
+    page_objs = list(project.page_objects.filter(platform="").order_by("id"))
     rows_by_page: dict[int, list] = {}
     for page in page_objs:
         els = []
@@ -352,3 +353,41 @@ def crawl_stream_view(request, project_id: int, job_id: int):
     resp["Cache-Control"] = "no-cache"
     resp["X-Accel-Buffering"] = "no"
     return resp
+
+
+@csrf_exempt
+def mobile_elements_view(request, project_id: int):
+    """移动端元素库：GET 列表（页面 + 元素数 + platform），POST 手动采集。
+
+    POST body: {platform: android|ios, page_name: 页面名, xml: page_source 原文}
+    """
+    project = get_object_or_404(Project, id=project_id)
+    from . import mobile
+    if request.method == "POST":
+        data = parse_body(request)
+        platform = str(data.get("platform") or "").strip()
+        xml = str(data.get("xml") or "")
+        if not xml.strip():
+            return fail("xml 必填（Appium page_source 原文）", status=400)
+        try:
+            result = mobile.capture_mobile_source(
+                project, xml, platform, page_name=str(data.get("page_name") or ""))
+        except mobile.MobileSourceError as exc:
+            return fail(str(exc), status=400)
+        return ok(result, status=201)
+    if request.method != "GET":
+        return fail("仅支持 GET / POST", status=405)
+    pages = []
+    for page in project.page_objects.exclude(platform="").order_by("id"):
+        els = [{"id": el.id, "name": el.name, "semantic": el.semantic,
+                "locators": el.locators or [], "box": el.box or {},
+                "status": el.status, "source": el.source}
+               for el in page.elements.all().order_by("id")]
+        pages.append({"id": page.id, "name": page.name or page.title,
+                      "page_name": page.name, "platform": page.platform,
+                      "url": page.url_template, "count": len(els),
+                      "source": page.source,
+                      "updated_at": page.updated_at.isoformat() if page.updated_at else "",
+                      "elements": els})
+    return ok({"pages": pages, "total_pages": len(pages),
+               "total_elements": sum(p["count"] for p in pages)})

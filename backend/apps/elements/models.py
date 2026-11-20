@@ -10,6 +10,9 @@ class PageObject(TimeStampedModel):
     shot_data = models.TextField(blank=True, default="")  # 抓取时的视图截图（JPEG base64）
     shot_vp = models.JSONField(default=list)  # 截图视口 [宽, 高]，元素坐标按此换算
     page_fingerprint = models.CharField(max_length=64)
+    # 移动端页面（Appium page_source 采集）：platform 为空 = 浏览器页面，非空 = android/ios
+    platform = models.CharField(max_length=20, blank=True, default="", db_index=True)
+    source = models.CharField(max_length=20, blank=True, default="")  # extension/crawler/appium
     class Meta:
         unique_together = ("project", "page_fingerprint")
 

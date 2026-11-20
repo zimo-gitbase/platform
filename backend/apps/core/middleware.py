@@ -1,6 +1,18 @@
 """API 错误统一 JSON 化：/api/ 路径下的 404 与未处理异常一律返回 JSON，
-避免前端拿到 Django 的 HTML 错误页而无法解析、用户只看到一片报错。"""
+避免前端拿到 Django 的 HTML 错误页而无法解析、用户只看到一片报错。
+
+另含 ``MetricsMiddleware``：/api/ 请求的计数与耗时采集（见 ``apps/core/metrics.py``）。
+"""
+import logging
+import time
+
 from django.http import JsonResponse, Http404
+
+logger = logging.getLogger("platform.metrics")
+
+# /api/metrics 自身不计数：否则每次抓取都会污染 http_requests_total，
+# 抓取间隔一变指标就跟着变，无法用来算真实流量。
+METRICS_PATH = "/api/metrics"
 
 
 class ApiErrorMiddleware:
@@ -28,7 +40,8 @@ class TokenAuthMiddleware:
     例外：系统尚无任何用户（待设置状态）时放行，方便完成首次初始化；
     PLATFORM_AUTH_REQUIRED=False 时整体放行（本地开发/自动化测试）。
     """
-    ALLOW_PREFIXES = ("/api/auth/", "/api/health")
+    # /api/metrics 匿名可读：Prometheus 抓取走不了登录流程，且该端点只返回聚合数字。
+    ALLOW_PREFIXES = ("/api/auth/", "/api/health", "/api/metrics")
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -47,3 +60,51 @@ class TokenAuthMiddleware:
                                             status=401, json_dumps_params={"ensure_ascii": False})
                     request.user = user
         return self.get_response(request)
+
+
+class MetricsMiddleware:
+    """采集 /api/ 请求数（method,status）与耗时，供 ``/api/metrics`` 输出。
+
+    - **不改变响应**：只在 ``get_response`` 前后计时并记录，原样返回；
+      记录失败也只打日志，绝不因为观测而打断业务。
+    - 排除 ``/api/metrics`` 自身（抓取动作不算业务流量）。
+    - 标签只有 method + status，不落原始路径：避免高基数与 ID 泄露。
+    - 放在 MIDDLEWARE 最前面，才看得到 TokenAuthMiddleware 直接返回的 401/403
+      以及 ApiErrorMiddleware 兜底后的 500。
+    """
+
+    EXEMPT_PATHS = (METRICS_PATH, METRICS_PATH + "/")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def _counted(self, path: str) -> bool:
+        if not path.startswith("/api/"):
+            return False
+        return not any(path == p for p in self.EXEMPT_PATHS)
+
+    def __call__(self, request):
+        if not self._counted(request.path):
+            return self.get_response(request)
+
+        from .metrics import record_http_request
+
+        method = request.method or "UNKNOWN"
+        started = time.perf_counter()
+        try:
+            response = self.get_response(request)
+        except Exception:
+            # 异常本身由 ApiErrorMiddleware 负责转 JSON；这里先记一次 500 再放行，
+            # 保证真正抛到最外层的错误也留痕。
+            try:
+                record_http_request(method, 500, time.perf_counter() - started)
+            except Exception:  # pragma: no cover - 观测失败不影响业务
+                logger.warning("指标记录失败（异常路径）", exc_info=True)
+            raise
+
+        elapsed = time.perf_counter() - started
+        try:
+            record_http_request(method, response.status_code, elapsed)
+        except Exception:  # pragma: no cover - 观测失败不影响业务
+            logger.warning("指标记录失败", exc_info=True)
+        return response

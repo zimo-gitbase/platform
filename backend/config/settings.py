@@ -29,6 +29,8 @@ INSTALLED_APPS = [
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MIDDLEWARE = [
+    # 指标采集放最外层：连 TokenAuth 直接返回的 401/403 也能计数（见 apps/core/metrics.py）
+    "apps.core.middleware.MetricsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",

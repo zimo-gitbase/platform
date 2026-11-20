@@ -48,6 +48,14 @@ DEFAULT_CAPS = {
 }
 
 
+def _wants_capture(config: dict | None) -> bool:
+    """只有显式 capture_elements=true 才采集元素（默认不采集，避免每次执行多一次 /source）。"""
+    value = (config or {}).get("capture_elements")
+    if value is True:
+        return True
+    return str(value).strip().lower() in ("true", "1", "yes", "on") if value is not None else False
+
+
 class AppiumDriver:
     platform = "appium"
     engine = "appium-webdriver"
@@ -84,6 +92,8 @@ class AppiumDriver:
         out_dir = _media_dir(f"run-{run_id}")
         outputs, errors, screenshots = [], [], []
         session_id = ""
+        capture_requested = _wants_capture(config)
+        captured, capture_error = None, ""
         timeout = float(config.get("timeout") or 30)
         try:
             resp = requests.post(base + "/session", json={
@@ -175,6 +185,21 @@ class AppiumDriver:
                     outputs.append({"step": idx, "action": kind, "source": source[:400], "length": len(source)})
                     continue
                 errors.append(f"step{idx}: 未知动作 {kind}")
+            # 执行成功（无步骤错误）且显式开启时采集 page_source 进移动端元素库；
+            # best-effort：失败只记 evidence.elements_error，不影响执行结论。
+            if capture_requested and not errors:
+                try:
+                    from apps.elements.mobile import capture_mobile_source
+                    project = getattr(case, "project", None)
+                    if project is None:
+                        raise RuntimeError("用例未关联项目，无法写入元素库")
+                    source_xml = str(do("GET", "/source") or "")
+                    captured = capture_mobile_source(
+                        project, source_xml,
+                        platform or str(caps.get("platformName") or ""),
+                        page_name=str(config.get("page_name") or ""))
+                except Exception as exc:
+                    capture_error = str(exc)[:300]
         except Exception as exc:
             errors.append(str(exc)[:500])
         finally:
@@ -184,14 +209,18 @@ class AppiumDriver:
                 except Exception:
                     pass
         passed = not errors
+        evidence = {"platform": platform, "appium_url": base, "capabilities": caps,
+                    "session": session_id, "screenshots": screenshots,
+                    "outputs": outputs, "errors": errors}
+        if capture_requested:
+            evidence["elements"] = captured
+            evidence["elements_error"] = capture_error
         return {"passed": passed,
                 "output": "\n".join(
                     [f"step {o.get('step')} {o.get('action')}: {str(o)[:300]}" for o in outputs]
                     + [f"ERROR: {e}" for e in errors]),
                 "exit_code": 0 if passed else 1, "engine": self.engine,
-                "evidence": {"platform": platform, "appium_url": base, "capabilities": caps,
-                             "session": session_id, "screenshots": screenshots,
-                             "outputs": outputs, "errors": errors}}
+                "evidence": evidence}
 
 
 # 设备类失败特征（连接错误 / 会话创建失败 / 超时）：这类失败换设备或等设备恢复后重试才有意义。

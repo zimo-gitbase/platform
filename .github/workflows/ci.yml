@@ -1,0 +1,130 @@
+name: CI
+
+# 生产化缺口 18（CI/CD）：后端单测、前端构建、TS API 构建三条独立流水线。
+# 任一 job 失败 → 整个工作流失败，可作为 PR 必需检查（branch protection 选 "CI / ci-status"）。
+#
+# 刻意不做的事（见 docs/ci-observability.md）：不部署、不发布镜像、不连真实数据库/真机、
+# 不触发平台自身的测试执行（那需要 runner 与设备），也不同步 Jira。
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (Django + SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DB_ENGINE: sqlite
+      DJANGO_SECRET_KEY: ci-not-a-secret
+      DJANGO_DEBUG: "false"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-prod.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Django system check
+        run: python manage.py check
+
+      - name: Run tests (SQLite)
+        run: python manage.py test tests --noinput -v 2
+
+  frontend:
+    name: frontend (Vite build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+  api:
+    name: api (NestJS build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: api
+    env:
+      # prisma generate 不需要真实数据库连接；给个占位值避免 schema 读取时报缺变量
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Build
+        run: npm run build
+
+  ci-status:
+    name: ci-status
+    # 单一汇总检查：三条流水线全绿才算通过，任何一条失败整体失败
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, api]
+    if: always()
+    steps:
+      - name: Fail unless every job succeeded
+        run: |
+          echo "backend=${{ needs.backend.result }}"
+          echo "frontend=${{ needs.frontend.result }}"
+          echo "api=${{ needs.api.result }}"
+          if [ "${{ needs.backend.result }}" != "success" ] \
+            || [ "${{ needs.frontend.result }}" != "success" ] \
+            || [ "${{ needs.api.result }}" != "success" ]; then
+            echo "::error::CI failed: at least one job did not succeed"
+            exit 1
+          fi

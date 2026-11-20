@@ -16,11 +16,14 @@ from apps.core import auth_views as core_auth
 from apps.core import assistant_views as core_assistant
 from apps.core import audit_views as core_audit
 from apps.core import ai_views as core_ai
+from apps.core import metrics_view as core_metrics
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/projects/", project_views.projects),
     path("api/health/", project_views.health),
+    path("api/metrics", core_metrics.metrics_view),
+    path("api/metrics/", core_metrics.metrics_view),
     path("api/auth/setup", core_auth.setup_view),
     path("api/assistant/chat", core_assistant.assistant_chat_view),
     path("api/auth/login", core_auth.login_view),
@@ -55,6 +58,7 @@ urlpatterns = [
     path("api/testcases/<int:case_id>/run", exec_views.run_testcase_view),
     path("api/testcases/<int:case_id>/run-concurrent", exec_views.run_concurrent_view),
     path("api/testcases/<int:case_id>/run-platform", exec_views.run_platform_view),
+    path("api/testcases/<int:case_id>/run-ui-explore", exec_views.run_ui_explore_view),
     path("api/testcases/<int:case_id>/review", case_views.review_case_view),
     path("api/projects/<int:project_id>/assertions/generate", case_views.assertions_generate_view),
     path("api/testcases/<int:case_id>/assertions/apply", case_views.assertions_apply_view),
@@ -145,6 +149,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/screenshot", element_views.page_screenshot),
     path("api/projects/<int:project_id>/elements/navigation/delete-all", element_views.delete_navigation_elements),
     path("api/projects/<int:project_id>/elements/delete-all", element_views.delete_all_elements),
+    path("api/projects/<int:project_id>/elements/mobile", element_views.mobile_elements_view),
     path("api/projects/<int:project_id>/elements/crawl", element_views.crawl_view),
     path("api/projects/<int:project_id>/elements/crawl/<int:job_id>", element_views.crawl_job_view),
     path("api/projects/<int:project_id>/elements/crawl/<int:job_id>/stream", element_views.crawl_stream_view),
