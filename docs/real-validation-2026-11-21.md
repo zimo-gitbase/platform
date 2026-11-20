@@ -60,3 +60,11 @@
 - WebSocket：本机 `websockets` 回显服务（4021），发送 `hello` 收到 `echo:hello` → pass；
   期望不匹配 → fail（不建缺陷）。
 - TaskCheck：`GraphQL 查询(真实服务)` id=5、`WebSocket 回显(真实服务)` id=6 → 均 pass。
+
+
+## 8. Appium 设备池（真实执行）
+
+- 项目 `VERIFY` 注册设备 `android-emu`（emulator-5554 → Appium 4723）。
+- 用例 `V-POOL-1` 配置 `use_pool=true`，经 `POST /run-platform` 自动租用设备：
+  `ExecutionResult#2567`（run 30）→ `passed`；执行后设备状态回到 `idle`、租约清空。
+- 说明：租约/释放/证据（设备名）在真实设备上走通；iOS 设备同理可注册。
