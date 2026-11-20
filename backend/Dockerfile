@@ -47,5 +47,18 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/api/health/ >/dev/null || exit 1
 
+# gunicorn 配置：worker 数/超时走 env；access log 也用 JSON（与 apps/core/logging.py 同构），
+# 这样容器 stdout 每一行都是可解析 JSON，Loki/ELK 侧 `| json` 即可，不会混进文本行。
+RUN printf '%s\n' \
+    'import os' \
+    'bind = "0.0.0.0:8000"' \
+    'workers = int(os.environ.get("GUNICORN_WORKERS", "3"))' \
+    'timeout = int(os.environ.get("GUNICORN_TIMEOUT", "120"))' \
+    'accesslog = "-"' \
+    'errorlog = "-"' \
+    'access_log_format = "{\"ts\":\"%(t)s\",\"level\":\"INFO\",\"logger\":\"gunicorn.access\",\"message\":\"%(m)s %(U)s %(s)s\",\"method\":\"%(m)s\",\"path\":\"%(U)s\",\"status\":%(s)s,\"duration_s\":%(L)s,\"request_id\":\"%({x-request-id}i)s\"}"' \
+    > /app/gunicorn.conf.py \
+    && chown app:app /app/gunicorn.conf.py
+
 # migrate 放启动时（单副本够用）；多副本时把 migrate 拆成独立一次性服务，见 docs/deploy.md
-CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers ${GUNICORN_WORKERS} --timeout ${GUNICORN_TIMEOUT} --access-logfile - --error-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn -c /app/gunicorn.conf.py config.wsgi:application"]

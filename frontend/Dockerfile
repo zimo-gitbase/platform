@@ -27,9 +27,14 @@ RUN rm -f /etc/nginx/conf.d/default.conf \
     '' \
     '    location = /healthz { access_log off; return 200 "ok\n"; }' \
     '' \
+    '    # 用变量 + Docker 内置 DNS（127.0.0.11）：后端容器重建换 IP 能跟着解析，' \
+    '    # 且 nginx 启动不因上游暂不可达而直接退出（静态 proxy_pass 会在启动期做 DNS 解析并 1 号退出）' \
+    '    resolver 127.0.0.11 valid=10s ipv6=off;' \
+    '    set $backend_upstream http://${BACKEND_UPSTREAM};' \
+    '' \
     '    # 4xx/5xx 也走 JSON 的后端错误体，前端 axios 才能解析' \
     '    location /api/ {' \
-    '        proxy_pass http://${BACKEND_UPSTREAM};' \
+    '        proxy_pass $backend_upstream;' \
     '        proxy_http_version 1.1;' \
     '        proxy_set_header Host $host;' \
     '        proxy_set_header X-Real-IP $remote_addr;' \
@@ -41,13 +46,14 @@ RUN rm -f /etc/nginx/conf.d/default.conf \
     '    }' \
     '' \
     '    location /admin/ {' \
-    '        proxy_pass http://${BACKEND_UPSTREAM};' \
+    '        proxy_pass $backend_upstream;' \
     '        proxy_set_header Host $host;' \
     '        proxy_set_header X-Request-ID $http_x_request_id;' \
     '    }' \
     '' \
     '    # SPA：刷新子路由不 404' \
     '    location / { try_files $uri $uri/ /index.html; }' \
+    '}' \
     > /etc/nginx/templates/default.conf.template
 
 COPY --from=build /app/dist /usr/share/nginx/html
