@@ -165,13 +165,31 @@ def _appium(url_override: str = "") -> dict:
         pass
     ok = False
     detail = f"未连接（{url}）"
+    drivers = ""
     try:
         with socket.create_connection((host, port), timeout=1.5):
             ok, detail = True, f"可连接 {url}"
     except OSError as exc:
         detail = f"连接失败：{exc}"
+    checks = [_check("Appium Server", ok, detail)]
+    if ok:
+        try:
+            import urllib.request
+            with urllib.request.urlopen(url.rstrip("/") + "/appium/drivers", timeout=1.0) as resp:
+                data = json.loads(resp.read().decode() or "{}")
+                names = []
+                for key in ("value", "drivers"):
+                    val = data.get(key)
+                    if isinstance(val, dict):
+                        names = list(val.keys())
+                    elif isinstance(val, list):
+                        names = [str(x.get("name") or x) for x in val if isinstance(x, dict) or isinstance(x, str)]
+                drivers = "、".join(names)
+                checks.append(_check("已安装驱动", True, drivers or "Appium 未返回驱动列表"))
+        except Exception:
+            checks.append(_check("已安装驱动", True, "未提供 /appium/drivers（旧版或未启用），不影响连通性"))
     return {"platform": "appium", "label": "Appium（可选，统一移动/桌面）", "available": ok,
-            "reason": "" if ok else "Appium 未运行（可选）", "checks": [_check("Appium Server", ok, detail)]}
+            "reason": "" if ok else "Appium 未运行（可选）", "checks": checks, "drivers": drivers}
 
 
 def check_all(os_override: str = "", appium_url: str = "") -> dict:

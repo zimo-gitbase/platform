@@ -50,3 +50,7 @@
 - 真实 Android/iOS/Windows 执行尚未在本机联调（无 adb、无启动模拟器、无 Windows 主机）；当前为**协议层验证 + 明确错误**。
 - 不支持 Appium 的 W3C actions（多点触控/手势序列），仅元素级操作。
 - 未做并发会话池/设备分配；多设备需外部 Appium 或设备云。
+
+## 6. 环境页新增
+
+- Appium 卡片除连通性外，会读取 `/appium/drivers` 展示已安装驱动；旧版 Appium 没有该接口时明确说明“不影响连通性”。
