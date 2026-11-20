@@ -17,26 +17,31 @@ def decide(project, *, use_llm: bool = False, persist: bool = True, source: str 
     evidence = []
     defects = Defect.objects.filter(project=project)
     open_defects = defects.exclude(status__in=["closed", "verified"])
+    open_rows = list(open_defects.values_list("severity", "code")[:500])
     by_sev = {}
-    for d in open_defects:
-        by_sev[d.severity] = by_sev.get(d.severity, 0) + 1
+    for severity, _code in open_rows:
+        by_sev[severity] = by_sev.get(severity, 0) + 1
     if by_sev:
         evidence.append({"type": "defects", "detail": by_sev,
-                         "refs": [d.code for d in open_defects[:10]]})
+                         "refs": [code for _sev, code in open_rows[:10]]})
 
     results = ExecutionResult.objects.filter(testcase__project=project, created_at__gte=since)
     failed = results.filter(status__in=("failed", "error"))
+    from django.db.models import Count, Q
+    agg = results.aggregate(total=Count("id"),
+                            failed=Count("id", filter=Q(status__in=("failed", "error"))))
     data_failures = 0
-    for r in failed:
-        checks = (r.evidence or {}).get("data_checks") or []
+    failed_evidence = list(failed.values_list("evidence", flat=True)[:500])
+    for ev in failed_evidence:
+        checks = (ev or {}).get("data_checks") or []
         if any(not c.get("passed") for c in checks):
             data_failures += 1
-    if results.exists():
+    if agg["total"]:
         evidence.append({"type": "executions", "detail": {
-            "total": results.count(), "failed": failed.count(),
-            "pass_rate": round((results.count() - failed.count()) / results.count(), 3),
+            "total": agg["total"], "failed": agg["failed"],
+            "pass_rate": round((agg["total"] - agg["failed"]) / agg["total"], 3),
             "data_check_failures": data_failures},
-            "refs": [r.testcase.code for r in failed[:10]]})
+            "refs": list(failed.values_list("testcase__code", flat=True)[:10])})
 
     total_reqs = Requirement.objects.filter(project=project).count()
     covered = RequirementCaseLink.objects.filter(requirement__project=project).values("requirement_id").distinct().count()
@@ -46,16 +51,17 @@ def decide(project, *, use_llm: bool = False, persist: bool = True, source: str 
             "rate": round(covered / total_reqs, 4)}})
 
     from apps.testcases.models import TestCase
-    untested_platforms = [c for c in TestCase.objects.filter(project=project)
-                          if "平台未适配" in (c.tags or [])]
+    untested_platforms = [(code, tags) for code, tags in
+                          TestCase.objects.filter(project=project).values_list("code", "tags")
+                          if "平台未适配" in (tags or [])]
     if untested_platforms:
         evidence.append({"type": "platform_gaps",
                          "detail": {"cases": len(untested_platforms),
                                     "platforms": sorted({t.split(":", 1)[1]
-                                                         for c in untested_platforms
-                                                         for t in (c.tags or [])
+                                                         for _code, tags in untested_platforms
+                                                         for t in (tags or [])
                                                          if t.startswith("platform:")})},
-                         "refs": [c.code for c in untested_platforms[:10]]})
+                         "refs": [code for code, _tags in untested_platforms[:10]]})
 
     sec = SecurityRun.objects.filter(project=project).order_by("-id").first()
     if sec:

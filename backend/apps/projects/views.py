@@ -744,6 +744,43 @@ def test_levels_view(request, project_id: int):
 
 
 @csrf_exempt
+def test_levels_run_view(request, project_id: int):
+    """POST：平台直接在被测项目代码目录执行其自带单元/集成测试（source=sut-run）。
+
+    body {level: unit|integration, command: str, timeout?: int, junit_path?: str}；
+    只接受 POST（执行是一次副作用动作），无 code_path / 非法命令一律 400。
+    """
+    project = get_object_or_404(Project, id=project_id)
+    if request.method != "POST":
+        return fail("只支持 POST（执行动作，无 GET 列表）", status=405)
+
+    from apps.executions import suttests
+
+    data = parse_body(request)
+    level = data.get("level")
+    if not isinstance(level, str) or not level.strip():
+        return fail("level 必填，可选 unit/integration", status=400)
+    command = data.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return fail("command 必填，且必须是字符串（如 \"pytest -q\"）", status=400)
+    timeout = data.get("timeout")
+    junit_path = data.get("junit_path")
+    if junit_path is not None and not isinstance(junit_path, str):
+        return fail("junit_path 必须是字符串（相对代码目录或绝对路径）", status=400)
+
+    try:
+        summary = suttests.run_sut_tests(project, level.strip(), command.strip(),
+                                         user=current_operator(request),
+                                         timeout=timeout, junit_path=junit_path)
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    payload = dict(summary)
+    payload["status"] = "passed" if summary["passed"] else "failed"
+    payload["output"] = summary["output"][-2000:]   # 响应只给摘要，全量留在 TestLevelRun.report
+    return ok(payload)
+
+
+@csrf_exempt
 def effectiveness_view(request, project_id: int):
     """效果基准：历史缺陷的可检测性（代理口径）。"""
     project = get_object_or_404(Project, id=project_id)

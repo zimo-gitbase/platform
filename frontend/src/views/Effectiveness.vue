@@ -1,50 +1,69 @@
 <template>
   <div>
-    <PageHeader title="效果基准" crumb="质量结论 · 效果基准" :back="`/report/${pid}`">
-      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>重新评估</el-button>
+    <PageHeader :title="t('eff.title')" :crumb="t('eff.crumb')" :back="`/report/${pid}`">
+      <el-button :loading="busy" @click="load"><el-icon><Refresh /></el-icon>{{ t('eff.reassess') }}</el-button>
     </PageHeader>
 
     <div v-if="d" class="panel">
       <div class="sum">
-        <div class="sc"><b>{{ d.summary.total }}</b><span>历史缺陷</span></div>
-        <div class="sc"><b>{{ d.summary.link_rate }}%</b><span>关联召回</span></div>
-        <div class="sc"><b>{{ d.summary.assertion_rate }}%</b><span>断言召回</span></div>
-        <div class="sc"><b class="hi">{{ d.summary.proxy_recall }}%</b><span>代理召回</span></div>
-        <div class="sc"><b>{{ d.gap_total }}</b><span>缺口</span></div>
+        <div class="sc"><b>{{ d.summary.total }}</b><span>{{ t('eff.sumTotal') }}</span></div>
+        <div class="sc"><b>{{ d.summary.link_rate }}%</b><span>{{ t('eff.sumLink') }}</span></div>
+        <div class="sc"><b>{{ d.summary.assertion_rate }}%</b><span>{{ t('eff.sumAssertion') }}</span></div>
+        <div class="sc"><b class="hi">{{ d.summary.proxy_recall }}%</b><span>{{ t('eff.sumProxy') }}</span></div>
+        <div class="sc"><b>{{ d.gap_total }}</b><span>{{ t('eff.sumGap') }}</span></div>
       </div>
 
       <div class="hintbox def">
-        <div class="sb-h">口径（不冒充故障注入）</div>
+        <div class="sb-h">{{ t('eff.definitionHead') }}</div>
         <p>{{ d.definition }}</p>
       </div>
 
-      <div class="sb-h" style="margin-top:18px">按来源分组</div>
+      <div class="sb-h" style="margin-top:18px">{{ t('eff.groupHead') }}</div>
       <el-table :data="d.groups" size="small">
-        <el-table-column prop="group" label="来源" min-width="120" />
-        <el-table-column prop="total" label="缺陷" width="80" />
-        <el-table-column prop="with_case" label="挂用例" width="90" />
-        <el-table-column prop="assertion_backed" label="有断言" width="90" />
-        <el-table-column prop="executed" label="执行过" width="90" />
-        <el-table-column label="代理召回" width="105">
+        <el-table-column prop="group" :label="t('eff.colGroup')" min-width="120" />
+        <el-table-column prop="total" :label="t('eff.colDefects')" width="80" />
+        <el-table-column prop="with_case" :label="t('eff.colWithCase')" width="90" />
+        <el-table-column prop="assertion_backed" :label="t('eff.colAssertion')" width="90" />
+        <el-table-column prop="executed" :label="t('eff.colExecuted')" width="90" />
+        <el-table-column :label="t('eff.colProxyRecall')" width="105">
           <template #default="s">{{ s.row.proxy_recall }}%</template>
         </el-table-column>
       </el-table>
 
-      <div class="sb-h" style="margin-top:18px">缺口样本（缺用例或断言，优先补）</div>
+      <div class="sb-h" style="margin-top:18px">{{ t('eff.gapHead') }}</div>
+      <!-- 下钻：缺口行带缺陷 id 时直接跳缺陷详情；旧接口无 id 时退回报告页锚点。另提供「复制编号」。 -->
+      <p class="dim drillhint">{{ t('eff.drillHint') }}</p>
       <el-table :data="d.gaps" size="small" height="320">
-        <el-table-column prop="code" label="编号" width="100" />
-        <el-table-column prop="severity" label="级别" width="90" />
-        <el-table-column prop="group" label="来源" width="110" />
-        <el-table-column prop="title" label="缺陷" min-width="300" show-overflow-tooltip />
-        <el-table-column label="状态" width="160">
+        <el-table-column :label="t('eff.colCode')" width="132">
           <template #default="s">
-            <el-tag v-if="!s.row.with_case" size="small" type="danger" effect="light">无用例</el-tag>
-            <el-tag v-else size="small" type="warning" effect="light">缺断言</el-tag>
+            <router-link v-if="s.row.id" :to="`/defect/${s.row.id}`" class="codelink"
+                         :title="t('eff.openDefect') + ' · ' + (s.row.title || '')">
+              {{ s.row.code }}
+            </router-link>
+            <a v-else class="codelink" href="javascript:void(0)"
+               :title="t('eff.openReport') + ' · ' + (s.row.title || '')"
+               @click="openDefects">{{ s.row.code }}</a>
+          </template>
+        </el-table-column>
+        <el-table-column prop="severity" :label="t('eff.colSeverity')" width="90" />
+        <el-table-column prop="group" :label="t('eff.colGroup')" width="110" />
+        <el-table-column prop="title" :label="t('eff.colDefects')" min-width="260" show-overflow-tooltip />
+        <el-table-column :label="t('eff.colStatus')" width="140">
+          <template #default="s">
+            <el-tag v-if="!s.row.with_case" size="small" type="danger" effect="light">{{ t('eff.noCase') }}</el-tag>
+            <el-tag v-else size="small" type="warning" effect="light">{{ t('eff.missingAssertion') }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column :label="t('common.actions')" width="132" fixed="right">
+          <template #default="s">
+            <el-button size="small" text class="copybtn" @click="copyCode(s.row.code)">
+              <el-icon><CopyDocument /></el-icon>{{ t('eff.copyCode') }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
       <p class="dim" style="margin-top:10px;font-size:11.5px">
-        缺口只列前 30 条；完整明细可通过接口 /api/projects/{{ pid }}/effectiveness 获取。
+        {{ t('eff.gapFoot', { pid }) }}
       </p>
     </div>
   </div>
@@ -52,12 +71,15 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
-import { Refresh } from '@element-plus/icons-vue'
+import { Refresh, CopyDocument } from '@element-plus/icons-vue'
 
 const route = useRoute()
+const router = useRouter()
 const pid = computed(() => Number(route.params.projectId))
 const d = ref<any>(null)
 const busy = ref(false)
@@ -65,6 +87,44 @@ async function load() {
   busy.value = true
   try { d.value = await api.effectiveness(pid.value) } finally { busy.value = false }
 }
+
+/** 复制缺陷编号：http(s)/localhost 下用 Clipboard API，失败退回 execCommand 兜底 */
+async function copyCode(code: string) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(code)
+    } else {
+      legacyCopy(code)
+    }
+    ElMessage.success(t('eff.copied', { code }))
+  } catch {
+    try {
+      legacyCopy(code)
+      ElMessage.success(t('eff.copied', { code }))
+    } catch {
+      ElMessage.error(t('eff.copyFailed'))
+    }
+  }
+}
+function legacyCopy(text: string) {
+  const ta = document.createElement('textarea')
+  ta.value = text
+  ta.setAttribute('readonly', '')
+  ta.style.position = 'fixed'
+  ta.style.top = '-1000px'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  const ok = document.execCommand('copy')
+  document.body.removeChild(ta)
+  if (!ok) throw new Error('execCommand copy failed')
+}
+
+/** 下钻：跳到报告页缺陷分布锚点（报告页 onMounted 里识别 #defects 并滚动到位） */
+function openDefects() {
+  router.push({ path: `/report/${pid.value}`, hash: '#defects' })
+}
+
 onMounted(load)
 </script>
 
@@ -76,4 +136,12 @@ onMounted(load)
 .sc span { font-size: 11.5px; color: var(--ink-3); }
 .def { margin-top: 14px; }
 .def p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.7; }
+.drillhint { margin: 0 0 8px; font-size: 11.5px; line-height: 1.6; }
+.codelink {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; font-weight: 600; color: var(--brand-ink); text-decoration: none;
+  border-bottom: 1px dashed rgba(91, 91, 246, .45); cursor: pointer;
+}
+.codelink:hover { color: var(--brand); border-bottom-color: var(--brand); }
+.copybtn { font-size: 12px; }
 </style>

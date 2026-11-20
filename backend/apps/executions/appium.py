@@ -176,3 +176,54 @@ class AppiumDriver:
                 "evidence": {"platform": platform, "appium_url": base, "capabilities": caps,
                              "session": session_id, "screenshots": screenshots,
                              "outputs": outputs, "errors": errors}}
+
+
+# 设备类失败特征（连接错误 / 会话创建失败 / 超时）：这类失败换设备或等设备恢复后重试才有意义。
+# 断言类、元素找不到、未知动作不在其中——不能把产品缺陷重试掉。
+DEVICE_ERROR_HINTS = (
+    "创建会话失败",
+    "appium 不可达",
+    "appium 未就绪",
+    "/status http",
+    "session not created",
+    "session could not be created",
+    "connection refused",
+    "connectionrefused",
+    "connection reset",
+    "connection aborted",
+    "connectionerror",
+    "newconnectionerror",
+    "remote end closed",
+    "remote disconnected",
+    "max retries exceeded",
+    "name or service not known",
+    "timed out",
+    "timeout",
+    "errno 61",
+    "errno 111",
+    "device offline",
+    "no such device",
+    "instrumentation process is not running",
+)
+
+
+def classify_failure(outcome: dict | None) -> str | None:
+    """失败分类（只读结论，不改 run() 的协议与返回结构）。
+
+    - 返回 "device"：设备/Appium 侧问题（连接错误、会话创建失败、超时），可换设备重试；
+    - 返回 None：非设备类（断言失败、元素找不到、未知动作等），重试没有意义。
+    """
+    if not outcome or outcome.get("passed"):
+        return None
+    evidence = outcome.get("evidence")
+    parts = [str(outcome.get("output") or "")]
+    if isinstance(evidence, dict):
+        parts.append(str(evidence.get("errors") if evidence.get("errors") is not None else ""))
+        parts.append(str(evidence.get("error") or ""))
+    text = " ".join(parts).strip().lower()
+    if not text:
+        return None
+    for hint in DEVICE_ERROR_HINTS:
+        if hint in text:
+            return "device"
+    return None

@@ -394,5 +394,9 @@ cd /Users/mac/项目/platform/api && DATABASE_URL=postgresql://platform:platform
 - **平台压测**：`backend/tools/loadtest.py`（纯标准库，并发/时长可配，输出 p50/p95/p99/rps/错误率）。
 - **NestJS 兼容代理**：新接口经 `api/` parity 转发到 Django（`DJANGO_BASE_URL`），双端可达；原生移植仍待做。
 - **缺陷来源结构化**：Defect.source（execution/fuzz/exploratory/security/perf/taskcheck/manual），效果基准按 source 分组。
+- **SUT 单测直接执行**：`POST /api/projects/<id>/test-levels/run`，命令白名单、禁 shell、超时上限；与 JUnit 导入并存。
+- **报告性能**：`/report/` 995→13 条 SQL，p95 3.1s→391ms；`/standard-report` p95 15ms（60s 缓存，可 `PLATFORM_REPORT_CACHE_TTL=0` 关闭）。
+- **Appium 设备池**：`AppiumDevice` 注册/租约/心跳/释放；`use_pool=true` 自动分配，设备类失败最多 2 次换机重试。
+- **中英切换**：顶栏「中/EN」，覆盖导航/顶栏/登录/工作台/效果基准/报告/用例详情核心文案。
 
 真实设备 / 真实 broker / 故障注入召回仍未完成，详见《未完成任务.md》。

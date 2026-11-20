@@ -1,10 +1,10 @@
 <template>
   <div>
-    <PageHeader crumb="概览 · 工作台" title="工作台"
-      :sub="store.currentId ? '当前项目的数据总览。切换项目用左侧项目选择器；建用例、导需求都会作用到当前项目。' : '先建一个项目，或从左侧选择一个项目开始。'">
-      <el-button @click="importDlg = true" :disabled="!store.currentId"><el-icon><Upload /></el-icon>导入需求</el-button>
-      <el-button @click="openCaseDlg" :disabled="!store.currentId"><el-icon><Plus /></el-icon>新建用例</el-button>
-      <el-button type="primary" @click="projDlg = true"><el-icon><Plus /></el-icon>新建项目</el-button>
+    <PageHeader :crumb="t('wb.crumb')" :title="t('wb.title')"
+      :sub="store.currentId ? t('wb.subWithProject') : t('wb.subNoProject')">
+      <el-button @click="importDlg = true" :disabled="!store.currentId"><el-icon><Upload /></el-icon>{{ t('wb.importReq') }}</el-button>
+      <el-button @click="openCaseDlg" :disabled="!store.currentId"><el-icon><Plus /></el-icon>{{ t('wb.newCase') }}</el-button>
+      <el-button type="primary" @click="projDlg = true"><el-icon><Plus /></el-icon>{{ t('wb.newProject') }}</el-button>
     </PageHeader>
 
     <!-- 没有项目：整幅引导（左文案 + 右产品预览），不再留一片空白 -->
@@ -62,8 +62,8 @@
           <div class="pkey">项目标识 <span class="mono">{{ store.currentProject?.key || '—' }}</span> · 编号前缀</div>
         </div>
         <div class="pactions">
-          <el-button size="small" @click="go('/report/')"><el-icon><DataAnalysis /></el-icon>项目报告</el-button>
-          <el-button size="small" @click="go('/matrix/')"><el-icon><Share /></el-icon>追溯矩阵</el-button>
+          <el-button size="small" @click="go('/report/')"><el-icon><DataAnalysis /></el-icon>{{ t('wb.report') }}</el-button>
+          <el-button size="small" @click="go('/matrix/')"><el-icon><Share /></el-icon>{{ t('wb.matrix') }}</el-button>
         </div>
       </div>
 
@@ -287,6 +287,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { usePlatformStore } from '../store'
 import { statusType, statusLabel } from '../status'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Upload, Plus, Right, Document, Tickets, CircleCheck, Connection, Lock, Promotion, Guide, FolderOpened, DataAnalysis, Share, UploadFilled } from '@element-plus/icons-vue'
 

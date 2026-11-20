@@ -157,9 +157,40 @@ def log_check_view(request, project_id: int):
     return ok(out)
 
 
+DEVICE_FAILURE_RETRIES = 2  # 设备类失败（连接错误/会话创建失败/超时）自动重试上限，每次重新租设备
+
+
+def _truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _merge_device_config(config: dict, device, platform: str) -> dict:
+    """把设备池里设备的 appium_url / capabilities 合并进执行配置。
+
+    设备的 capabilities 为准（真实机器自己说了算：platformName/deviceName/udid），
+    配置里的 capabilities 作为补充默认值；steps/timeout 等其余键原样保留。
+    """
+    from . import devices as devices_mod
+    caps = {**dict(config.get("capabilities") or {}), **dict(device.capabilities or {})}
+    merged = {**config, "appium_url": device.appium_url,
+              "driver": config.get("driver") or "appium",
+              "platform": config.get("platform") or device.platform or platform,
+              "capabilities": caps}
+    merged["device"] = devices_mod.device_dict(device)
+    return merged
+
+
 @csrf_exempt
 def run_platform_view(request, case_id: int):
-    """桌面/移动平台执行：需要 platform_run 配置 + 驱动可用；无驱动/设备明确报错。"""
+    """桌面/移动平台执行：需要 platform_run 配置 + 驱动可用；无驱动/设备明确报错。
+
+    use_pool=true（config 或 body 均可）时走 Appium 设备池：先租设备 → 合并
+    appium_url/capabilities → 执行 → 结束后释放。失败若属设备类（连接错误/会话创建失败/超时）
+    标记 category=device 并自动重试最多 2 次（每次重新租设备），仍失败才建 BUG。
+    证据里记录 device_id/device_name/retry_count。
+    """
     if request.method != "POST":
         return fail("仅支持 POST", status=405)
     case = get_object_or_404(TestCase, id=case_id)
@@ -169,56 +200,190 @@ def run_platform_view(request, case_id: int):
     if not platform:
         return fail("无法确定平台：请传 platform 或给用例打 platform:* 标签", status=400)
     version = case.versions.filter(version_no=case.current_version).first()
-    config = data.get("platform_run") or ((version.test_data or {}).get("platform_run") if version else None)
-    if not config:
+    raw_config = dict(data.get("platform_run")
+                      or ((version.test_data or {}).get("platform_run") if version else None) or {})
+    use_pool = _truthy(data.get("use_pool")) or _truthy(raw_config.get("use_pool"))
+    if not raw_config and not use_pool:
         return fail("缺少 platform_run 配置（steps），无法执行", status=409)
 
-    use_appium = bool(config.get("appium_url") or config.get("driver") == "appium")
-    if use_appium:
-        from .appium import AppiumDriver
-        driver = AppiumDriver()
-        available, reason = driver.available(config)
+    from . import devices as devices_mod
+    device = None
+    used = []            # 每次尝试实际用的设备（证据/retry 计数用）
+    retry_count = 0
+    attempts = 0
+    outcome = {}
+    category = None
+    run = None
+    release_ok = True    # 设备类失败释放为 offline，别再把任务派给坏设备
+
+    def _config_for(dev):
+        return _merge_device_config(raw_config, dev, platform) if dev is not None else dict(raw_config)
+
+    try:
+        if use_pool:
+            device = devices_mod.lease(case.project, platform)
+            if device is None:
+                return fail(f"设备池无空闲设备（platform={platform}）：请先在设备池注册设备或释放占用；"
+                            "不会伪造执行结果", status=409)
+        config = _config_for(device)
+        use_appium = bool(config.get("appium_url") or config.get("driver") == "appium")
+        from .appium import AppiumDriver, classify_failure
+        if use_appium:
+            driver = AppiumDriver()
+        else:
+            from .drivers import driver_for
+            driver = driver_for(platform)
+            if driver is None:
+                return fail(f"平台 {platform} 没有执行驱动", status=409)
+        available, reason = driver.available(config) if use_appium else driver.available()
         if not available:
-            return fail(f"Appium 不可用：{reason}。不会伪造执行结果；"
-                        "可在「环境准备」页填地址并测连通", status=409)
-    else:
-        from .drivers import driver_for
-        driver = driver_for(platform)
-        if driver is None:
-            return fail(f"平台 {platform} 没有执行驱动", status=409)
-        available, reason = driver.available()
-        if not available:
+            if device is not None:
+                release_ok = False
+                devices_mod.release(device, ok=False)
+                device = None
+            if use_appium:
+                return fail(f"Appium 不可用：{reason}。不会伪造执行结果；"
+                            "可在「环境准备」页填地址并测连通", status=409)
             return fail(f"{platform} 驱动不可用：{reason}。不会伪造执行结果；"
                         "可在「环境准备」页查看安装命令与复检", status=409)
 
-    plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行", defaults={"snapshot": {}})
-    run = ExecutionRun.objects.create(plan=plan, status="running",
-                                      environment=data.get("environment", "test"))
-    if use_appium:
-        config = {**config, "platform": config.get("platform") or platform}
-    outcome = driver.run(case, config, run.id)
-    result = ExecutionResult.objects.create(
-        run=run, testcase=case, testcase_version=case.current_version,
-        requirement_refs=[{"code": l.requirement.code, "version": l.requirement_version}
-                          for l in case.requirement_links.select_related("requirement").all()],
-        status="passed" if outcome.get("passed") else "failed",
-        evidence=outcome.get("evidence") or {},
-        attribution={} if outcome.get("passed") else {"category": "product", "confidence": 0.7,
-                                                     "reason": "平台自动化断言失败",
-                                                     "action": "查看截图与步骤输出后修复"})
-    run.status = "finished"
-    run.save(update_fields=["status"])
-    payload = {"result_id": result.id, "status": result.status, "engine": outcome.get("engine"),
-               "platform": platform, "output": (outcome.get("output") or "")[:2000],
-               "screenshots": (outcome.get("evidence") or {}).get("screenshots")}
-    if result.status == "failed":
-        from apps.defects.services import create_defect_from_failure
-        defect, created, fp = create_defect_from_failure(
-            project=case.project, testcase=case, execution_result=result,
-            title=f"用例 {case.code}《{case.title}》平台执行失败",
-            description=(outcome.get("output") or "")[:2000], user=current_operator(request))
-        payload["defect"] = {"id": defect.id, "code": defect.code, "created": created}
-    return ok(payload)
+        plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行", defaults={"snapshot": {}})
+        run = ExecutionRun.objects.create(plan=plan, status="running",
+                                          environment=data.get("environment", "test"))
+        if use_appium:
+            config = {**config, "platform": config.get("platform") or platform}
+        while True:
+            attempts += 1
+            used.append(device)
+            outcome = driver.run(case, config, run.id)
+            category = None if outcome.get("passed") else (classify_failure(outcome) if use_appium else None)
+            can_retry = (category == "device" and use_appium and use_pool
+                         and retry_count < DEVICE_FAILURE_RETRIES)
+            if not can_retry:
+                break
+            if device is not None:  # 设备类失败：坏设备先下线，再重新租一台
+                devices_mod.release(device, ok=False)
+                device = None
+            next_device = devices_mod.lease(case.project, platform)
+            if next_device is None and used and used[-1] is not None:
+                # 池里没有别的空闲设备：同一台设备再试一次（仍是设备类重试，不换设备）
+                devices_mod.release(used[-1], ok=True)
+                next_device = devices_mod.lease(case.project, platform)
+            if next_device is None:  # 池里彻底没设备了：不空转，直接按失败收尾
+                break
+            device = next_device
+            retry_count += 1
+            config = _config_for(device)
+            config = {**config, "platform": config.get("platform") or platform}
+        if category == "device":
+            release_ok = False
+
+        evidence = dict(outcome.get("evidence") or {})
+        if use_pool:
+            ids = [d.id for d in used if d is not None]
+            last = used[-1] if used and used[-1] is not None else device
+            evidence.update({"device_pool": True,
+                             "device_id": last.id if last is not None else None,
+                             "device_name": last.name if last is not None else "",
+                             "device_ids": ids,
+                             "retry_count": retry_count,
+                             "attempts": attempts})
+        attribution = {}
+        if not outcome.get("passed"):
+            if category == "device":
+                errors = [str(e) for e in ((outcome.get("evidence") or {}).get("errors") or [])][:3]
+                attribution = {"category": "device", "confidence": 0.8,
+                               "reason": "设备/Appium 侧失败：" + ("；".join(errors)[:300]
+                                                                  or "连接错误/会话创建失败/超时"),
+                               "action": "检查设备在线状态与 Appium 服务，恢复后重跑（设备类失败不记产品缺陷根因）"}
+            else:
+                attribution = {"category": "product", "confidence": 0.7,
+                               "reason": "平台自动化断言失败",
+                               "action": "查看截图与步骤输出后修复"}
+        result = ExecutionResult.objects.create(
+            run=run, testcase=case, testcase_version=case.current_version,
+            requirement_refs=[{"code": l.requirement.code, "version": l.requirement_version}
+                              for l in case.requirement_links.select_related("requirement").all()],
+            status="passed" if outcome.get("passed") else "failed",
+            evidence=evidence, attribution=attribution)
+        run.status = "finished"
+        run.save(update_fields=["status"])
+        payload = {"result_id": result.id, "status": result.status, "engine": outcome.get("engine"),
+                   "platform": platform, "output": (outcome.get("output") or "")[:2000],
+                   "screenshots": (outcome.get("evidence") or {}).get("screenshots")}
+        if use_pool:
+            payload.update({"device_id": evidence.get("device_id"),
+                            "device_name": evidence.get("device_name"),
+                            "retry_count": retry_count, "attempts": attempts})
+            if retry_count:
+                payload["retry_note"] = (f"设备类失败自动重试 {retry_count} 次（每次重新租设备）"
+                                         + ("后仍失败" if result.status == "failed" else "后通过"))
+        if result.status == "failed":
+            from apps.defects.services import create_defect_from_failure
+            defect, created, fp = create_defect_from_failure(
+                project=case.project, testcase=case, execution_result=result,
+                title=f"用例 {case.code}《{case.title}》平台执行失败",
+                description=(outcome.get("output") or "")[:2000], user=current_operator(request))
+            payload["defect"] = {"id": defect.id, "code": defect.code, "created": created}
+        return ok(payload)
+    finally:
+        if run is not None and run.status == "running":
+            run.status = "finished"
+            run.save(update_fields=["status"])
+        if device is not None:  # 正常/异常/提前返回都要把设备交还池子
+            devices_mod.release(device, ok=release_ok)
+
+
+@csrf_exempt
+def project_devices_view(request, project_id: int):
+    """设备池端点：GET 列表 / POST 注册。
+
+    权限：当前只要求登录（TokenAuthMiddleware），未登录的本地开发请求落到 Owner；
+    后续收紧到项目成员（owner/admin/tester）才能注册/释放——先按「简单实现」跑通。
+    """
+    project = get_object_or_404(Project, id=project_id)
+    from . import devices as devices_mod
+    if request.method == "GET":
+        rows = [devices_mod.device_dict(d) for d in devices_mod.list_for_project(project)]
+        return ok({"devices": rows, "lease_seconds": devices_mod.LEASE_SECONDS})
+    if request.method != "POST":
+        return fail("仅支持 GET/POST", status=405)
+    data = parse_body(request)
+    try:
+        device = devices_mod.register(project, data.get("name"), data.get("appium_url"),
+                                      data.get("platform"), data.get("capabilities") or {},
+                                      created_by=current_operator(request))
+    except ValueError as exc:
+        return fail(str(exc), status=400)
+    return ok({"device": devices_mod.device_dict(device)}, status=201)
+
+
+@csrf_exempt
+def device_heartbeat_view(request, device_id: int):
+    """设备心跳：刷新 last_seen 并做一次 /status 健康检查；检查不过就置 offline（不伪造成可用）。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    from . import devices as devices_mod
+    from .models import AppiumDevice
+    device = get_object_or_404(AppiumDevice, id=device_id)
+    healthy, reason = devices_mod.health(device)
+    if not healthy and device.status != "busy":
+        devices_mod.release(device, ok=False)
+    return ok({"device": devices_mod.device_dict(device), "healthy": healthy, "reason": reason})
+
+
+@csrf_exempt
+def device_release_view(request, device_id: int):
+    """交还设备：body {"ok": false} 表示设备类失败，置 offline 而不是回池子。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    from . import devices as devices_mod
+    from .models import AppiumDevice
+    device = get_object_or_404(AppiumDevice, id=device_id)
+    data = parse_body(request)
+    ok_flag = data.get("ok", True)
+    devices_mod.release(device, ok=bool(ok_flag) if not isinstance(ok_flag, str) else _truthy(ok_flag))
+    return ok({"device": devices_mod.device_dict(device)})
 
 
 @csrf_exempt

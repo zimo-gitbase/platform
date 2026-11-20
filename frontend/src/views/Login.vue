@@ -4,10 +4,10 @@
       <div class="hero-inner">
         <div class="hero-brand">
           <div class="logo"><el-icon :size="17"><CircleCheckFilled /></el-icon></div>
-          <span>智能测试平台</span>
+          <span>{{ t('login.brand') }}</span>
         </div>
-        <h1 class="hero-title">从需求到结论，<br />一条流水线跑完。</h1>
-        <p class="hero-sub">解析 → 用例 → 生成 → 执行 → 缺陷 → 报告，全程可追溯。</p>
+        <h1 class="hero-title">{{ t('login.heroLine1') }}<br />{{ t('login.heroLine2') }}</h1>
+        <p class="hero-sub">{{ t('login.heroSub') }}</p>
 
         <ul class="features">
           <li v-for="f in features" :key="f">
@@ -16,9 +16,9 @@
         </ul>
 
         <div class="hero-facts">
-          <div class="fact"><b>3</b><span>向追溯</span></div>
-          <div class="fact"><b>5</b><span>安全引擎</span></div>
-          <div class="fact"><b>8</b><span>阶段全流程</span></div>
+          <div class="fact"><b>3</b><span>{{ t('login.factTrace') }}</span></div>
+          <div class="fact"><b>5</b><span>{{ t('login.factEngines') }}</span></div>
+          <div class="fact"><b>8</b><span>{{ t('login.factStages') }}</span></div>
         </div>
       </div>
       <div class="hero-glow"></div>
@@ -26,21 +26,26 @@
 
     <div class="form-side">
       <div class="form-card">
+        <div class="login-lang">
+          <button class="langbtn" :class="{ on: lang === 'zh' }" @click="setLang('zh')">中</button>
+          <span class="langsep">/</span>
+          <button class="langbtn" :class="{ on: lang === 'en' }" @click="setLang('en')">EN</button>
+        </div>
         <div class="fc-head">
-          <h2>{{ setupMode ? '创建 Owner 账号' : '登录' }}</h2>
-          <p class="fc-sub">{{ setupMode ? '系统还没有账号，第一个账号自动成为 Owner。' : '使用你的平台账号继续。' }}</p>
+          <h2>{{ setupMode ? t('login.setupTitle') : t('login.loginTitle') }}</h2>
+          <p class="fc-sub">{{ setupMode ? t('login.setupSub') : t('login.loginSub') }}</p>
         </div>
 
         <el-form label-position="top" @submit.prevent>
-          <el-form-item label="用户名">
-            <el-input v-model="username" size="large" placeholder="如 steven" autocomplete="username" @keyup.enter="submit" />
+          <el-form-item :label="t('login.username')">
+            <el-input v-model="username" size="large" :placeholder="t('login.usernamePh')" autocomplete="username" @keyup.enter="submit" />
           </el-form-item>
-          <el-form-item label="密码">
-            <el-input v-model="password" size="large" type="password" show-password placeholder="至少 6 位"
+          <el-form-item :label="t('login.password')">
+            <el-input v-model="password" size="large" type="password" show-password :placeholder="t('login.passwordPh')"
                       autocomplete="current-password" @keyup.enter="submit" />
           </el-form-item>
           <button class="submit" :class="{ busy }" :disabled="busy" @click="submit">
-            <span v-if="!busy">{{ setupMode ? '创建并登录' : '登录' }}</span>
+            <span v-if="!busy">{{ setupMode ? t('login.submitSetup') : t('login.submitLogin') }}</span>
             <span v-else class="spin"></span>
           </button>
         </el-form>
@@ -48,22 +53,24 @@
         <div v-if="err" class="callout danger" style="margin-top:14px">
           <el-icon class="ico"><WarningFilled /></el-icon>{{ err }}
         </div>
-        <p class="fc-foot">登录状态保存在本机浏览器；接口令牌只以 SHA-256 形式存于服务端。</p>
+        <p class="fc-foot">{{ t('login.footer') }}</p>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, saveSession } from '../api'
+import { t, lang, setLang } from '../i18n'
 import { CircleCheckFilled, WarningFilled, Check } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const username = ref(''); const password = ref('')
 const setupMode = ref(false); const busy = ref(false); const err = ref('')
-const features = ['需求文档自动拆成可追溯条目', '用例一键生成，静态门禁后落版', '执行失败自动建 BUG，按指纹去重']
+// 三条卖点跟着语言走：computed 里调 t()，切换语言即时生效
+const features = computed(() => [t('login.f1'), t('login.f2'), t('login.f3')])
 onMounted(async () => {
   try {
     const me = await api.authMe()
@@ -135,6 +142,18 @@ async function submit() {
   border-left: .5px solid var(--line-soft);
 }
 .form-card { width: 372px; max-width: 100%; animation: fadeUp .45s var(--ease-out) .05s both; }
+.login-lang {
+  display: inline-flex; align-items: center; gap: 2px; margin-bottom: 12px;
+  padding: 2px 6px; border-radius: 99px; background: rgba(120,120,128,.10);
+}
+.langbtn {
+  border: none; background: transparent; cursor: pointer; padding: 2px 6px; border-radius: 6px;
+  color: var(--ink-3); font-size: 11.5px; font-weight: 600; font-family: inherit;
+  transition: background .15s var(--ease), color .15s var(--ease);
+}
+.langbtn:hover { background: rgba(0,0,0,.05); color: var(--ink); }
+.langbtn.on { background: #fff; color: var(--brand-ink); box-shadow: 0 0 0 .5px rgba(60,60,67,.14); }
+.langsep { color: var(--ink-4); font-size: 10.5px; }
 .fc-head { margin-bottom: 26px; }
 .fc-head h2 { font-size: 27px; font-weight: 700; letter-spacing: -.03em; margin: 0; }
 .fc-sub { font-size: 13.5px; color: var(--ink-2); margin: 6px 0 0; line-height: 1.5; }

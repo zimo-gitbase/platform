@@ -1,45 +1,45 @@
 <template>
   <div v-if="c">
-    <PageHeader :title="c.code + ' · ' + c.title" crumb="用例 · 详情" back="/">
+    <PageHeader :title="c.code + ' · ' + c.title" :crumb="t('tcd.crumb')" back="/">
       <el-tag size="large" :type="statusType(c.status)">{{ statusLabel(c.status) }}</el-tag>
-      <span class="chip">{{ c.kind === 'api' ? '接口' : c.kind === 'ui' ? 'UI' : 'App' }}</span>
+      <span class="chip">{{ kindLabel(c.kind) }}</span>
       <span class="chip">v{{ c.current_version }}</span>
     </PageHeader>
 
     <div class="panel spec">
       <div class="specmeta">
-        <span class="sm"><i>优先级</i><b class="prio" :class="c.priority?.toLowerCase()">{{ c.priority || 'P2' }}</b></span>
-        <span class="sm"><i>类型</i><b>{{ c.kind === 'api' ? '接口' : c.kind === 'ui' ? 'UI' : 'App' }}</b></span>
-        <span class="sm"><i>状态</i><b>{{ statusLabel(c.status) }}</b></span>
-        <span class="sm"><i>版本</i><b>v{{ c.current_version }}</b></span>
-        <span class="sm"><i>作者</i><b>{{ c.author || '—' }}</b></span>
-        <span class="sm"><i>来源</i><b>{{ originLabel(c.origin) }}</b></span>
-        <span class="sm" v-if="c.tags?.length"><i>标签</i><b>{{ c.tags.join(' / ') }}</b></span>
+        <span class="sm"><i>{{ t('tcd.priority') }}</i><b class="prio" :class="c.priority?.toLowerCase()">{{ c.priority || 'P2' }}</b></span>
+        <span class="sm"><i>{{ t('tcd.type') }}</i><b>{{ kindLabel(c.kind) }}</b></span>
+        <span class="sm"><i>{{ t('tcd.status') }}</i><b>{{ statusLabel(c.status) }}</b></span>
+        <span class="sm"><i>{{ t('tcd.version') }}</i><b>v{{ c.current_version }}</b></span>
+        <span class="sm"><i>{{ t('tcd.author') }}</i><b>{{ c.author || '—' }}</b></span>
+        <span class="sm"><i>{{ t('tcd.origin') }}</i><b>{{ originLabel(c.origin) }}</b></span>
+        <span class="sm" v-if="c.tags?.length"><i>{{ t('tcd.tags') }}</i><b>{{ c.tags.join(' / ') }}</b></span>
       </div>
       <div class="specblock">
-        <div class="sb-h">前置条件</div>
+        <div class="sb-h">{{ t('tcd.preconditions') }}</div>
         <p>{{ c.preconditions || '—' }}</p>
       </div>
       <div class="specblock" v-if="dataChecks.length">
-        <div class="sb-h">数据断言（设计）</div>
+        <div class="sb-h">{{ t('tcd.dataChecks') }}</div>
         <div v-for="(c, i) in dataChecks" :key="i" class="datacheck">
           <span class="mono">{{ c.table }}</span><span>{{ c.assert }}</span>
         </div>
       </div>
       <div class="specblock" v-if="knowledgeRefs.length">
-        <div class="sb-h">生成依据（项目知识库）</div>
+        <div class="sb-h">{{ t('tcd.knowledgeRefs') }}</div>
         <div class="row">
           <span v-for="r in knowledgeRefs" :key="r" class="chip">{{ r }}</span>
         </div>
       </div>
       <div class="specblock">
-        <div class="sb-h">测试步骤</div>
+        <div class="sb-h">{{ t('tcd.steps') }}</div>
         <ol class="steps" v-if="c.steps?.length">
           <li v-for="(s, i) in c.steps" :key="i">
             <span class="snum">{{ i + 1 }}</span>
             <div class="sbody">
               <div class="saction">{{ s.action || s.step || '—' }}</div>
-              <div class="sexp">预期：{{ s.expected || s.expect || '—' }}</div>
+              <div class="sexp">{{ t('tcd.expected') }}：{{ s.expected || s.expect || '—' }}</div>
             </div>
           </li>
         </ol>
@@ -50,7 +50,7 @@
     <div class="cols">
       <div class="side">
         <div class="panel">
-          <div class="panel-head"><div class="left"><span class="panel-title">测试代码</span><span class="section-sub">{{ c.code_artifacts.length }} 个产物</span></div></div>
+          <div class="panel-head"><div class="left"><span class="panel-title">{{ t('tcd.testCode') }}</span><span class="section-sub">{{ c.code_artifacts.length }} 个产物</span></div></div>
           <div v-if="c.code_artifacts.length" class="artifacts">
             <div v-for="a in c.code_artifacts" :key="a.id" class="artifact">
               <span class="aico"><el-icon><Document /></el-icon></span>
@@ -58,7 +58,7 @@
                 <div class="apath mono">{{ a.file_path }}</div>
                 <div class="ameta">v{{ a.current_version }} · {{ statusLabel(a.status) }}</div>
               </div>
-              <el-button size="small" type="primary" plain @click="$router.push('/code/' + a.id)">打开代码</el-button>
+              <el-button size="small" type="primary" plain @click="$router.push('/code/' + a.id)">{{ t('tcd.openCode') }}</el-button>
             </div>
           </div>
           <div v-else class="callout warn">
@@ -224,6 +224,7 @@ import { computed, ref, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
+import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
 
@@ -254,6 +255,12 @@ async function runPlatform() {
     await load()
   } catch (e: any) { runResult.value = '平台执行失败：' + e.message }
   finally { platBusy.value = false }
+}
+// 用例类型标签走 i18n（接口 / UI / App）
+function kindLabel(kind: string) {
+  if (kind === 'api') return t('tcd.kindApi')
+  if (kind === 'ui') return t('tcd.kindUi')
+  return t('tcd.kindApp')
 }
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'

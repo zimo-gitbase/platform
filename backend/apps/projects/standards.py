@@ -1,13 +1,103 @@
-"""ISO/IEC/IEEE 29119 对齐的测试报告：所有数字来自真实数据，未验证项显式列出。"""
+"""ISO/IEC/IEEE 29119 对齐的测试报告：所有数字来自真实数据，未验证项显式列出。
+
+性能约定（2026-11 优化，见 docs/platform-performance.md）：
+- 用例只取 (code, tags) 两列，标签统计在内存完成（JSON 数组无法跨 SQLite/MySQL 聚合）；
+- 执行/缺陷的多个计数用一条 ``aggregate(Count(..., filter=Q(...)))`` 出结果；
+- 缺陷按 (severity, status) 分组聚合，未关闭数由分组求和，不再把整表行拉进内存；
+- 「最近执行」用 ``values_list("testcase__code")`` 一次取回，消灭逐条 ``result.testcase`` 的 N+1；
+- ``build_report(project, use_cache=True)`` 默认缓存 60s，key = 项目 id + 数据版本 + 项目更新时间；
+  相关模型任意写入（post_save/post_delete 信号）都会 bump 数据版本 → 缓存立即失效；
+  也可显式调用 ``invalidate_report_cache()``。``use_cache=False`` 强制穿透缓存。
+"""
 from __future__ import annotations
+
+import os
+
+from django.core.cache import cache
+from django.db.models import Count, Q
+from django.db.models.signals import post_delete, post_save
 
 TYPE_MAP = {"功能": "功能测试", "性能": "性能效率测试", "安全": "安全性测试",
             "兼容": "兼容性测试", "安装升级": "安装/升级测试", "易用性": "易用性测试",
             "可靠性": "可靠性测试"}
 LEVELS = ["集成测试", "系统测试", "验收测试"]
 
+# ---- 报告缓存 -------------------------------------------------------------
+REPORT_CACHE_TTL = 60          # 秒；环境变量 PLATFORM_REPORT_CACHE_TTL 可覆盖（0 = 关闭缓存）
+REPORT_CACHE_PREFIX = "platform:report:"
 
-def build_report(project) -> dict:
+_CLOSED_STATUSES = ("closed", "verified")
+_FAILED_STATUSES = ("failed", "error")
+
+_data_version = 0              # 进程内数据版本：相关模型任何写入都 +1，使旧 key 自然失效
+_signals_wired = False
+
+
+def data_version() -> int:
+    """当前进程内的数据版本号（写一次报告数据就 +1）。"""
+    return _data_version
+
+
+def invalidate_report_cache(*_args, **_kwargs) -> None:
+    """让所有已缓存报告失效。既是公开 API，也直接作为 post_save/post_delete 接收器。"""
+    global _data_version
+    _data_version += 1
+
+
+def _cache_ttl() -> int:
+    try:
+        return max(0, int(os.environ.get("PLATFORM_REPORT_CACHE_TTL", REPORT_CACHE_TTL)))
+    except (TypeError, ValueError):
+        return REPORT_CACHE_TTL
+
+
+def _cache_key(project) -> str:
+    """key = 项目 id + 数据版本 + 项目自身更新时间（0 额外查询，全部来自已加载字段）。"""
+    updated = getattr(project, "updated_at", None)
+    stamp = updated.isoformat() if updated else ""
+    return f"{REPORT_CACHE_PREFIX}{project.pk}:{_data_version}:{stamp}"
+
+
+def _wire_cache_invalidation() -> None:
+    """把相关模型的写入接到缓存失效上：TTL 内不会读到旧报告。"""
+    global _signals_wired
+    if _signals_wired:
+        return
+    _signals_wired = True
+    from django.apps import apps as django_apps
+    targets = [("testcases", "TestCase"), ("executions", "ExecutionResult"),
+               ("defects", "Defect"), ("requirements_mgmt", "Requirement"),
+               ("traceability", "RequirementCaseLink"),
+               ("traceability", "CaseDefectLink"),
+               ("traceability", "RequirementDefectLink"),
+               ("secscan", "SecurityRun"),
+               ("projects", "ProjectKnowledge"), ("projects", "Project")]
+    for app_label, model_name in targets:
+        try:
+            model = django_apps.get_model(app_label, model_name)
+        except LookupError:
+            continue
+        for signal, signal_name in ((post_save, "post_save"), (post_delete, "post_delete")):
+            signal.connect(invalidate_report_cache, sender=model, weak=False,
+                           dispatch_uid=f"report-cache:{app_label}.{model_name}:{signal_name}")
+
+
+def build_report(project, use_cache: bool = True) -> dict:
+    """构建 ISO 29119 报告。use_cache=False 时强制重新统计（压测/审计用）。"""
+    _wire_cache_invalidation()
+    ttl = _cache_ttl()
+    key = _cache_key(project) if (use_cache and ttl > 0) else ""
+    if key:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    report = _build_report(project)
+    if key:
+        cache.set(key, report, ttl)
+    return report
+
+
+def _build_report(project) -> dict:
     from apps.requirements_mgmt.models import Requirement
     from apps.traceability.models import RequirementCaseLink
     from apps.testcases.models import TestCase
@@ -17,17 +107,20 @@ def build_report(project) -> dict:
     from .release import decide
     from . import knowledge
 
-    reqs = Requirement.objects.filter(project=project)
-    total_reqs = reqs.count()
+    # 需求覆盖：两条聚合 SQL，不逐条需求去查用例/链接
+    total_reqs = Requirement.objects.filter(project=project).count()
     covered = RequirementCaseLink.objects.filter(requirement__project=project) \
         .values("requirement_id").distinct().count()
-    cases = list(TestCase.objects.filter(project=project))
+
+    # 用例：只取 code + tags 两列（不再整行 SELECT），一次查询后内存归类
     by_type: dict[str, int] = {}
     untagged = 0
     platform_cases: dict[str, int] = {}
-    untested_platform = []
-    for c in cases:
-        tags = c.tags or []
+    untested_platform: list[str] = []
+    total_cases = 0
+    for code, tags in TestCase.objects.filter(project=project).values_list("code", "tags"):
+        total_cases += 1
+        tags = tags or []
         type_tags = [t.split(":", 1)[1] for t in tags if t.startswith("类型:")]
         if type_tags:
             by_type[type_tags[0]] = by_type.get(type_tags[0], 0) + 1
@@ -38,21 +131,32 @@ def build_report(project) -> dict:
                 p = t.split(":", 1)[1]
                 platform_cases[p] = platform_cases.get(p, 0) + 1
         if "平台未适配" in tags:
-            untested_platform.append(c.code)
+            untested_platform.append(code)
 
+    # 执行：总数与失败数一条聚合出；数据断言只看 evidence 一列
     results = ExecutionResult.objects.filter(testcase__project=project)
-    total_exec = results.count()
-    failed_exec = results.filter(status__in=("failed", "error")).count()
+    exec_stats = results.aggregate(
+        total=Count("id"),
+        failed=Count("id", filter=Q(status__in=_FAILED_STATUSES)))
+    total_exec = exec_stats["total"] or 0
+    failed_exec = exec_stats["failed"] or 0
     data_fail = 0
-    for r in results.filter(status__in=("failed", "error")):
-        if any(not c.get("passed") for c in ((r.evidence or {}).get("data_checks") or [])):
+    for evidence in results.filter(status__in=_FAILED_STATUSES) \
+            .values_list("evidence", flat=True):
+        if any(not c.get("passed") for c in ((evidence or {}).get("data_checks") or [])):
             data_fail += 1
 
-    defects = Defect.objects.filter(project=project)
-    open_defects = defects.exclude(status__in=["closed", "verified"])
-    sev = {}
-    for d in open_defects:
-        sev[d.severity] = sev.get(d.severity, 0) + 1
+    # 缺陷：按 (严重度, 状态) 分组聚合，一次查询同时得到总数与未关闭分布
+    defect_rows = list(Defect.objects.filter(project=project)
+                       .values("severity", "status").annotate(n=Count("id")))
+    total_defects = sum(row["n"] for row in defect_rows)
+    sev: dict[str, int] = {}
+    for row in defect_rows:
+        if row["status"] in _CLOSED_STATUSES:
+            continue
+        sev[row["severity"]] = sev.get(row["severity"], 0) + row["n"]
+    open_defects = sum(sev.values())
+
     sec = SecurityRun.objects.filter(project=project).order_by("-id").first()
     security_high = len([f for f in (sec.findings or []) if f.get("severity") == "high"]) if sec else 0
 
@@ -84,7 +188,7 @@ def build_report(project) -> dict:
         "standard": "ISO/IEC/IEEE 29119（对齐）",
         "project": {"key": project.key, "name": project.name},
         "scope": {"requirements": total_reqs, "covered_requirements": covered,
-                  "coverage_rate": coverage, "cases": len(cases),
+                  "coverage_rate": coverage, "cases": total_cases,
                   "platforms": platforms, "platform_cases": platform_cases,
                   "untested_platform_cases": untested_platform},
         "approach": {"levels": LEVELS,
@@ -96,7 +200,7 @@ def build_report(project) -> dict:
         "results": {"executions": total_exec, "failed": failed_exec,
                     "pass_rate": round((total_exec - failed_exec) / total_exec, 4) if total_exec else 0,
                     "data_check_failures": data_fail},
-        "incidents": {"total": defects.count(), "open": open_defects.count(),
+        "incidents": {"total": total_defects, "open": open_defects,
                       "by_severity": sev,
                       "security_high": security_high},
         "risks": ([f"未适配平台用例 {len(untested_platform)} 条：{'、'.join(untested_platform[:10])}"]
@@ -106,8 +210,11 @@ def build_report(project) -> dict:
         "exit_criteria": criteria,
         "exit_passed": exit_passed,
         "release": {"verdict": release["verdict"], "reasons": release["reasons"]},
-        "evidence": {"latest_defects": [d.code for d in defects.order_by("-id")[:10]],
-                     "latest_executions": [r.testcase.code for r in results.order_by("-id")[:10]]},
+        # 证据索引：两次 values_list 各一条 SQL，避免逐条 testcase 的 N+1
+        "evidence": {"latest_defects": list(Defect.objects.filter(project=project)
+                                            .order_by("-id").values_list("code", flat=True)[:10]),
+                     "latest_executions": list(results.order_by("-id")
+                                               .values_list("testcase__code", flat=True)[:10])},
         "limitations": ["本报告只覆盖已执行/已查询到的数据；未执行项在风险与退出准则中显式列出",
                         "AI 判断与事实分离；所有数字来自数据库查询"],
     }
@@ -196,17 +303,21 @@ def build_test_plan(project) -> dict:
     except Exception:
         verdict = {}
 
-    def _junit_evidence(run) -> str:
+    def _level_evidence(run) -> str:
+        # 平台自执行（sut-run）与外部 JUnit 导入必须分开表述，避免把「平台跑的」写成「导入的」
+        if (run.source or "") == "sut-run":
+            cmd = ((run.report or {}).get("command") or "").strip() or "（未记录命令）"
+            return f"平台执行命令 {cmd}，{run.passed} 条通过"
         return f"导入 {run.total} 条 JUnit，通过 {run.passed}/失败 {run.failed}"
 
     levels = [
         {"level": "单元测试", "covered": bool(unit_run),
-         "evidence": _junit_evidence(unit_run) if unit_run
+         "evidence": _level_evidence(unit_run) if unit_run
          else "平台不执行 SUT 自身单测（缺口，见未完成任务 #6）",
          "approach": "开发侧产出 JUnit 报告，平台导入并统计（只消费，不执行）" if unit_run
          else "由开发侧负责；平台只消费其报告（未接入）"},
         {"level": "集成测试", "covered": bool(integ_run),
-         "evidence": _junit_evidence(integ_run) if integ_run
+         "evidence": _level_evidence(integ_run) if integ_run
          else "通过接口/协议适配间接覆盖；无独立集成测试编排",
          "approach": "接口链路 + JUnit 报告导入统计" if integ_run
          else "接口链路 + DB/队列检查（部分）"},

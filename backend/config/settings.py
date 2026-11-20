@@ -37,6 +37,7 @@ MIDDLEWARE = [
     "apps.core.middleware.ApiErrorMiddleware",
     "apps.core.middleware.TokenAuthMiddleware",
     "apps.core.isolation.ProjectIsolationMiddleware",
+    "apps.core.querycount.QueryCountMiddleware",
 ]
 ROOT_URLCONF = "config.urls"
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "DIRS": [], "APP_DIRS": True,

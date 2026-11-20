@@ -6,12 +6,16 @@ from apps.executions.flaky import compute_flaky
 from apps.traceability.services import build_matrix
 
 def build_project_report(project) -> dict:
+    from django.db.models import Count, Q
     results = (ExecutionResult.objects.filter(run__plan__project=project)
                .select_related("testcase").order_by("-created_at"))
-    total = results.count()
-    passed = results.filter(status="passed").count()
-    failed = results.filter(status="failed").count()
-    defects = project.defects.all()
+    stats = results.aggregate(
+        total=Count("id"),
+        passed=Count("id", filter=Q(status="passed")),
+        failed=Count("id", filter=Q(status="failed")))
+    total, passed, failed = stats["total"], stats["passed"], stats["failed"]
+    defect_rows = list(project.defects.values("severity", "status"))
+    defects_by_status = dict(Counter(r["status"] for r in defect_rows))
     matrix = build_matrix(project)
     recent = [{
         "result_id": r.id, "testcase_code": r.testcase.code, "testcase_title": r.testcase.title,
@@ -24,14 +28,14 @@ def build_project_report(project) -> dict:
         "counts": {
             "requirements": project.requirements.count(),
             "testcases": project.testcases.count(),
-            "defects": defects.count(),
+            "defects": len(defect_rows),
             "executions": total,
         },
         "executions": {
             "total": total, "passed": passed, "failed": failed,
             "pass_rate": (passed / total) if total else 0.0,
         },
-        "defects_by_status": dict(Counter(d.status for d in defects)),
+        "defects_by_status": defects_by_status,
         "coverage": matrix["coverage"],
         "orphan_defects": matrix["orphan_defects"],
         "recent_results": recent,
@@ -44,18 +48,27 @@ def build_trends(project, days: int = 14) -> dict:
     from datetime import timedelta
     from django.utils import timezone
     from apps.defects.models import Defect
+    from django.db.models import Count, Q
     today = timezone.localdate()
+    start = today - timedelta(days=days - 1)
+    by_day = {r["created_at__date"]: r for r in (
+        ExecutionResult.objects.filter(run__plan__project=project, created_at__date__gte=start)
+        .values("created_at__date").annotate(
+            total=Count("id"),
+            passed=Count("id", filter=Q(status="passed")),
+            failed=Count("id", filter=Q(status="failed"))))}
+    defect_by_day = {r["created_at__date"]: r["n"] for r in (
+        Defect.objects.filter(project=project, created_at__date__gte=start)
+        .values("created_at__date").annotate(n=Count("id")))}
     rows = []
     for offset in range(days - 1, -1, -1):
         day = today - timedelta(days=offset)
-        day_results = ExecutionResult.objects.filter(
-            run__plan__project=project, created_at__date=day)
-        total = day_results.count()
-        passed = day_results.filter(status="passed").count()
+        item = by_day.get(day, {})
+        total, passed = item.get("total", 0), item.get("passed", 0)
         rows.append({
             "date": day.isoformat(), "total": total, "passed": passed,
-            "failed": day_results.filter(status="failed").count(),
+            "failed": item.get("failed", 0),
             "pass_rate": round(passed / total, 4) if total else None,
-            "defects_created": Defect.objects.filter(project=project, created_at__date=day).count(),
+            "defects_created": defect_by_day.get(day, 0),
         })
     return {"days": rows}

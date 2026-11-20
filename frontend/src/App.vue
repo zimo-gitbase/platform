@@ -6,26 +6,26 @@
       <div class="brandrow">
         <div class="logo"><el-icon :size="19"><CircleCheckFilled /></el-icon></div>
         <div v-if="!collapsed" class="brandtext">
-          <div class="brand">智能测试平台</div>
-          <div class="brandsub">全流程质量闭环</div>
+          <div class="brand">{{ t('app.brand') }}</div>
+          <div class="brandsub">{{ t('app.brandsub') }}</div>
         </div>
-        <button class="collapse-btn" :title="collapsed ? '展开导航' : '收起导航'" @click="toggleCollapse">
+        <button class="collapse-btn" :title="collapsed ? t('app.expand') : t('app.collapse')" @click="toggleCollapse">
           <el-icon><component :is="collapsed ? Expand : Fold" /></el-icon>
         </button>
       </div>
 
       <!-- 项目切换：这是全局作用域，必须一眼看到 -->
       <div class="projectbox" v-if="!collapsed">
-        <div class="plabel">当前项目</div>
-        <el-select v-model="currentIdModel" placeholder="选择项目" class="pswitch" @change="onSwitch"
+        <div class="plabel">{{ t('app.currentProject') }}</div>
+        <el-select v-model="currentIdModel" :placeholder="t('app.selectProject')" class="pswitch" @change="onSwitch"
                    :disabled="!store.projects.length">
           <el-option v-for="p in store.projects" :key="p.id" :label="p.key + ' · ' + p.name" :value="p.id">
             <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
           </el-option>
         </el-select>
-        <div v-if="!store.projects.length" class="newproj hint">还没有项目，右侧工作台可创建</div>
+        <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
       </div>
-      <el-tooltip v-else :content="projectLabel || '未选择项目'" placement="right">
+      <el-tooltip v-else :content="projectLabel || t('app.noProject')" placement="right">
         <div class="raildot" :class="{ on: !!store.currentId }">{{ (store.currentProject?.key || '·').slice(0, 1) }}</div>
       </el-tooltip>
 
@@ -44,12 +44,12 @@
             </router-link>
           </el-tooltip>
         </template>
-        <p v-if="!cid && !collapsed" class="navhint">选择项目后，全部功能导航会亮起。</p>
+        <p v-if="!cid && !collapsed" class="navhint">{{ t('app.navHint') }}</p>
       </nav>
 
       <!-- 主流程：给新手一条可照抄的路径 -->
       <div class="flowcard" v-if="!collapsed">
-        <div class="flowtitle">主流程</div>
+        <div class="flowtitle">{{ t('app.flowTitle') }}</div>
         <ol class="flowstep">
           <li v-for="(s, i) in flowSteps" :key="s" :class="{ done: i === 0 }">
             <span class="fnum">{{ i + 1 }}</span>{{ s }}
@@ -70,13 +70,18 @@
           <span v-if="store.currentProject" class="crumbproj">{{ store.currentProject.key }} · {{ store.currentProject.name }}</span>
         </div>
         <div class="right">
-          <div class="health" :class="{ ok: store.healthOk }" :title="store.healthOk ? '后端服务正常' : '后端未连接，请先运行 sh start-dev.sh'">
+          <div class="langsw" :title="t('app.langSwitchTip')">
+            <button class="langbtn" :class="{ on: lang === 'zh' }" @click="setLang('zh')">中</button>
+            <span class="langsep">/</span>
+            <button class="langbtn" :class="{ on: lang === 'en' }" @click="setLang('en')">EN</button>
+          </div>
+          <div class="health" :class="{ ok: store.healthOk }" :title="store.healthOk ? t('app.healthOkTip') : t('app.healthDownTip')">
             <span class="dot"></span>
-            <span class="htext">{{ store.healthOk ? '服务正常' : '未连接' }}</span>
+            <span class="htext">{{ store.healthOk ? t('app.healthOk') : t('app.healthDown') }}</span>
           </div>
           <button class="ai-btn" @click="assistantOpen = true">
             <el-icon><MagicStick /></el-icon>
-            <span>AI 助手</span>
+            <span>{{ t('app.aiAssistant') }}</span>
           </button>
           <el-dropdown trigger="click" @command="onUserCommand">
             <button class="userbtn">
@@ -87,10 +92,10 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled>
-                  <span class="ddrole">Owner · 单人全权</span>
+                  <span class="ddrole">{{ t('app.owner') }}</span>
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
-                  <el-icon><SwitchButton /></el-icon> 退出登录
+                  <el-icon><SwitchButton /></el-icon> {{ t('app.logout') }}
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -116,6 +121,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
+import { t, lang, setLang } from './i18n'
 import AssistantDrawer from './components/AssistantDrawer.vue'
 import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, User, Document, Setting } from '@element-plus/icons-vue'
 
@@ -140,55 +146,60 @@ function toggleCollapse() {
 }
 
 const PID = computed(() => store.currentId || 0)
+// 导航项 label 全部走 t()：navGroups 是 computed，切换语言后自动重算（无需刷新）
 const navGroups = computed(() => [
   {
-    step: '1', title: '概览',
-    items: [{ label: '工作台', icon: Monitor, path: '/', tint: 'indigo' },
-            { label: '项目知识', icon: Notebook, path: `/knowledge/${PID.value}`, tint: 'violet' },
-            { label: '环境准备', icon: Tools, path: `/environment/${PID.value}`, tint: 'amber' },
-      { label: '项目成员', icon: User, path: `/members/${PID.value}`, tint: 'slate' }],
+    step: '1', title: t('nav.group.overview'),
+    items: [{ label: t('page.workbench'), icon: Monitor, path: '/', tint: 'indigo' },
+            { label: t('page.knowledge'), icon: Notebook, path: `/knowledge/${PID.value}`, tint: 'violet' },
+            { label: t('page.environment'), icon: Tools, path: `/environment/${PID.value}`, tint: 'amber' },
+      { label: t('page.members'), icon: User, path: `/members/${PID.value}`, tint: 'slate' }],
   },
   {
-    step: '2', title: '准备资产',
+    step: '2', title: t('nav.group.assets'),
     items: [
-      { label: '接口发现', icon: Connection, path: `/discovery/${PID.value}`, tint: 'cyan' },
-      { label: '元素库', icon: Grid, path: `/elements/${PID.value}`, tint: 'violet' },
-      { label: '数据工厂', icon: Coin, path: `/testdata/${PID.value}`, tint: 'amber' },
-      { label: '测试计划', icon: Tickets, path: `/plans/${PID.value}`, tint: 'sky' },
+      { label: t('page.discovery'), icon: Connection, path: `/discovery/${PID.value}`, tint: 'cyan' },
+      { label: t('page.elements'), icon: Grid, path: `/elements/${PID.value}`, tint: 'violet' },
+      { label: t('page.testdata'), icon: Coin, path: `/testdata/${PID.value}`, tint: 'amber' },
+      { label: t('page.plans'), icon: Tickets, path: `/plans/${PID.value}`, tint: 'sky' },
     ],
   },
   {
-    step: '3', title: '执行与验证',
+    step: '3', title: t('nav.group.execute'),
     items: [
-      { label: '全流程测试', icon: Promotion, path: `/pipeline/${PID.value}`, tint: 'indigo' },
-      { label: '安全扫描', icon: Lock, path: `/security/${PID.value}`, tint: 'rose' },
-      { label: '性能检查', icon: TrendCharts, path: `/perf/${PID.value}`, tint: 'amber' },
-      { label: '故障演练', icon: Warning, path: `/chaos/${PID.value}`, tint: 'orange' },
+      { label: t('page.pipeline'), icon: Promotion, path: `/pipeline/${PID.value}`, tint: 'indigo' },
+      { label: t('page.security'), icon: Lock, path: `/security/${PID.value}`, tint: 'rose' },
+      { label: t('page.perf'), icon: TrendCharts, path: `/perf/${PID.value}`, tint: 'amber' },
+      { label: t('page.chaos'), icon: Warning, path: `/chaos/${PID.value}`, tint: 'orange' },
     ],
   },
   {
-    step: '4', title: '质量结论',
+    step: '4', title: t('nav.group.conclusion'),
     items: [
-      { label: '追溯矩阵', icon: Share, path: `/matrix/${PID.value}`, tint: 'teal' },
-      { label: '测试报告', icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
-      { label: '能力自评', icon: Odometer, path: `/capability/${PID.value}`, tint: 'violet' },
-      { label: '效果基准', icon: DataLine, path: `/effectiveness/${PID.value}`, tint: 'blue' },
-      { label: 'ISO 过程', icon: Document, path: `/iso/${PID.value}`, tint: 'slate' },
-      { label: '运维', icon: Setting, path: `/maintenance/${PID.value}`, tint: 'amber' },
+      { label: t('page.matrix'), icon: Share, path: `/matrix/${PID.value}`, tint: 'teal' },
+      { label: t('page.report'), icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
+      { label: t('page.capability'), icon: Odometer, path: `/capability/${PID.value}`, tint: 'violet' },
+      { label: t('page.effectiveness'), icon: DataLine, path: `/effectiveness/${PID.value}`, tint: 'blue' },
+      { label: t('page.iso'), icon: Document, path: `/iso/${PID.value}`, tint: 'slate' },
+      { label: t('page.maintenance'), icon: Setting, path: `/maintenance/${PID.value}`, tint: 'amber' },
     ],
   },
 ])
-const flowSteps = ['导入需求', '生成用例', '生成代码', '执行与回归', '看报告定结论']
+const flowSteps = computed(() => [t('app.flow.1'), t('app.flow.2'), t('app.flow.3'), t('app.flow.4'), t('app.flow.5')])
 
+// 路径 → i18n key。页面名走 t()，所以顶栏面包屑随语言切换。
 const TITLES: Record<string, string> = {
-  '/': '工作台', '/discovery': '接口发现', '/elements': '元素库', '/testdata': '数据工厂',
-  '/plans': '测试计划', '/pipeline': '全流程测试', '/security': '安全扫描', '/perf': '性能检查',
-  '/chaos': '故障演练', '/matrix': '追溯矩阵', '/report': '测试报告',
-  '/knowledge': '项目知识', '/environment': '环境准备', '/capability': '能力自评', '/effectiveness': '效果基准', '/members': '项目成员', '/iso': 'ISO 过程', '/maintenance': '运维', '/requirement': '需求详情', '/testcase': '用例详情', '/defect': '缺陷详情', '/code': '代码编辑器',
+  '/': 'page.workbench', '/discovery': 'page.discovery', '/elements': 'page.elements', '/testdata': 'page.testdata',
+  '/plans': 'page.plans', '/pipeline': 'page.pipeline', '/security': 'page.security', '/perf': 'page.perf',
+  '/chaos': 'page.chaos', '/matrix': 'page.matrix', '/report': 'page.report',
+  '/knowledge': 'page.knowledge', '/environment': 'page.environment', '/capability': 'page.capability',
+  '/effectiveness': 'page.effectiveness', '/members': 'page.members', '/iso': 'page.iso',
+  '/maintenance': 'page.maintenance', '/requirement': 'page.requirement', '/testcase': 'page.testcase',
+  '/defect': 'page.defect', '/code': 'page.code',
 }
 const pageName = computed(() => {
   const key = '/' + (route.path.split('/')[1] || '')
-  return TITLES[key] || TITLES[route.path] || '工作台'
+  return t(TITLES[key] || TITLES[route.path] || 'page.workbench')
 })
 function isActive(path: string) {
   if (path === '/') return route.path === '/'
@@ -369,6 +380,19 @@ onMounted(async () => {
 .health.ok { color: var(--ok-ink); background: var(--ok-soft); }
 .health.ok .dot { background: var(--ok); animation: pulseDot 2.6s ease infinite; }
 .htext { font-weight: 500; }
+/* 语言切换：中 / EN，点击即时切换，不刷新页面 */
+.langsw {
+  display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px;
+  border-radius: 99px; background: rgba(120,120,128,.10); font-size: 11.5px;
+}
+.langbtn {
+  border: none; background: transparent; cursor: pointer; padding: 2px 5px; border-radius: 6px;
+  color: var(--ink-3); font-size: 11.5px; font-weight: 600; font-family: inherit;
+  transition: background .15s var(--ease), color .15s var(--ease);
+}
+.langbtn:hover { background: rgba(0,0,0,.05); color: var(--ink); }
+.langbtn.on { background: #fff; color: var(--brand-ink); box-shadow: 0 0 0 .5px rgba(60,60,67,.14); }
+.langsep { color: var(--ink-4); font-size: 10.5px; }
 .ai-btn {
   display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px;
   border-radius: 99px; border: none; cursor: pointer; font-size: 12.5px; font-weight: 590;

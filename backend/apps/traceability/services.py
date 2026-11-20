@@ -95,24 +95,53 @@ def trace_for_defect(defect) -> dict:
             "requirements": reqs, "testcases": cases}
 
 def build_matrix(project) -> dict:
+    """批量版：一次查询取全部需求/用例/缺陷链接，避免按需求逐条 N+1。"""
+    from collections import defaultdict
+
+    reqs = list(project.requirements.all().order_by("code").values(
+        "id", "code", "title", "current_version"))
+    case_map: dict[int, list[dict]] = defaultdict(list)
+    seen_case: dict[int, set[int]] = defaultdict(set)
+    for link in (RequirementCaseLink.objects.filter(requirement__project=project)
+                 .select_related("testcase")):
+        if link.testcase_id in seen_case[link.requirement_id]:
+            continue
+        seen_case[link.requirement_id].add(link.testcase_id)
+        c = link.testcase
+        case_map[link.requirement_id].append({
+            "id": c.id, "code": c.code, "title": c.title, "kind": c.kind,
+            "status": c.status, "version": c.current_version,
+            "linked_requirement_version": link.requirement_version})
+    defect_map: dict[int, list[dict]] = defaultdict(list)
+    seen_defect: dict[int, set[int]] = defaultdict(set)
+    for link in (RequirementDefectLink.objects.filter(requirement__project=project)
+                 .select_related("defect")):
+        if link.defect_id in seen_defect[link.requirement_id]:
+            continue
+        seen_defect[link.requirement_id].add(link.defect_id)
+        d = link.defect
+        defect_map[link.requirement_id].append({
+            "id": d.id, "code": d.code, "title": d.title, "status": d.status,
+            "requirement_version": link.requirement_version})
     rows = []
-    for req in project.requirements.all().order_by("code"):
-        trace = trace_for_requirement(req)
-        rows.append({"requirement": {"id": req.id, "code": req.code, "title": req.title,
-                                     "version": req.current_version},
-                     "testcase_count": len(trace["testcases"]),
-                     "defect_count": len(trace["defects"]),
-                     "testcases": trace["testcases"], "defects": trace["defects"],
-                     "covered": len(trace["testcases"]) > 0})
-    orphan_defects = []
-    for defect in project.defects.all():
-        if not defect.requirement_links.exists():
-            orphan_defects.append({"id": defect.id, "code": defect.code, "title": defect.title})
+    for req in reqs:
+        cases = case_map.get(req["id"], [])
+        defects = defect_map.get(req["id"], [])
+        rows.append({"requirement": {"id": req["id"], "code": req["code"],
+                                     "title": req["title"], "version": req["current_version"]},
+                     "testcase_count": len(cases), "defect_count": len(defects),
+                     "testcases": cases, "defects": defects,
+                     "covered": len(cases) > 0})
+    linked_defect_ids = set(RequirementDefectLink.objects.filter(
+        requirement__project=project).values_list("defect_id", flat=True))
+    orphan_defects = list(project.defects.exclude(id__in=linked_defect_ids)
+                          .values("id", "code", "title"))
     total = len(rows)
     covered = sum(1 for r in rows if r["covered"])
     return {"rows": rows, "orphan_defects": orphan_defects,
             "coverage": {"requirements": total, "covered": covered,
                          "rate": (covered / total) if total else 0.0}}
+
 
 def build_matrix_csv(project) -> str:
     """用 build_matrix 的数据产出 CSV 文本（csv 模块写，逗号/换行自动加引号转义）。"""

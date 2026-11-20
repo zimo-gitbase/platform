@@ -97,7 +97,7 @@ def historical_defect_recall(project) -> dict:
         stat["assertion_backed"] += int(assertion)
         stat["executed"] += int(executed)
         stat["has_artifact"] += int(has_artifact)
-        rows.append({"code": defect.code, "title": defect.title, "severity": defect.severity,
+        rows.append({"id": defect.id, "code": defect.code, "title": defect.title, "severity": defect.severity,
                      "status": defect.status, "group": g, "cases": [c.code for c in cases],
                      "with_case": with_case, "assertion_backed": assertion,
                      "has_artifact": has_artifact, "executed": executed})

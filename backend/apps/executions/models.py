@@ -59,3 +59,31 @@ class TestLevelRun(TimeStampedModel):
     duration_ms = models.PositiveIntegerField(default=0)
     report = models.JSONField(default=dict, blank=True)  # 套件/失败明细/用例状态（有上限）
     created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)
+
+
+class AppiumDevice(TimeStampedModel):
+    """Appium 设备池里的一台设备（一个 Appium Server 上的一台真机/模拟器）。
+
+    project 为空 = 全局设备（所有项目可租）；不为空 = 项目私有设备。
+    租约：status=busy 时 lease_until 到期即视为可被重新租用（进程崩溃也不会永久占死）。
+    """
+    STATUS = [("idle", "空闲"), ("busy", "占用"), ("offline", "离线")]
+    project = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.CASCADE,
+                                related_name="appium_devices")
+    name = models.CharField(max_length=120)
+    appium_url = models.CharField(max_length=500)
+    platform = models.CharField(max_length=40)  # android / ios / windows / macos
+    capabilities = models.JSONField(default=dict, blank=True)
+    status = models.CharField(max_length=20, choices=STATUS, default="idle")
+    lease_until = models.DateTimeField(null=True, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey("auth.User", null=True, blank=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["appium_url", "name"],
+                                               name="uniq_appium_device_url_name")]
+        indexes = [models.Index(fields=["project", "platform", "status"],
+                                name="idx_appium_device_pool")]
+
+    def __str__(self) -> str:
+        return f"{self.name}@{self.appium_url}({self.status})"

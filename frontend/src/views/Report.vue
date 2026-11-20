@@ -1,13 +1,13 @@
 <template>
   <div v-if="r">
-    <PageHeader :crumb="'质量结论 · ' + r.project.key" :title="'测试报告 · ' + r.project.name"
-      sub="数据来自真实执行记录聚合，每条结果都带冻结的需求版本快照。先看结论，再看趋势，最后下钻到用例。">
-      <el-button :loading="stdBusy" @click="downloadStandard"><el-icon><Document /></el-icon>ISO 29119 报告</el-button>
-      <el-button :loading="gateBusy" @click="checkGate"><el-icon><CircleCheck /></el-icon>门禁检查</el-button>
-      <el-button type="warning" :loading="releaseBusy" @click="makeRelease"><el-icon><Promotion /></el-icon>发布判断</el-button>
-      <el-button :loading="planLoading" @click="openPlan"><el-icon><MagicStick /></el-icon>AI 覆盖计划</el-button>
-      <el-button @click="$router.push('/matrix/' + r.project.id)"><el-icon><Share /></el-icon>追溯矩阵</el-button>
-      <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>全流程测试</el-button>
+    <PageHeader :crumb="t('report.crumb') + ' · ' + r.project.key" :title="t('report.title') + ' · ' + r.project.name"
+      :sub="t('report.sub')">
+      <el-button :loading="stdBusy" @click="downloadStandard"><el-icon><Document /></el-icon>{{ t('report.isoButton') }}</el-button>
+      <el-button :loading="gateBusy" @click="checkGate"><el-icon><CircleCheck /></el-icon>{{ t('report.gateCheck') }}</el-button>
+      <el-button type="warning" :loading="releaseBusy" @click="makeRelease"><el-icon><Promotion /></el-icon>{{ t('report.releaseJudge') }}</el-button>
+      <el-button :loading="planLoading" @click="openPlan"><el-icon><MagicStick /></el-icon>{{ t('report.aiPlan') }}</el-button>
+      <el-button @click="$router.push('/matrix/' + r.project.id)"><el-icon><Share /></el-icon>{{ t('report.matrix') }}</el-button>
+      <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>{{ t('report.pipeline') }}</el-button>
     </PageHeader>
 
     <!-- 一眼看到结论 -->
@@ -43,8 +43,9 @@
     </div>
 
     <div class="cols">
-      <div class="panel">
-        <div class="panel-head"><div class="left"><span class="panel-title">执行与覆盖</span></div></div>
+      <!-- 锚点：效果基准缺口表的「编号」链接跳到 /report/:pid#defects，落在这里的缺陷分布 -->
+      <div class="panel" id="defects">
+        <div class="panel-head"><div class="left"><span class="panel-title">执行与覆盖</span><span class="section-sub">{{ t('report.defectsAnchorTip') }}</span></div></div>
         <div class="bars">
           <div class="barrow">
             <div class="blabel"><span>执行通过率</span><b>{{ Math.round(r.executions.pass_rate * 100) }}%</b></div>
@@ -253,9 +254,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
+import { t } from '../i18n'
 import { statusType, statusLabel, fmtTime } from '../status'
 import PageHeader from '../components/PageHeader.vue'
 import { Share, Promotion, CircleCheck, WarningFilled, InfoFilled } from '@element-plus/icons-vue'
@@ -329,6 +331,9 @@ async function saveGateSchedule() {
     gateSched.value = { ...gateSched.value, ...r }
   } catch (e: any) { alert(e.message) } finally { schedBusy.value = false }
 }
+function scrollToDefects() {
+  document.getElementById('defects')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 async function loadTasks() {
   try { taskChecks.value = (await api.taskChecks(Number(route.params.projectId))).checks || [] } catch { taskChecks.value = [] }
 }
@@ -376,6 +381,14 @@ async function openPlan() {
 onMounted(async () => {
   r.value = await api.report(Number(route.params.projectId))
   await loadSchedule(); await loadTasks()
+  // 从「效果基准」缺口表下钻过来时会带 #defects：数据渲染完再滚动到缺陷分布。
+  // 报告页图表/表格是异步撑高的，一次滚动可能落在还很短页面上，因此补两次定位。
+  if (route.hash === '#defects') {
+    await nextTick()
+    scrollToDefects()
+    window.setTimeout(scrollToDefects, 300)
+    window.setTimeout(scrollToDefects, 900)
+  }
 })
 </script>
 
@@ -392,6 +405,7 @@ onMounted(async () => {
 .v-title { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .v-desc { font-size: 12.8px; color: var(--ink-2); margin-top: 2px; line-height: 1.6; }
 
+#defects { scroll-margin-top: 66px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; margin-top: 18px; align-items: start; }
 @media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 
