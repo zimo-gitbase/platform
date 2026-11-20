@@ -1,11 +1,43 @@
 """测试报告聚合：执行统计、通过率、缺陷分布、覆盖率、最近结果。"""
 from __future__ import annotations
+
+import os
 from collections import Counter
+
+from django.core.cache import cache
+
 from apps.executions.models import ExecutionResult
 from apps.executions.flaky import compute_flaky
+from apps.projects.standards import data_version, _wire_cache_invalidation
 from apps.traceability.services import build_matrix
 
-def build_project_report(project) -> dict:
+REPORT_CACHE_PREFIX = "exec-report:"
+
+
+def _cache_ttl() -> int:
+    try:
+        return max(0, int(os.environ.get("PLATFORM_REPORT_CACHE_TTL", "60")))
+    except (TypeError, ValueError):
+        return 60
+
+
+def build_project_report(project, use_cache: bool = True) -> dict:
+    """项目报告：默认 60s 缓存；数据写入由 standards 的信号版本号立即失效。"""
+    _wire_cache_invalidation()
+    ttl = _cache_ttl()
+    stamp = project.updated_at.isoformat() if getattr(project, "updated_at", None) else ""
+    key = f"{REPORT_CACHE_PREFIX}{project.pk}:{data_version()}:{stamp}" if (use_cache and ttl > 0) else ""
+    if key:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+    report = _build_project_report(project)
+    if key:
+        cache.set(key, report, ttl)
+    return report
+
+
+def _build_project_report(project) -> dict:
     from django.db.models import Count, Q
     results = (ExecutionResult.objects.filter(run__plan__project=project)
                .select_related("testcase").order_by("-created_at"))

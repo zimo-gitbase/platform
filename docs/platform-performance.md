@@ -276,3 +276,32 @@ DB_ENGINE=sqlite .venv/bin/python manage.py test tests.test_report_perf  # 12 �
 - 8 并发 / 8s 实测：`/report/` p95 **3095.8ms → 391.4ms**（RPS 19.4 → 22.7，错误 0）；
   `/standard-report` p95 **15.3ms**（缓存开启，冷启动 21 条 SQL）。
 - 仍待：生成 5000+ 用例的大仓库压测、多项目并发、报告结果二级缓存。
+
+
+## 大仓库 + 多项目并发 + 二级缓存（2026-11-21）
+
+造数：
+```
+manage.py seed_loadtest --cases 5200 --requirements 520 --executions 2500 --defects 500 --clean
+# 项目 LOADTEST：520 需求 / 5200 用例 / 2500 执行 / 500 缺陷（造数 0.7s）
+```
+
+冷缓存（`PLATFORM_REPORT_CACHE_TTL=0`）：
+| 场景 | 结果 |
+|---|---|
+| 单请求查询数 | **13 条 SQL** |
+| 单请求耗时 | 139ms |
+| 4 并发 | 757ms/请求，5.2 rps（Python 聚合受 GIL 串行） |
+| 8 并发 | p95 3.26s，2.6 rps |
+
+命中缓存（TTL=60s，先预热一次），**两个项目并发**（LOADTEST + 项目2，8 并发 / 8s）：
+| 路径 | 请求 | 平均 | p95 | RPS | 错误 |
+|---|---|---|---|---|---|
+| /api/projects/6/report/（5200 用例） | 1540 | 21.0ms | 26.3ms | 192 | 0 |
+| /api/projects/2/report/（331 用例） | 1539 | 20.6ms | 25.2ms | 192 | 0 |
+| 合计 | 3079 | — | 25.8ms | 384 | 0 |
+
+结论：
+- 二级缓存（`PLATFORM_REPORT_CACHE_TTL`，默认 60s；写库信号立即失效）把稳态 p95 从 3.2s 压到 ~26ms；
+- 冷启动仍是 139ms/请求、并发下受 GIL 限制；要彻底解决需把重聚合拆到后台/物化，或改用进程池；
+- 大仓库压测已建立基线，后续改动用同一命令复测。
