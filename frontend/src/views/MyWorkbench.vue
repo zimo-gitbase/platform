@@ -164,7 +164,7 @@
             </div>
             <el-tabs v-model="tab">
               <el-tab-pane :label="'需求 ' + (overview?.requirements.length ?? 0)" name="req">
-                <el-table :data="filteredRequirements" size="small">
+                <el-table :data="pagedRequirements" size="small">
                   <el-table-column prop="code" label="编号" width="136">
                     <template #default="s">
                       <EntityRef type="requirement" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
@@ -175,6 +175,11 @@
                   <el-table-column label="状态" width="104"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
                   <el-table-column label="" width="86" align="right"><template #default="s"><el-button size="small" text type="primary" @click="$router.push('/requirement/' + s.row.id)">查看</el-button></template></el-table-column>
                 </el-table>
+                <div class="asset-pager" v-if="filteredRequirements.length > PAGE_SIZE">
+                  <span class="pager-total">共 {{ filteredRequirements.length }} 条</span>
+                  <el-pagination background layout="prev, pager, next" :total="filteredRequirements.length"
+                                 :page-size="PAGE_SIZE" v-model:current-page="assetPage" />
+                </div>
                 <div v-if="!filteredRequirements.length" class="empty">
                   <div class="art"><el-icon :size="22"><Document /></el-icon></div>
                   <div class="t">还没有需求</div>
@@ -182,7 +187,7 @@
                 </div>
               </el-tab-pane>
               <el-tab-pane :label="'用例 ' + (overview?.testcases.length ?? 0)" name="case">
-                <el-table :data="filteredTestcases" size="small">
+                <el-table :data="pagedTestcases" size="small">
                   <el-table-column prop="code" label="编号" width="136">
                     <template #default="s">
                       <EntityRef type="testcase" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
@@ -194,6 +199,11 @@
                   <el-table-column label="状态" width="104"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
                   <el-table-column label="" width="86" align="right"><template #default="s"><el-button size="small" text type="primary" @click="$router.push('/testcase/' + s.row.id)">查看</el-button></template></el-table-column>
                 </el-table>
+                <div class="asset-pager" v-if="filteredTestcases.length > PAGE_SIZE">
+                  <span class="pager-total">共 {{ filteredTestcases.length }} 条</span>
+                  <el-pagination background layout="prev, pager, next" :total="filteredTestcases.length"
+                                 :page-size="PAGE_SIZE" v-model:current-page="assetPage" />
+                </div>
                 <div v-if="!filteredTestcases.length" class="empty">
                   <div class="art"><el-icon :size="22"><Tickets /></el-icon></div>
                   <div class="t">还没有用例</div>
@@ -201,7 +211,7 @@
                 </div>
               </el-tab-pane>
               <el-tab-pane :label="'BUG ' + (overview?.defects.length ?? 0)" name="bug">
-                <el-table :data="filteredDefects" size="small">
+                <el-table :data="pagedDefects" size="small">
                   <el-table-column prop="code" label="编号" width="136">
                     <template #default="s">
                       <EntityRef type="defect" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
@@ -360,6 +370,8 @@ const overview = ref<any>(null); const report = ref<any>(null)
 const counts = ref<Record<number, any>>({}); const tab = ref('req')
 const assetQuery = ref('')
 const onlyOpenBugs = ref(false)
+const PAGE_SIZE = 30
+const assetPage = ref(1)
 const filteredRequirements = computed(() => {
   const list = overview.value?.requirements || []
   const q = assetQuery.value.trim().toLowerCase()
@@ -378,6 +390,11 @@ const filteredDefects = computed(() => {
   const q = assetQuery.value.trim().toLowerCase()
   return q ? list.filter((x: any) => (x.code + ' ' + x.title).toLowerCase().includes(q)) : list
 })
+const pageSlice = (list: any[]) => list.slice((assetPage.value - 1) * PAGE_SIZE, assetPage.value * PAGE_SIZE)
+const pagedRequirements = computed(() => pageSlice(filteredRequirements.value))
+const pagedTestcases = computed(() => pageSlice(filteredTestcases.value))
+const pagedDefects = computed(() => pageSlice(filteredDefects.value))
+watch([assetQuery, onlyOpenBugs, tab], () => { assetPage.value = 1 })
 const projDlg = ref(false); const caseDlg = ref(false); const importDlg = ref(false)
 const pName = ref(''); const pKey = ref(''); const pMsg = ref(''); const pErr = ref(false)
 const cTitle = ref(''); const cKind = ref('api'); const cReq = ref<any>(null); const cMsg = ref(''); const cErr = ref(false)
@@ -413,9 +430,24 @@ function go(prefix: string) { if (store.currentId) router.push(prefix + store.cu
 async function loadCurrent() {
   if (!store.currentId) { overview.value = null; report.value = null; return }
   const id = store.currentId
-  const [rq, tc, df, rp] = await Promise.all([api.listRequirements(id), api.listTestcases(id), api.listDefects(id), api.report(id)])
-  overview.value = { requirements: rq.requirements, testcases: tc.testcases, defects: df.defects }
+  async function fetchAll(kind: 'testcases' | 'defects') {
+    const rows: any[] = []
+    let offset = 0
+    const fn = kind === 'testcases' ? api.listTestcases : api.listDefects
+    for (let guard = 0; guard < 50; guard++) {
+      const page: any = await fn(id, { limit: 200, offset })
+      rows.push(...(page[kind] || []))
+      if (!page.has_more) break
+      offset += 200
+    }
+    return rows
+  }
+  const [rq, tcRows, dfRows, rp] = await Promise.all([
+    api.listRequirements(id), fetchAll('testcases'), fetchAll('defects'), api.report(id),
+  ])
+  overview.value = { requirements: rq.requirements, testcases: tcRows, defects: dfRows }
   report.value = rp
+  assetPage.value = 1
 }
 async function loadCounts() {
   for (const p of store.projects) {
@@ -599,6 +631,8 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 .pname { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 .pkey { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 .pactions { display: flex; gap: 8px; flex-wrap: wrap; }
+.asset-pager { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 10px 4px 2px; }
+.pager-total { font-size: 12px; color: var(--ink-3); }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 18px; margin-top: 18px; align-items: start; }
 .col-main, .col-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }

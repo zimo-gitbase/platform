@@ -1,5 +1,10 @@
 // 平台 API 客户端：所有页面共用，接口契约见 backend/config/urls.py
 const base = ''
+function toQuery(params: Record<string, any> = {}): string {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') q.set(k, String(v))
+  const s = q.toString(); return s ? `?${s}` : ''
+}
 export function getToken() { return localStorage.getItem('platform_token') || '' }
 
 export async function fetchPageShot(pid: number, pageId: number): Promise<string> {
@@ -206,8 +211,10 @@ export const api = {
   report: (pid: number) => req(`/api/projects/${pid}/report/`),
   health: () => req('/api/health/'),
   listRequirements: (pid: number) => req(`/api/projects/${pid}/requirements/`),
-  listTestcases: (pid: number) => req(`/api/projects/${pid}/testcases/`),
-  listDefects: (pid: number) => req(`/api/projects/${pid}/defects/`),
+  listTestcases: (pid: number, params: Record<string, any> = {}) =>
+    req(`/api/projects/${pid}/testcases/${toQuery(params)}`),
+  listDefects: (pid: number, params: Record<string, any> = {}) =>
+    req(`/api/projects/${pid}/defects/${toQuery(params)}`),
   listPipelineRuns: (pid: number) => req(`/api/projects/${pid}/pipeline-runs`),
   createPipelineRun: (pid: number, body: any) => req(`/api/projects/${pid}/pipeline-runs`, { method: 'POST', body: JSON.stringify(body) }),
   pipelineRun: (id: number) => req(`/api/pipeline-runs/${id}`),
