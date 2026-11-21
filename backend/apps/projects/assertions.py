@@ -12,6 +12,250 @@ from __future__ import annotations
 import re
 
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+# ---------------------------------------------------------------------------
+# Dialect detection & identifier quoting
+# ---------------------------------------------------------------------------
+
+def detect_db_dialect(dsn: str) -> str:
+    """Infer DB dialect from DSN prefix. Returns 'postgresql', 'mysql', or 'sqlite'."""
+    if not dsn:
+        return "sqlite"
+    s = str(dsn).lower().lstrip()
+    if s.startswith(("postgresql", "postgres")):
+        return "postgresql"
+    if s.startswith("mysql"):
+        return "mysql"
+    return "sqlite"
+
+
+def quote_identifier(name: str, dialect: str) -> str:
+    """Quote a SQL identifier according to dialect conventions."""
+    if dialect == "mysql":
+        return f"`{name}`"
+    return f'"{name}"'
+
+
+# ---------------------------------------------------------------------------
+# Real constraint metadata
+# ---------------------------------------------------------------------------
+
+def fetch_real_constraints(dsn: str, table_name: str, dialect: str | None = None) -> dict:
+    """
+    Query the real DB for constraint metadata.
+
+    Returns:
+        {"unique_cols": [...], "notnull_cols": [...], "pk_cols": [...]}
+    Gracefully returns empty dict on any error or empty/None dsn.
+    """
+    empty: dict = {"unique_cols": [], "notnull_cols": [], "pk_cols": []}
+    if not dsn or not table_name:
+        return empty
+    if dialect is None:
+        dialect = detect_db_dialect(dsn)
+    try:
+        if dialect == "sqlite":
+            return _fetch_sqlite_constraints(dsn, table_name)
+        return _fetch_infschema_constraints(dsn, table_name, dialect)
+    except Exception:  # noqa: BLE001
+        return empty
+
+
+def _fetch_sqlite_constraints(dsn: str, table_name: str) -> dict:
+    import sqlite3
+    # Strip sqlite:/// prefix if present
+    path = dsn
+    for prefix in ("sqlite:///", "sqlite://"):
+        if path.lower().startswith(prefix):
+            path = path[len(prefix):]
+            break
+    con = sqlite3.connect(path)
+    try:
+        rows = con.execute(f"PRAGMA table_info({table_name})").fetchall()
+        # columns: cid, name, type, notnull, dflt_value, pk
+        unique_cols: list[str] = []
+        notnull_cols: list[str] = []
+        pk_cols: list[str] = []
+        for row in rows:
+            cname = row[1]
+            notnull = row[3]
+            pk = row[5]
+            if pk:
+                pk_cols.append(cname)
+                notnull_cols.append(cname)
+            elif notnull:
+                notnull_cols.append(cname)
+        # SQLite UNIQUE indexes
+        idx_rows = con.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
+            (table_name,),
+        ).fetchall()
+        for (idx_name,) in idx_rows:
+            info = con.execute(f"PRAGMA index_info({idx_name})").fetchall()
+            is_unique = con.execute(
+                "SELECT \"unique\" FROM pragma_index_list(?) WHERE name=?",
+                (table_name, idx_name),
+            ).fetchone()
+            if is_unique and is_unique[0]:
+                for irow in info:
+                    col = irow[2]
+                    if col not in unique_cols:
+                        unique_cols.append(col)
+        return {"unique_cols": unique_cols, "notnull_cols": notnull_cols, "pk_cols": pk_cols}
+    finally:
+        con.close()
+
+
+def _fetch_infschema_constraints(dsn: str, table_name: str, dialect: str) -> dict:
+    """Fetch constraints for PostgreSQL or MySQL via information_schema."""
+    try:
+        import sqlalchemy
+        engine = sqlalchemy.create_engine(dsn)
+    except Exception:  # noqa: BLE001
+        return {"unique_cols": [], "notnull_cols": [], "pk_cols": []}
+
+    unique_cols: list[str] = []
+    notnull_cols: list[str] = []
+    pk_cols: list[str] = []
+    try:
+        with engine.connect() as conn:
+            if dialect == "postgresql":
+                sql = (
+                    "SELECT kcu.column_name, tc.constraint_type "
+                    "FROM information_schema.table_constraints tc "
+                    "JOIN information_schema.constraint_column_usage kcu "
+                    "  USING(constraint_name, table_schema, table_name) "
+                    f"WHERE tc.table_name = '{table_name}'"
+                )
+            else:  # mysql
+                sql = (
+                    "SELECT kcu.column_name, tc.constraint_type "
+                    "FROM information_schema.table_constraints tc "
+                    "JOIN information_schema.key_column_usage kcu "
+                    "  ON tc.constraint_name = kcu.constraint_name "
+                    "  AND tc.table_schema = kcu.table_schema "
+                    "  AND tc.table_name = kcu.table_name "
+                    f"WHERE tc.table_name = '{table_name}'"
+                )
+            rows = conn.execute(sqlalchemy.text(sql)).fetchall()
+            for row in rows:
+                col, ctype = row[0], (row[1] or "").upper()
+                if ctype == "PRIMARY KEY":
+                    if col not in pk_cols:
+                        pk_cols.append(col)
+                    if col not in notnull_cols:
+                        notnull_cols.append(col)
+                elif ctype == "UNIQUE":
+                    if col not in unique_cols:
+                        unique_cols.append(col)
+
+            # notnull: query columns table
+            nn_sql = (
+                "SELECT column_name FROM information_schema.columns "
+                f"WHERE table_name = '{table_name}' AND is_nullable = 'NO'"
+            )
+            nn_rows = conn.execute(sqlalchemy.text(nn_sql)).fetchall()
+            for row in nn_rows:
+                col = row[0]
+                if col not in notnull_cols:
+                    notnull_cols.append(col)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        engine.dispose()
+
+    return {"unique_cols": unique_cols, "notnull_cols": notnull_cols, "pk_cols": pk_cols}
+
+
+# ---------------------------------------------------------------------------
+# FK orphan invariants
+# ---------------------------------------------------------------------------
+
+def generate_fk_invariants(dsn: str, table_name: str, dialect: str | None = None) -> list[str]:
+    """
+    Return a list of SQL assertions (expect=empty) for FK orphan checks.
+    Each SQL: SELECT COUNT(*) FROM child WHERE fk_col IS NOT NULL AND fk_col NOT IN (SELECT pk FROM parent)
+    Returns [] on any error or missing dsn.
+    """
+    if not dsn or not table_name:
+        return []
+    if dialect is None:
+        dialect = detect_db_dialect(dsn)
+    try:
+        if dialect == "sqlite":
+            return _fk_invariants_sqlite(dsn, table_name)
+        return _fk_invariants_infschema(dsn, table_name, dialect)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _fk_invariants_sqlite(dsn: str, table_name: str) -> list[str]:
+    import sqlite3
+    path = dsn
+    for prefix in ("sqlite:///", "sqlite://"):
+        if path.lower().startswith(prefix):
+            path = path[len(prefix):]
+            break
+    con = sqlite3.connect(path)
+    try:
+        # PRAGMA foreign_key_list returns: id, seq, table, from, to, on_update, on_delete, match
+        rows = con.execute(f"PRAGMA foreign_key_list({table_name})").fetchall()
+        sqls = []
+        for row in rows:
+            fk_col = row[3]      # from col in child
+            parent_table = row[2]
+            pk_col = row[4] or "id"  # to col in parent
+            sql = (
+                f"SELECT COUNT(*) FROM {table_name} "
+                f"WHERE {fk_col} IS NOT NULL "
+                f"AND {fk_col} NOT IN (SELECT {pk_col} FROM {parent_table})"
+            )
+            sqls.append(sql)
+        return sqls
+    finally:
+        con.close()
+
+
+def _fk_invariants_infschema(dsn: str, table_name: str, dialect: str) -> list[str]:
+    try:
+        import sqlalchemy
+        engine = sqlalchemy.create_engine(dsn)
+    except Exception:  # noqa: BLE001
+        return []
+    sqls = []
+    try:
+        with engine.connect() as conn:
+            sql = (
+                "SELECT kcu.column_name, kcu.referenced_table_name, kcu.referenced_column_name "
+                "FROM information_schema.key_column_usage kcu "
+                "JOIN information_schema.table_constraints tc "
+                "  ON tc.constraint_name = kcu.constraint_name "
+                "  AND tc.table_schema = kcu.table_schema "
+                "  AND tc.table_name = kcu.table_name "
+                f"WHERE tc.table_name = '{table_name}' "
+                "AND tc.constraint_type = 'FOREIGN KEY' "
+                "AND kcu.referenced_table_name IS NOT NULL"
+            )
+            rows = conn.execute(sqlalchemy.text(sql)).fetchall()
+            for row in rows:
+                fk_col, parent_table, pk_col = row[0], row[1], row[2] or "id"
+                q = quote_identifier
+                child_q = q(table_name, dialect)
+                fk_q = q(fk_col, dialect)
+                parent_q = q(parent_table, dialect)
+                pk_q = q(pk_col, dialect)
+                s = (
+                    f"SELECT COUNT(*) FROM {child_q} "
+                    f"WHERE {fk_q} IS NOT NULL "
+                    f"AND {fk_q} NOT IN (SELECT {pk_q} FROM {parent_q})"
+                )
+                sqls.append(s)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        engine.dispose()
+    return sqls
 NUMERIC_HINTS = ("amount", "price", "quantity", "qty", "count", "total", "balance",
                  "score", "stock", "num", "fee", "cost", "weight")
 TEXT_REQUIRED_HINTS = ("name", "title", "email", "phone", "code", "username", "nickname", "slug")
@@ -184,7 +428,16 @@ def llm_candidates(project, requirement_text: str, tables: list[dict], *, limit:
     return out, f"AI 生成 {len(out)} 条（含被校验丢弃的）"
 
 
-def generate(project, *, case=None, requirement=None, use_llm: bool = True, limit: int = 120) -> dict:
+def generate(
+    project,
+    *,
+    case=None,
+    requirement=None,
+    use_llm: bool = True,
+    limit: int = 120,
+    dialect: str | None = None,
+    dsn: str | None = None,
+) -> dict:
     from apps.projects.models import ProjectKnowledge
     snap = ProjectKnowledge.objects.filter(project=project).first()
     sections = (snap.sections or {}) if snap else {}
@@ -194,7 +447,55 @@ def generate(project, *, case=None, requirement=None, use_llm: bool = True, limi
         return {"candidates": [], "tables": 0,
                 "notes": ["知识库没有数据模型：先在项目知识页重建知识库，或配置数据库 DSN/代码路径"]}
 
+    # Resolve DSN & dialect
+    if dsn is None:
+        dsn = getattr(project, "db_url", None) or ""
+    resolved_dialect = dialect or detect_db_dialect(dsn)
+
     candidates = table_candidates(tables, limit=limit)
+
+    # Augment schema-based candidates with real constraint metadata when DSN available
+    if dsn:
+        for table in tables:
+            tname = str(table.get("name") or "")
+            if not _table_ok(tname):
+                continue
+            real = fetch_real_constraints(dsn, tname, resolved_dialect)
+            # Add NOT NULL assertions for columns identified as notnull by real DB metadata
+            notnull_cols = set(real.get("notnull_cols") or [])
+            pk_cols = set(real.get("pk_cols") or [])
+            for col in notnull_cols - pk_cols:  # pk already covered above
+                q = quote_identifier(col, resolved_dialect)
+                tq = quote_identifier(tname, resolved_dialect)
+                candidates.append({
+                    "kind": "db", "table": tname, "column": col,
+                    "title": f"{tname}.{col} NOT NULL (real constraint)",
+                    "sql": f"SELECT * FROM {tname} WHERE {col} IS NULL LIMIT 5",
+                    "expect": "empty", "confidence": 0.95, "source": "real_constraint",
+                    "rationale": "来自真实 DB 约束元数据：NOT NULL",
+                })
+            # Add UNIQUE assertions for unique columns
+            for col in (real.get("unique_cols") or []):
+                q = quote_identifier(col, resolved_dialect)
+                candidates.append({
+                    "kind": "db", "table": tname, "column": col,
+                    "title": f"{tname}.{col} UNIQUE (real constraint)",
+                    "sql": (f"SELECT {col}, COUNT(*) AS n FROM {tname} "
+                            f"GROUP BY {col} HAVING COUNT(*) > 1 LIMIT 5"),
+                    "expect": "empty", "confidence": 0.95, "source": "real_constraint",
+                    "rationale": "来自真实 DB 约束元数据：UNIQUE",
+                })
+            # FK orphan invariants
+            fk_sqls = generate_fk_invariants(dsn, tname, resolved_dialect)
+            for sql in fk_sqls:
+                candidates.append({
+                    "kind": "db", "table": tname,
+                    "title": f"{tname} FK 孤儿检查",
+                    "sql": sql,
+                    "expect": "empty", "confidence": 0.9, "source": "fk_invariant",
+                    "rationale": "跨表外键孤儿检查：子表中引用不存在父表记录",
+                })
+
     text_parts = []
     if requirement is not None:
         v = requirement.versions.order_by("-version_no").first()
@@ -224,6 +525,8 @@ def generate(project, *, case=None, requirement=None, use_llm: bool = True, limi
     summary = {
         "tables": len(tables),
         "rule_count": sum(1 for c in unique if c.get("source") == "schema"),
+        "real_constraint_count": sum(1 for c in unique if c.get("source") == "real_constraint"),
+        "fk_invariant_count": sum(1 for c in unique if c.get("source") == "fk_invariant"),
         "llm_count": sum(1 for c in unique if c.get("source") == "llm" and c.get("kind") == "db"),
         "rejected_count": sum(1 for c in unique if c.get("kind") == "rejected"),
     }

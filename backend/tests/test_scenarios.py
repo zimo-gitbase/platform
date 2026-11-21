@@ -52,3 +52,76 @@ class ScenarioTest(DjangoTestCase):
         r = Client().get(f"/api/projects/{self.project.id}/scenarios/generate")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(len(r.json()["cases"]), 1)
+
+
+# ---------------------------------------------------------------------------
+# New tests for Task 10 enhancements
+# ---------------------------------------------------------------------------
+
+from apps.projects.scenarios import replace_resource_ids, generate_scenarios
+
+
+FLOW_NO_APIS = {
+    "name": "订单审批流",
+    "entity": "orders",
+    "states": ["待审批", "已审批", "已拒绝"],
+    "transitions": [
+        {"from": "待审批", "to": "已审批", "action": "审批通过"},   # no "api" key
+        {"from": "待审批", "to": "已拒绝", "action": "审批拒绝"},   # no "api" key
+    ],
+    "apis": [],
+    "risks": [],
+    "source": "rule",
+}
+
+
+class ScenarioNoApisTest(DjangoTestCase):
+    """业务流没有匹配接口时，仍能产出带 manual driver 的 TestCase。"""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("sc2", password="x")
+        self.project = Project.objects.create(name="无接口项目", key="NOAPI", owner=self.user)
+        BusinessFlow.objects.create(project=self.project, source="rule", flows=[FLOW_NO_APIS])
+
+    def test_scenario_generated_without_apis(self):
+        result = generate_scenarios(self.project, user=self.user)
+        self.assertEqual(len(result["created"]), 1, result)
+        case_info = result["created"][0]
+        from apps.testcases.models import TestCaseVersion
+        v = TestCaseVersion.objects.get(testcase_id=case_info["id"], version_no=1)
+        chain = v.test_data["request_chain"]
+        # 至少一个 step 有 driver=manual
+        manual_steps = [s for s in chain if s.get("driver") == "manual"]
+        self.assertGreater(len(manual_steps), 0, f"No manual steps found: {chain}")
+        # test_data 有 incomplete 标记
+        self.assertTrue(v.test_data.get("request_chain_incomplete"), v.test_data)
+
+
+class ReplaceResourceIdsTest(DjangoTestCase):
+    """replace_resource_ids 单元测试。"""
+
+    def test_replace_resource_ids_numeric(self):
+        chain = [
+            {"method": "GET", "path": "/api/songs/123/", "note": "fetch"},
+        ]
+        updated, setup = replace_resource_ids(chain)
+        self.assertEqual(len(updated), 1)
+        # path 中数字被替换为占位符
+        self.assertNotIn("123", updated[0]["path"])
+        self.assertIn("{song_id}", updated[0]["path"])
+        # setup 步骤存在
+        self.assertEqual(len(setup), 1)
+        self.assertEqual(setup[0]["action"], "create_resource")
+        self.assertEqual(setup[0]["resource"], "song")
+        self.assertEqual(setup[0]["store_as"], "song_id")
+
+    def test_replace_resource_ids_no_change(self):
+        chain = [
+            {"method": "GET", "path": "/api/songs/", "note": "list"},
+            {"method": "POST", "path": "/api/users/{id}/activate", "note": "activate"},
+        ]
+        updated, setup = replace_resource_ids(chain)
+        # 无数字 ID，路径不变
+        self.assertEqual(updated[0]["path"], "/api/songs/")
+        self.assertEqual(updated[1]["path"], "/api/users/{id}/activate")
+        self.assertEqual(setup, [])
