@@ -65,7 +65,18 @@
               </span>
               <span v-if="!Object.keys(r.defects_by_status).length" class="dim">暂无缺陷</span>
             </div>
-            <div v-if="r.orphan_defects.length" class="bfoot err">孤儿 BUG（未关联需求）：{{ r.orphan_defects.map((d:any)=>d.code).join('、') }}</div>
+            <div v-if="r.orphan_defects.length" class="bfoot err">
+              孤儿 BUG（未关联需求）：
+              <EntityRef
+                v-for="d in r.orphan_defects"
+                :key="d.id || d.code"
+                type="defect"
+                :id="d.id"
+                :code="d.code"
+                :title="d.title"
+                compact
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -104,7 +115,11 @@
         <span>同一用例在相同用例 / 代码版本下既通过又失败过，说明用例本身不稳定。这类用例仍照常执行、结果照实记录，但失败不再自动建 BUG，也不会被改判为通过；请优先排查等待、数据与环境依赖。</span>
       </div>
       <el-table :data="r.flaky_cases" size="small">
-        <el-table-column label="用例" min-width="240"><template #default="s"><span class="mono">{{ s.row.code }}</span> {{ s.row.title }}</template></el-table-column>
+        <el-table-column label="用例" min-width="240">
+          <template #default="s">
+            <EntityRef type="testcase" :id="s.row.testcase_id || s.row.id" :code="s.row.code" :title="s.row.title" />
+          </template>
+        </el-table-column>
         <el-table-column label="通过" width="90"><template #default="s"><span class="num-ok">{{ s.row.passed }}</span></template></el-table-column>
         <el-table-column label="失败" width="90"><template #default="s"><span class="num-bad">{{ s.row.failed }}</span></template></el-table-column>
         <el-table-column label="翻转率" width="110"><template #default="s"><b>{{ Math.round(s.row.flip_rate * 100) }}%</b></template></el-table-column>
@@ -245,12 +260,29 @@
       </div>
       <el-table :data="r.recent_results" size="small">
         <el-table-column label="用例" min-width="220">
-          <template #default="s"><span class="mono">{{ s.row.testcase_code }}</span> {{ s.row.testcase_title }}</template>
+          <template #default="s">
+            <EntityRef type="testcase" :id="s.row.testcase_id" :code="s.row.testcase_code" :title="s.row.testcase_title" />
+          </template>
         </el-table-column>
         <el-table-column label="用例版本" width="90"><template #default="s"><span class="chip">v{{ s.row.testcase_version }}</span></template></el-table-column>
         <el-table-column label="代码版本" width="90"><template #default="s"><span class="chip">v{{ s.row.code_version }}</span></template></el-table-column>
         <el-table-column label="结果" width="92"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
-        <el-table-column label="关联需求（快照）" min-width="160"><template #default="s">{{ s.row.requirement_refs.map((q:any)=>q.code + ' v' + q.version).join('、') || '—' }}</template></el-table-column>
+        <el-table-column label="关联需求（快照）" min-width="180">
+          <template #default="s">
+            <template v-if="s.row.requirement_refs?.length">
+              <EntityRef
+                v-for="q in s.row.requirement_refs"
+                :key="q.code"
+                type="requirement"
+                :id="q.id"
+                :code="q.code"
+                :version="q.version"
+                compact
+              />
+            </template>
+            <span v-else class="dim">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="时间" width="170"><template #default="s"><span class="dim">{{ fmtTime(s.row.created_at) }}</span></template></el-table-column>
       </el-table>
       <div v-if="!r.recent_results.length" class="empty"><div class="t">还没有执行记录</div><div class="d">到「测试计划」跑一次批量执行。</div></div>
@@ -265,6 +297,7 @@ import { api } from '../api'
 import { t } from '../i18n'
 import { statusType, statusLabel, fmtTime } from '../status'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Share, Promotion, CircleCheck, WarningFilled, InfoFilled } from '@element-plus/icons-vue'
 
 const r = ref<any>(null); const route = useRoute()

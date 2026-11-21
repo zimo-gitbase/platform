@@ -12,6 +12,38 @@ export class ParityService {
     return (process.env.DJANGO_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
   }
 
+  /**
+   * 长期双后端分层与代理策略说明：
+   * - Control Plane (NestJS 原生)：项目/成员/能力自评/效果基准/测试计划/过程审计/环境自检等高频治理与查询接口
+   * - Execution & Introspection Engine (Django 承载，NestJS 透明代理)：依赖 Python AST/SQLAlchemy/LLM/子进程驱动的生成与执行接口
+   */
+  getPolicy() {
+    return {
+      strategy: 'strangler-hybrid',
+      upstream: this.base(),
+      native_domains: [
+        'GET /api/projects/:id/capability-audit',
+        'GET /api/projects/:id/effectiveness',
+        'GET /api/projects/:id/test-plan',
+        'GET /api/projects/:id/process-audit',
+        'GET /api/projects/:id/environment-check',
+        'GET|POST|DELETE /api/projects/:id/members',
+      ],
+      proxied_execution_domains: [
+        'POST /api/projects/:id/assertions/generate',
+        'ALL /api/projects/:id/exploratory/:action',
+        'POST /api/projects/:id/scenarios/generate',
+        'GET|POST /api/projects/:id/test-levels',
+        'ALL /api/testcases/:id/assertions/:action',
+        'POST /api/requirements/:id/regenerate',
+        'GET|POST /api/maintenance',
+        'GET /api/scheduler/missed-runs',
+        'GET|POST /api/projects/:id/elements/desktop',
+        'GET /api/projects/:id/elements/page-object',
+      ],
+    };
+  }
+
   async forward(req: Request, res: Response): Promise<void> {
     const headers: Record<string, string> = { 'content-type': 'application/json' };
     const auth = req.headers.authorization;

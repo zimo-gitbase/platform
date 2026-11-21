@@ -105,6 +105,35 @@ def plan_schedule_dict(plan) -> dict:
         "next_run_at": plan.next_run_at.isoformat() if plan.next_run_at else None,
     }
 
+def detect_missed_runs(now=None) -> list[dict]:
+    """检测超过 2 倍调度周期仍未执行的漏跑计划，写入 AuditLog 告警。"""
+    from apps.core.models import AuditLog
+    now = now or timezone.now()
+    missed = []
+    qs = TestPlan.objects.filter(schedule_enabled=True, next_run_at__isnull=False)
+    for plan in qs:
+        interval_hours = max(1, plan.interval_hours) if plan.schedule_type == "interval" else 24
+        threshold = now - timedelta(hours=2 * interval_hours)
+        if plan.next_run_at < threshold:
+            delay_seconds = int((now - plan.next_run_at).total_seconds())
+            detail = {
+                "plan_id": plan.id,
+                "plan_name": plan.name,
+                "project_id": plan.project_id,
+                "expected_at": plan.next_run_at.isoformat(),
+                "delay_seconds": delay_seconds,
+                "interval_hours": interval_hours,
+            }
+            AuditLog.objects.create(
+                action="missed_run",
+                object_type="TestPlan",
+                object_id=str(plan.id),
+                detail=detail,
+            )
+            missed.append(detail)
+    return missed
+
+
 def run_due_plans(now=None) -> list[dict]:
     """执行所有到期的定时计划（供管理命令/调度脚本周期调用）。"""
     now = now or timezone.now()

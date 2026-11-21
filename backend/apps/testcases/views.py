@@ -172,6 +172,11 @@ def assertions_apply_view(request, case_id: int):
     rows = data.get("assertions")
     if not isinstance(rows, list) or not rows:
         return fail("assertions 必填（数组）")
+    if not case.versions.filter(version_no=case.current_version).exists():
+        return fail("用例缺少当前版本，无法写入断言；请先保存一次用例版本", status=400)
+    db_rows = [r for r in rows if isinstance(r, dict) and r.get("kind") == "db" and r.get("sql")]
+    if not db_rows:
+        return fail("没有可写入的数据库断言（需要 kind=db 且带 sql）", status=400)
     from apps.projects import assertions
     try:
         out = assertions.apply_to_case(case, rows, user=current_operator(request))

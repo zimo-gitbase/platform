@@ -54,16 +54,54 @@
     </div>
 
     <template v-else>
-      <!-- 项目上下文 + 四个指标 -->
-      <div class="projctx">
+      <!-- 项目上下文 + 3D 全息质量指挥舱 -->
+      <div class="projctx cockpit-banner-3d">
         <div class="pavatar">{{ (store.currentProject?.key || '?').slice(0, 1) }}</div>
         <div class="pmeta">
-          <div class="pname">{{ store.currentProject?.name || '未选择项目' }}</div>
-          <div class="pkey">项目标识 <span class="mono">{{ store.currentProject?.key || '—' }}</span> · 编号前缀</div>
+          <div class="pname">
+            {{ store.currentProject?.name || '未选择项目' }}
+            <span class="cockpit-tag">3D QUALITY COCKPIT</span>
+          </div>
+          <div class="pkey">项目标识 <span class="mono">{{ store.currentProject?.key || '—' }}</span> · 全链路自主测试闭环就绪</div>
         </div>
         <div class="pactions">
+          <el-button size="small" type="primary" @click="go('/pipeline/')"><el-icon><Promotion /></el-icon>一键全流程测试</el-button>
           <el-button size="small" @click="go('/report/')"><el-icon><DataAnalysis /></el-icon>{{ t('wb.report') }}</el-button>
           <el-button size="small" @click="go('/matrix/')"><el-icon><Share /></el-icon>{{ t('wb.matrix') }}</el-button>
+        </div>
+      </div>
+
+      <!-- 3D 全链路 5 步闭环态势轨道：一眼看清当前项目每一步的数字与下一步动作 -->
+      <div class="orbit-3d" v-if="report">
+        <div class="orbit-node" :class="{ active: tab === 'req', done: report.counts.requirements > 0 }" @click="tab = 'req'">
+          <div class="on-top"><span class="on-step">01</span><span class="on-badge">{{ report.counts.requirements }} 条</span></div>
+          <div class="on-title">需求导入与拆解</div>
+          <div class="on-sub">已覆盖 {{ report.coverage.covered }}/{{ report.coverage.requirements }} ({{ Math.round(report.coverage.rate * 100) }}%)</div>
+          <button class="on-act" @click.stop="importDlg = true">+ 导入需求</button>
+        </div>
+        <div class="orbit-node" :class="{ done: report.counts.testcases > 0 }" @click="go('/discovery/')">
+          <div class="on-top"><span class="on-step">02</span><span class="on-badge">探测</span></div>
+          <div class="on-title">接口与多端元素发现</div>
+          <div class="on-sub">OpenAPI / 源码 / 移动 / 桌面 PO</div>
+          <button class="on-act" @click.stop="go('/elements/')">进入元素库 →</button>
+        </div>
+        <div class="orbit-node" :class="{ active: tab === 'case', done: report.counts.testcases > 0 }" @click="tab = 'case'">
+          <div class="on-top"><span class="on-step">03</span><span class="on-badge">{{ report.counts.testcases }} 条</span></div>
+          <div class="on-title">用例与数据断言设计</div>
+          <div class="on-sub">接口 / UI / 移动 / 跨表不变量</div>
+          <button class="on-act" @click.stop="openCaseDlg">+ 新建用例</button>
+        </div>
+        <div class="orbit-node" :class="{ done: report.counts.executions > 0 }" @click="go('/plans/')">
+          <div class="on-top"><span class="on-step">04</span><span class="on-badge">{{ report.counts.executions }} 次</span></div>
+          <div class="on-title">计划执行与专项压测</div>
+          <div class="on-sub">通过率 {{ Math.round(report.executions.pass_rate * 100) }}% · 含安全/性能/混沌</div>
+          <button class="on-act" @click.stop="go('/plans/')">去执行计划 →</button>
+        </div>
+        <div class="orbit-node" :class="{ active: tab === 'bug', warn: openDefects > 0, done: report.counts.executions > 0 && openDefects === 0 }" @click="tab = 'bug'">
+          <div class="on-top"><span class="on-step">05</span><span class="on-badge" :class="{ err: openDefects > 0 }">未关 {{ openDefects }}</span></div>
+          <div class="on-title">失败归因与 ISO 门禁</div>
+          <div class="on-sub">L2 自动归因 · 缺陷反哺闭环</div>
+          <button class="on-act" @click.stop="go('/iso/')">ISO 29119 审计 →</button>
         </div>
       </div>
 
@@ -112,41 +150,63 @@
 
           <div class="panel">
             <div class="panel-head">
-              <div class="left"><span class="panel-title">项目资产</span><span class="section-sub">{{ curName }}</span></div>
+              <div class="left"><span class="panel-title">项目资产</span><span class="section-sub">{{ curName }} · 单击编号右侧抽屉速览，点 ↗ 进详情页</span></div>
+              <div class="row">
+                <el-input
+                  v-model="assetQuery"
+                  placeholder="快速过滤编号或标题…"
+                  clearable
+                  size="small"
+                  style="width: 210px"
+                />
+                <el-checkbox v-if="tab === 'bug'" v-model="onlyOpenBugs" size="small">只看未关闭</el-checkbox>
+              </div>
             </div>
             <el-tabs v-model="tab">
               <el-tab-pane :label="'需求 ' + (overview?.requirements.length ?? 0)" name="req">
-                <el-table :data="overview?.requirements || []" size="small">
-                  <el-table-column prop="code" label="编号" width="112"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+                <el-table :data="filteredRequirements" size="small">
+                  <el-table-column prop="code" label="编号" width="136">
+                    <template #default="s">
+                      <EntityRef type="requirement" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
+                    </template>
+                  </el-table-column>
                   <el-table-column prop="title" label="标题" min-width="220" />
                   <el-table-column label="版本" width="72"><template #default="s"><span class="chip">v{{ s.row.current_version }}</span></template></el-table-column>
                   <el-table-column label="状态" width="104"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
                   <el-table-column label="" width="86" align="right"><template #default="s"><el-button size="small" text type="primary" @click="$router.push('/requirement/' + s.row.id)">查看</el-button></template></el-table-column>
                 </el-table>
-                <div v-if="!overview?.requirements.length" class="empty">
+                <div v-if="!filteredRequirements.length" class="empty">
                   <div class="art"><el-icon :size="22"><Document /></el-icon></div>
                   <div class="t">还没有需求</div>
                   <div class="d">点右上角「导入需求」，或在「接口发现」批量生成。</div>
                 </div>
               </el-tab-pane>
               <el-tab-pane :label="'用例 ' + (overview?.testcases.length ?? 0)" name="case">
-                <el-table :data="overview?.testcases || []" size="small">
-                  <el-table-column prop="code" label="编号" width="112"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+                <el-table :data="filteredTestcases" size="small">
+                  <el-table-column prop="code" label="编号" width="136">
+                    <template #default="s">
+                      <EntityRef type="testcase" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
+                    </template>
+                  </el-table-column>
                   <el-table-column prop="title" label="标题" min-width="220" />
                   <el-table-column label="类型" width="76"><template #default="s"><span class="chip">{{ s.row.kind }}</span></template></el-table-column>
                   <el-table-column label="版本" width="72"><template #default="s"><span class="chip">v{{ s.row.current_version }}</span></template></el-table-column>
                   <el-table-column label="状态" width="104"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
                   <el-table-column label="" width="86" align="right"><template #default="s"><el-button size="small" text type="primary" @click="$router.push('/testcase/' + s.row.id)">查看</el-button></template></el-table-column>
                 </el-table>
-                <div v-if="!overview?.testcases.length" class="empty">
+                <div v-if="!filteredTestcases.length" class="empty">
                   <div class="art"><el-icon :size="22"><Tickets /></el-icon></div>
                   <div class="t">还没有用例</div>
                   <div class="d">点右上角「新建用例」，或进需求详情页用「智能生成」。</div>
                 </div>
               </el-tab-pane>
               <el-tab-pane :label="'BUG ' + (overview?.defects.length ?? 0)" name="bug">
-                <el-table :data="overview?.defects || []" size="small">
-                  <el-table-column prop="code" label="编号" width="112"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+                <el-table :data="filteredDefects" size="small">
+                  <el-table-column prop="code" label="编号" width="136">
+                    <template #default="s">
+                      <EntityRef type="defect" :id="s.row.id" :code="s.row.code" :title="s.row.title" compact />
+                    </template>
+                  </el-table-column>
                   <el-table-column prop="title" label="标题" min-width="220" />
                   <el-table-column label="状态" width="104"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
                   <el-table-column label="" width="86" align="right"><template #default="s"><el-button size="small" text type="primary" @click="$router.push('/defect/' + s.row.id)">查看</el-button></template></el-table-column>
@@ -223,7 +283,10 @@
             </div>
             <div v-for="x in report.recent_results" :key="x.result_id" class="recent">
               <span class="rdot" :class="x.status"></span>
-              <div class="rmain"><span class="mono rcode">{{ x.testcase_code }}</span><span class="rtitle">{{ x.testcase_title }}</span></div>
+              <div class="rmain">
+                <EntityRef type="testcase" :id="x.testcase_id" :code="x.testcase_code" compact />
+                <span class="rtitle">{{ x.testcase_title }}</span>
+              </div>
               <el-tag size="small" :type="statusType(x.status)">{{ statusLabel(x.status) }}</el-tag>
             </div>
             <div v-if="!report.recent_results.length" class="empty" style="padding:26px 10px">
@@ -289,11 +352,32 @@ import { usePlatformStore } from '../store'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Upload, Plus, Right, Document, Tickets, CircleCheck, Connection, Lock, Promotion, Guide, FolderOpened, DataAnalysis, Share, UploadFilled } from '@element-plus/icons-vue'
 
 const store = usePlatformStore(); const router = useRouter()
 const overview = ref<any>(null); const report = ref<any>(null)
 const counts = ref<Record<number, any>>({}); const tab = ref('req')
+const assetQuery = ref('')
+const onlyOpenBugs = ref(false)
+const filteredRequirements = computed(() => {
+  const list = overview.value?.requirements || []
+  const q = assetQuery.value.trim().toLowerCase()
+  return q ? list.filter((x: any) => (x.code + ' ' + x.title).toLowerCase().includes(q)) : list
+})
+const filteredTestcases = computed(() => {
+  const list = overview.value?.testcases || []
+  const q = assetQuery.value.trim().toLowerCase()
+  return q ? list.filter((x: any) => (x.code + ' ' + x.title).toLowerCase().includes(q)) : list
+})
+const filteredDefects = computed(() => {
+  let list = overview.value?.defects || []
+  if (onlyOpenBugs.value) {
+    list = list.filter((x: any) => !['fixed', 'verified', 'closed'].includes(x.status))
+  }
+  const q = assetQuery.value.trim().toLowerCase()
+  return q ? list.filter((x: any) => (x.code + ' ' + x.title).toLowerCase().includes(q)) : list
+})
 const projDlg = ref(false); const caseDlg = ref(false); const importDlg = ref(false)
 const pName = ref(''); const pKey = ref(''); const pMsg = ref(''); const pErr = ref(false)
 const cTitle = ref(''); const cKind = ref('api'); const cReq = ref<any>(null); const cMsg = ref(''); const cErr = ref(false)
@@ -390,11 +474,119 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 </script>
 
 <style scoped>
-/* 项目上下文 */
+/* 项目上下文 & 3D 全息质量指挥舱 */
 .projctx {
   display: flex; align-items: center; gap: 14px; margin-bottom: 18px;
-  padding: 14px 18px; border-radius: var(--r-lg); background: var(--surface);
+  padding: 16px 20px; border-radius: var(--r-lg); background: var(--surface);
   box-shadow: var(--shadow-sm);
+}
+.cockpit-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid var(--line-strong);
+  vertical-align: middle;
+}
+/* 3D 全链路 5 步闭环态势轨道 */
+.orbit-3d {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+  perspective: 1200px;
+}
+@media (max-width: 1180px) {
+  .orbit-3d { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.orbit-node {
+  position: relative;
+  padding: 14px 15px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 5px 0 -1px rgba(0, 0, 0, .25),
+    0 12px 24px -8px rgba(0, 0, 0, .35),
+    inset 0 1px 0 rgba(255, 255, 255, .15);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transform-style: preserve-3d;
+  transition: transform .22s cubic-bezier(.16, 1, .3, 1), border-color .22s ease, box-shadow .22s ease;
+}
+.orbit-node:hover {
+  transform: translateY(-4px) rotateX(2.5deg);
+  border-color: var(--brand);
+  box-shadow:
+    0 8px 0 -1px rgba(0, 0, 0, .35),
+    0 18px 34px -8px rgba(56, 189, 248, .28),
+    inset 0 1px 1px rgba(255, 255, 255, .25);
+}
+.orbit-node.active {
+  border-color: var(--brand);
+  background: linear-gradient(160deg, var(--brand-soft), var(--surface));
+}
+.orbit-node.warn {
+  border-color: rgba(244, 63, 94, .45);
+}
+.on-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.on-step {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--brand);
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--brand-soft);
+}
+.on-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.on-badge.err {
+  color: var(--danger);
+}
+.on-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.on-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
+.on-act {
+  margin-top: 6px;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .14s ease;
+}
+.on-act:hover {
+  background: var(--brand);
+  color: #08101d;
+  border-color: var(--brand);
 }
 .pavatar {
   width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
@@ -406,7 +598,7 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 .pmeta { flex: 1; min-width: 0; }
 .pname { font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 .pkey { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
-.pactions { display: flex; gap: 8px; }
+.pactions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 18px; margin-top: 18px; align-items: start; }
 .col-main, .col-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }

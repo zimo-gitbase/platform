@@ -27,10 +27,12 @@ def get_secret_warnings() -> list[str]:
             f"DJANGO_SECRET_KEY is too short ({len(secret_key)} chars); minimum 50 required."
         )
 
-    fernet_key: str = getattr(settings, "PLATFORM_FERNET_KEY", "")
+    import os
+    fernet_key: str = getattr(settings, "PLATFORM_FERNET_KEY", "") or os.environ.get("PLATFORM_SECRET_KEY", "")
     if not fernet_key:
         warnings.append(
-            "PLATFORM_FERNET_KEY is not set — encrypted fields will not work correctly."
+            "PLATFORM_SECRET_KEY / PLATFORM_FERNET_KEY is not set — encryption falls back to "
+            "SECRET_KEY (works, but rotate with a dedicated key in production)."
         )
 
     return warnings

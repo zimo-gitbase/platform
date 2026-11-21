@@ -21,7 +21,7 @@
         <div class="caselist">
           <div v-for="c in filteredCases" :key="c.id" class="caseitem" :class="{ on: selected.includes(c.id) }" @click="toggle(c.id)">
             <el-checkbox :model-value="selected.includes(c.id)" @click.stop @change="toggle(c.id)" />
-            <span class="ccode mono">{{ c.code }}</span>
+            <EntityRef type="testcase" :id="c.id" :code="c.code" compact />
             <span class="ctitle">{{ c.title }}</span>
             <span class="cver">v{{ c.current_version }}</span>
           </div>
@@ -134,7 +134,11 @@
         <div class="sbox mute"><b>{{ summary.skipped }}</b><span>{{ t('plans.statSkipped') }}</span></div>
       </div>
       <el-table :data="summary.details" size="small">
-        <el-table-column :label="t('plans.colCase')" width="120"><template #default="s"><span class="mono">{{ s.row.code }}</span></template></el-table-column>
+        <el-table-column :label="t('plans.colCase')" width="150">
+          <template #default="s">
+            <EntityRef type="testcase" :id="s.row.testcase_id" :code="s.row.code" compact />
+          </template>
+        </el-table-column>
         <el-table-column :label="t('plans.colResult')" width="150">
           <template #default="s">
             <el-tag size="small" :type="s.row.status === 'passed' ? 'success' : s.row.status === 'failed' ? 'danger' : 'info'">{{ statusLabel(s.row.status) }}</el-tag>
@@ -147,9 +151,15 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('plans.colBug')" min-width="160">
+        <el-table-column :label="t('plans.colBug')" min-width="180">
           <template #default="s">
-            <router-link v-if="s.row.defect" :to="'/defect/' + s.row.defect.id" class="chip">{{ s.row.defect.code }}{{ s.row.defect.created ? t('plans.defectNew') : t('plans.defectExisting') }}</router-link>
+            <EntityRef
+              v-if="s.row.defect"
+              type="defect"
+              :id="s.row.defect.id"
+              :code="s.row.defect.code + (s.row.defect.created ? t('plans.defectNew') : t('plans.defectExisting'))"
+              compact
+            />
             <span v-else class="dim">—</span>
           </template>
         </el-table-column>
@@ -164,6 +174,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusLabel } from '../status'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { t } from '../i18n'
 import { Tickets, Search, WarningFilled } from '@element-plus/icons-vue'
 

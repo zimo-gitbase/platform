@@ -86,21 +86,18 @@ def _fetch_sqlite_constraints(dsn: str, table_name: str) -> dict:
                 notnull_cols.append(cname)
             elif notnull:
                 notnull_cols.append(cname)
-        # SQLite UNIQUE indexes
-        idx_rows = con.execute(
-            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL",
-            (table_name,),
-        ).fetchall()
-        for (idx_name,) in idx_rows:
-            info = con.execute(f"PRAGMA index_info({idx_name})").fetchall()
-            is_unique = con.execute(
-                "SELECT \"unique\" FROM pragma_index_list(?) WHERE name=?",
-                (table_name, idx_name),
-            ).fetchone()
-            if is_unique and is_unique[0]:
+        # SQLite UNIQUE indexes (including autoindexes created by inline UNIQUE constraint)
+        idx_rows = con.execute(f"PRAGMA index_list({table_name})").fetchall()
+        # columns: seq, name, unique, origin, partial
+        for idx_row in idx_rows:
+            idx_name = idx_row[1]
+            is_unique = idx_row[2]
+            origin = idx_row[3] if len(idx_row) > 3 else ""
+            if is_unique and origin != "pk":
+                info = con.execute(f"PRAGMA index_info({idx_name})").fetchall()
                 for irow in info:
                     col = irow[2]
-                    if col not in unique_cols:
+                    if col and col not in unique_cols:
                         unique_cols.append(col)
         return {"unique_cols": unique_cols, "notnull_cols": notnull_cols, "pk_cols": pk_cols}
     finally:
@@ -452,49 +449,46 @@ def generate(
         dsn = getattr(project, "db_url", None) or ""
     resolved_dialect = dialect or detect_db_dialect(dsn)
 
-    candidates = table_candidates(tables, limit=limit)
-
-    # Augment schema-based candidates with real constraint metadata when DSN available
+    real_candidates: list[dict] = []
+    # Augment schema-based candidates with real constraint metadata when DSN available (prioritized first)
     if dsn:
         for table in tables:
             tname = str(table.get("name") or "")
             if not _table_ok(tname):
                 continue
             real = fetch_real_constraints(dsn, tname, resolved_dialect)
-            # Add NOT NULL assertions for columns identified as notnull by real DB metadata
-            notnull_cols = set(real.get("notnull_cols") or [])
-            pk_cols = set(real.get("pk_cols") or [])
-            for col in notnull_cols - pk_cols:  # pk already covered above
-                q = quote_identifier(col, resolved_dialect)
-                tq = quote_identifier(tname, resolved_dialect)
-                candidates.append({
+            notnull_cols = list(real.get("notnull_cols") or [])
+            pk_cols = list(real.get("pk_cols") or [])
+            unique_cols = list(real.get("unique_cols") or [])
+            for col in notnull_cols:
+                real_candidates.append({
                     "kind": "db", "table": tname, "column": col,
-                    "title": f"{tname}.{col} NOT NULL (real constraint)",
+                    "title": f"{tname}.{col} 不允许为空",
                     "sql": f"SELECT * FROM {tname} WHERE {col} IS NULL LIMIT 5",
                     "expect": "empty", "confidence": 0.95, "source": "real_constraint",
                     "rationale": "来自真实 DB 约束元数据：NOT NULL",
                 })
-            # Add UNIQUE assertions for unique columns
-            for col in (real.get("unique_cols") or []):
-                q = quote_identifier(col, resolved_dialect)
-                candidates.append({
+            for col in list(dict.fromkeys(pk_cols + unique_cols)):
+                real_candidates.append({
                     "kind": "db", "table": tname, "column": col,
-                    "title": f"{tname}.{col} UNIQUE (real constraint)",
+                    "title": f"{tname}.{col} 不允许重复",
                     "sql": (f"SELECT {col}, COUNT(*) AS n FROM {tname} "
                             f"GROUP BY {col} HAVING COUNT(*) > 1 LIMIT 5"),
                     "expect": "empty", "confidence": 0.95, "source": "real_constraint",
-                    "rationale": "来自真实 DB 约束元数据：UNIQUE",
+                    "rationale": "来自真实 DB 约束元数据：UNIQUE/PK",
                 })
             # FK orphan invariants
             fk_sqls = generate_fk_invariants(dsn, tname, resolved_dialect)
             for sql in fk_sqls:
-                candidates.append({
+                real_candidates.append({
                     "kind": "db", "table": tname,
                     "title": f"{tname} FK 孤儿检查",
                     "sql": sql,
                     "expect": "empty", "confidence": 0.9, "source": "fk_invariant",
                     "rationale": "跨表外键孤儿检查：子表中引用不存在父表记录",
                 })
+
+    candidates = real_candidates + table_candidates(tables, limit=limit)
 
     text_parts = []
     if requirement is not None:
@@ -532,6 +526,9 @@ def generate(
     }
     return {"candidates": unique[:limit], "summary": summary, "notes": notes,
             "llm": {"configured": __import__("apps.core.llm", fromlist=["configured"]).configured()}}
+
+
+generate_assertions = generate
 
 
 def apply_to_case(case, candidates: list[dict], user=None) -> dict:

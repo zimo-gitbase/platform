@@ -28,10 +28,12 @@ def run_testcase_view(request, case_id: int):
     plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行",
                                              defaults={"snapshot": {}})
     from .flaky import flaky_case_ids
+    from apps.core.tracing import trace_span
     is_flaky = case.id in flaky_case_ids(case.project)  # 以本次执行之前的历史判定
     run = ExecutionRun.objects.create(plan=plan, status="running",
                                       environment=data.get("environment", "test"))
-    outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
+    with trace_span("execution.run", {"case_id": case.id, "project_id": case.project_id}):
+        outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
     req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
                 for l in case.requirement_links.select_related("requirement").all()]
     from . import attribution as attribution_mod
@@ -148,9 +150,15 @@ def log_check_view(request, project_id: int):
     if request.method != "POST":
         return fail("仅支持 POST", status=405)
     data = parse_body(request)
-    from .logcheck import check_log
+    patterns = data.get("patterns") or []
+    if not isinstance(patterns, list):
+        return fail("patterns 必须是数组", status=400)
+    from .logcheck import allowed_log_path, check_log
+    path = str(data.get("path") or "")
+    if not allowed_log_path(project, path):
+        return fail("日志路径不在允许范围（项目代码目录或 PLATFORM_LOG_DIRS）", status=400)
     try:
-        out = check_log(data.get("path", ""), data.get("patterns") or [])
+        out = check_log(path, patterns)
     except ValueError as exc:
         return fail(str(exc), status=400)
     out["project_id"] = project.id
@@ -398,7 +406,11 @@ def run_concurrent_view(request, case_id: int):
         return fail("base_url 必填", status=400)
     from .concurrency import run_concurrent
     try:
-        out = run_concurrent(case, base_url, n=int(data.get("n") or 5))
+        n = int(data.get("n") or 5)
+    except (TypeError, ValueError):
+        return fail("n 必须是整数", status=400)
+    try:
+        out = run_concurrent(case, base_url, n=n)
     except ValueError as exc:
         return fail(str(exc), status=409)
     return ok(out)
@@ -457,8 +469,15 @@ def create_plan_view(request, project_id: int):
         return ok({"plans": rows})
     if not data.get("name") or not data.get("testcase_ids"):
         return fail("name 与 testcase_ids 必填")
+    ids = data["testcase_ids"]
+    if not isinstance(ids, list):
+        return fail("testcase_ids 必须是数组", status=400)
+    try:
+        ids = [int(i) for i in ids]
+    except (TypeError, ValueError):
+        return fail("testcase_ids 必须全部是整数", status=400)
     from .plans import create_plan
-    plan = create_plan(project, data["name"], [int(i) for i in data["testcase_ids"]])
+    plan = create_plan(project, data["name"], ids)
     return ok({"plan_id": plan.id, "snapshot": plan.snapshot}, status=201)
 
 MATRIX_BROWSERS = {"chromium", "firefox", "webkit"}
@@ -496,7 +515,7 @@ def scheduler_status_view(request):
     """调度器可观测性：心跳在 150 秒内视为运行中；无心跳时明确提示未运行，
     而不是只显示 next_run_at。status 查询本身不记审计（心跳写库已是记录）。"""
     from django.utils import timezone
-    from .models import SchedulerHeartbeat, TestPlan
+    from .models import SchedulerHeartbeat, SchedulerLock, TestPlan
     now = timezone.now()
     hb = SchedulerHeartbeat.objects.filter(id=1).first()
     last_check = hb.last_check_at if hb else None
@@ -505,14 +524,47 @@ def scheduler_status_view(request):
                 .order_by("next_run_at").values_list("next_run_at", flat=True).first())
     overdue = TestPlan.objects.filter(schedule_enabled=True,
                                       next_run_at__lte=now).count()
+    lock = SchedulerLock.objects.filter(name="scheduler").first()
+    leader_active = bool(lock and lock.holder and lock.expires_at and lock.expires_at > now)
     return ok({
         "running": running,
         "last_check_at": last_check.isoformat() if last_check else None,
         "last_run_count": hb.last_run_count if hb else 0,
+        "missed_run_count": hb.missed_run_count if hb else 0,
         "last_error": hb.last_error if hb else "",
         "next_due_at": next_due.isoformat() if next_due else None,
         "overdue": overdue,
+        "leader": {
+            "holder": lock.holder if lock else "",
+            "active": leader_active,
+            "expires_at": lock.expires_at.isoformat() if (lock and lock.expires_at) else None,
+        },
         "message": "" if running else "调度器未运行：请在项目根执行 sh start-scheduler.sh（与 TS 版二选一）",
+    })
+
+
+@csrf_exempt
+def scheduler_missed_runs_view(request):
+    """GET /api/scheduler/missed-runs：返回最近 50 条调度漏跑告警事件。"""
+    from apps.core.models import AuditLog
+    from .models import SchedulerHeartbeat
+    logs = AuditLog.objects.filter(action="missed_run").order_by("-created_at")[:50]
+    hb = SchedulerHeartbeat.objects.filter(id=1).first()
+    items = [
+        {
+            "id": log.id,
+            "plan_id": log.detail.get("plan_id"),
+            "plan_name": log.detail.get("plan_name", ""),
+            "project_id": log.detail.get("project_id"),
+            "expected_at": log.detail.get("expected_at"),
+            "delay_seconds": log.detail.get("delay_seconds", 0),
+            "created_at": log.created_at.isoformat(),
+        }
+        for log in logs
+    ]
+    return ok({
+        "missed_runs": items,
+        "total_missed_count": hb.missed_run_count if hb else len(items),
     })
 
 
@@ -543,6 +595,8 @@ def run_ui_explore_view(request, case_id: int):
     base_url = str(data.get("base_url") or "").strip()
     if not base_url:
         return fail("base_url 必填（UI 探索式测试必须打到真实页面）")
+    if not base_url.lower().startswith(("http://", "https://")):
+        return fail("base_url 必须是 http:// 或 https:// 开头", status=400)
     platforms = [t.split(":", 1)[1] for t in (case.tags or [])
                  if isinstance(t, str) and t.startswith("platform:")]
     if "web" not in platforms:

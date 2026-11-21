@@ -1,10 +1,15 @@
-import { All, Controller, Req, Res } from '@nestjs/common';
+import { All, Controller, Get, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ParityService } from './parity.service';
 
 @Controller()
 export class ParityController {
   constructor(private readonly parity: ParityService) {}
+
+  @Get('parity/policy')
+  policy() {
+    return this.parity.getPolicy();
+  }
 
   @All('projects/:projectId/assertions/generate')
   async assertions(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
@@ -33,6 +38,15 @@ export class ParityController {
 
   @All('maintenance')
   async maintenance(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
+
+  @All('scheduler/missed-runs')
+  async schedulerMissedRuns(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
+
+  @All('projects/:projectId/elements/desktop')
+  async desktopElements(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
+
+  @All('projects/:projectId/elements/page-object')
+  async pageObjectExport(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }
 
   @All('exploratory-runs/:runId')
   async exploratoryRun(@Req() req: Request, @Res() res: Response) { await this.parity.forward(req, res); }

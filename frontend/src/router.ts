@@ -24,6 +24,7 @@ import Members from './views/Members.vue'
 import IsoProcess from './views/IsoProcess.vue'
 import Maintenance from './views/Maintenance.vue'
 import { api, getToken } from './api'
+import { recordRouteTransition } from './navigation'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -66,5 +67,8 @@ router.beforeEach(async (to) => {
   } catch {
     return true  // 后端未连接时不拦，页面会给出连接提示
   }
+})
+router.afterEach((to, from) => {
+  recordRouteTransition(to, from)
 })
 export default router

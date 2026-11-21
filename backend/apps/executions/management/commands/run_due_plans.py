@@ -25,19 +25,22 @@ class Command(BaseCommand):
             release("scheduler", holder)
 
     def _run_all(self, *args, **options):
+        from apps.executions.plans import detect_missed_runs
         ran = []
+        missed = []
         error = ""
         try:
+            missed = detect_missed_runs()
             ran = run_due_plans()
         except Exception as exc:  # noqa: BLE001 — 异常摘要进心跳，调度循环继续
             error = str(exc)[:500]
             self.stderr.write(f"run_due_plans 异常：{error}")
-        SchedulerHeartbeat.objects.update_or_create(
-            id=1,
-            defaults={"last_check_at": timezone.now(),
-                      "last_run_count": len(ran),
-                      "last_error": error},
-        )
+        hb, _ = SchedulerHeartbeat.objects.get_or_create(id=1)
+        hb.last_check_at = timezone.now()
+        hb.last_run_count = len(ran)
+        hb.missed_run_count = (hb.missed_run_count or 0) + len(missed)
+        hb.last_error = error
+        hb.save()
         gate_results = []
         try:
             from apps.projects.gatesched import run_due_gates

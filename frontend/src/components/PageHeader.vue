@@ -2,8 +2,14 @@
   <div class="ph">
     <div class="ph-main">
       <div class="ph-top">
-        <button v-if="back" class="icon-btn back" title="返回上一页" @click="goBack">
+        <button
+          v-if="showBack"
+          class="back-pill"
+          :title="backTooltip"
+          @click="goBack"
+        >
           <el-icon><ArrowLeft /></el-icon>
+          <span>{{ backLabel }}</span>
         </button>
         <div v-if="crumb" class="ph-crumb">
           <template v-for="(seg, i) in crumbSegs" :key="i">
@@ -20,13 +26,39 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowLeft } from '@element-plus/icons-vue'
+import { usePlatformStore } from '../store'
+import { getPreviousNavItem, setCurrentEntityTitle, smartBack } from '../navigation'
 
 const props = defineProps<{ title: string; sub?: string; crumb?: string; back?: string }>()
 const router = useRouter()
+const route = useRoute()
+const store = usePlatformStore()
+
+watch(
+  () => props.title,
+  (val) => {
+    if (val) setCurrentEntityTitle(val)
+  },
+  { immediate: true }
+)
+
+const prevItem = computed(() => getPreviousNavItem())
+const showBack = computed(() => Boolean(props.back || (prevItem.value && route.path !== '/')))
+const backLabel = computed(() => {
+  if (prevItem.value) return `返回：${prevItem.value.title}`
+  return '返回上一页'
+})
+const backTooltip = computed(() =>
+  prevItem.value ? `按进入顺序回退至 ${prevItem.value.title} (${prevItem.value.fullPath})` : '返回上级页面'
+)
+
 const crumbSegs = computed(() => (props.crumb || '').split('·').map((s) => s.trim()).filter(Boolean))
-function goBack() { props.back ? router.push(props.back) : router.back() }
+function goBack() {
+  smartBack(router, props.back, store.currentId || undefined)
+}
 </script>
 
 <style scoped>
@@ -35,7 +67,28 @@ function goBack() { props.back ? router.push(props.back) : router.back() }
   gap: 28px; margin-bottom: 24px;
 }
 .ph-main { min-width: 0; }
-.ph-top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; min-height: 24px; }
+.ph-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-height: 26px; flex-wrap: wrap; }
+.back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all .15s var(--ease);
+}
+.back-pill:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+  transform: translateX(-1px);
+}
 .ph-crumb {
   display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-3);
   letter-spacing: -.005em;
@@ -51,14 +104,7 @@ function goBack() { props.back ? router.push(props.back) : router.back() }
   color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 8px 0 0;
   max-width: 720px; letter-spacing: -.005em;
 }
-.ph-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 3px; }
-.icon-btn {
-  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
-  border: none; background: rgba(120, 120, 128, .12); color: var(--ink); cursor: pointer;
-  transition: background .16s var(--ease), transform .12s var(--ease);
-}
-.icon-btn:hover { background: rgba(120, 120, 128, .19); }
-.icon-btn:active { transform: scale(.94); }
+.ph-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 3px; flex-wrap: wrap; }
 @media (max-width: 820px) {
   .ph { flex-direction: column; align-items: flex-start; gap: 14px; }
   .ph-title { font-size: 26px; }

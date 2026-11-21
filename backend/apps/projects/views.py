@@ -88,9 +88,12 @@ def scenarios_view(request, project_id: int):
         return fail("仅支持 GET/POST", status=405)
     data = parse_body(request)
     from .scenarios import generate_scenarios
+    try:
+        limit = int(data.get("limit") or 12)
+    except (TypeError, ValueError):
+        return fail("limit 必须是整数", status=400)
     out = generate_scenarios(project, user=current_operator(request),
-                             use_llm=bool(data.get("use_llm", False)),
-                             limit=int(data.get("limit") or 12))
+                             use_llm=bool(data.get("use_llm", False)), limit=limit)
     return ok(out, status=201 if out.get("created") else 200)
 
 
@@ -441,7 +444,11 @@ def gate_schedule_view(request, project_id: int):
     if "enabled" in data:
         project.gate_enabled = bool(data["enabled"])
     if "interval_hours" in data:
-        project.gate_interval_hours = max(1, min(int(data["interval_hours"]), 720))
+        try:
+            hours = int(data["interval_hours"])
+        except (TypeError, ValueError):
+            return fail("interval_hours 必须是整数", status=400)
+        project.gate_interval_hours = max(1, min(hours, 720))
     if "min_coverage" in data:
         try:
             project.gate_min_coverage = max(0.0, min(float(data["min_coverage"]), 1.0))
@@ -467,10 +474,17 @@ def task_checks_view(request, project_id: int):
         return fail("name 必填", status=400)
     valid_kinds = {k for k, _ in __import__("apps.projects.models", fromlist=["TaskCheck"]).TaskCheck.KIND}
     kind = data.get("kind") if data.get("kind") in valid_kinds else "sql_absent"
+    try:
+        interval = int(data.get("interval_minutes") or 15)
+    except (TypeError, ValueError):
+        return fail("interval_minutes 必须是整数", status=400)
+    config = data.get("config") or {}
+    if not isinstance(config, dict):
+        return fail("config 必须是对象（dict）", status=400)
     check = TaskCheck.objects.create(project=project, name=str(data["name"])[:120], kind=kind,
-                                     config=data.get("config") or {},
+                                     config=config,
                                      enabled=bool(data.get("enabled", True)),
-                                     interval_minutes=max(1, min(int(data.get("interval_minutes") or 15), 1440)))
+                                     interval_minutes=max(1, min(interval, 1440)))
     from apps.core.audit import log_audit
     log_audit(current_operator(request), "project.task_check_create", "project", project.id,
               {"project_id": project.id, "check_id": check.id, "kind": check.kind})
@@ -496,9 +510,16 @@ def task_check_detail_view(request, check_id: int):
         if "enabled" in data:
             check.enabled = bool(data["enabled"])
         if "interval_minutes" in data:
-            check.interval_minutes = max(1, min(int(data["interval_minutes"]), 1440))
+            try:
+                interval = int(data["interval_minutes"])
+            except (TypeError, ValueError):
+                return fail("interval_minutes 必须是整数", status=400)
+            check.interval_minutes = max(1, min(interval, 1440))
         if "config" in data:
-            check.config = data["config"] or {}
+            config = data["config"] or {}
+            if not isinstance(config, dict):
+                return fail("config 必须是对象（dict）", status=400)
+            check.config = config
         check.save()
         return ok(_task_check_json(check))
     return fail("仅支持 PATCH/DELETE", status=405)
@@ -515,7 +536,11 @@ def task_check_run_view(request, check_id: int):
 def trend_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from .trend import build as trend_build
-    return ok(trend_build(project, int(request.GET.get("days", 14))))
+    try:
+        days = int(request.GET.get("days", 14))
+    except (TypeError, ValueError):
+        return fail("days 必须是整数", status=400)
+    return ok(trend_build(project, max(1, min(days, 365))))
 
 
 def drift_view(request, project_id: int):
@@ -535,8 +560,10 @@ def gate_view(request, project_id: int):
     from .loop import gate
     try:
         min_cov = float(request.GET.get("min_coverage", 0.8))
-    except ValueError:
+    except (TypeError, ValueError):
         return fail("min_coverage 必须是 0-1 的小数", status=400)
+    if not 0 <= min_cov <= 1:
+        return fail("min_coverage 必须在 0-1 之间", status=400)
     return ok(gate(project, min_coverage=min_cov))
 
 
@@ -562,8 +589,11 @@ def release_decision_view(request, project_id: int):
 def risk_ranking_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     from .risk import rank
-    limit = min(int(request.GET.get("limit", 30)), 200)
-    return ok({"rows": rank(project, limit=limit)})
+    try:
+        limit = int(request.GET.get("limit", 30))
+    except (TypeError, ValueError):
+        return fail("limit 必须是整数", status=400)
+    return ok({"rows": rank(project, limit=max(1, min(limit, 200)))})
 
 
 @csrf_exempt
@@ -717,13 +747,24 @@ def test_levels_view(request, project_id: int):
     from apps.executions import testlevels
 
     if request.method == "GET":
-        rows = [{"id": r.id, "level": r.level, "level_label": testlevels.LEVELS.get(r.level, r.level),
-                 "source": r.source, "total": r.total, "passed": r.passed, "failed": r.failed,
-                 "skipped": r.skipped, "duration_ms": r.duration_ms,
-                 "created_at": r.created_at.isoformat() if r.created_at else ""}
-                for r in TestLevelRun.objects.filter(project=project).order_by("-id")[:20]]
-        return ok({"runs": rows, "levels": [{"code": c, "label": label}
-                                            for c, label in testlevels.LEVELS.items()]})
+        rows = []
+        latest_cov_by_level: dict[str, float] = {}
+        for r in TestLevelRun.objects.filter(project=project).order_by("-id")[:20]:
+            cov = (r.report or {}).get("coverage_pct")
+            if cov is not None and r.level not in latest_cov_by_level:
+                latest_cov_by_level[r.level] = cov
+            rows.append({
+                "id": r.id, "level": r.level, "level_label": testlevels.LEVELS.get(r.level, r.level),
+                "source": r.source, "total": r.total, "passed": r.passed, "failed": r.failed,
+                "skipped": r.skipped, "duration_ms": r.duration_ms,
+                "coverage_pct": cov,
+                "created_at": r.created_at.isoformat() if r.created_at else "",
+            })
+        return ok({
+            "runs": rows,
+            "coverage_by_level": latest_cov_by_level,
+            "levels": [{"code": c, "label": label} for c, label in testlevels.LEVELS.items()],
+        })
 
     if request.method != "POST":
         return fail("只支持 GET / POST", status=405)
@@ -735,9 +776,22 @@ def test_levels_view(request, project_id: int):
         return fail(f"level 必填，可选 {'/'.join(testlevels.LEVELS)}", status=400)
     if not isinstance(xml, str) or not xml.strip():
         return fail("xml 必填，且必须是 JUnit XML 字符串（不接受文件/对象）", status=400)
+    cov_pct = data.get("coverage_pct")
+    if cov_pct is not None:
+        try:
+            cov_pct = float(cov_pct)
+        except (TypeError, ValueError):
+            return fail("coverage_pct 必须是数字", status=400)
+    cov_output = data.get("coverage_output") if isinstance(data.get("coverage_output"), str) else None
     try:
-        summary = testlevels.import_report(project, level.strip(), xml,
-                                           user=current_operator(request))
+        summary = testlevels.import_report(
+            project,
+            level.strip(),
+            xml,
+            user=current_operator(request),
+            coverage_pct=cov_pct,
+            coverage_output=cov_output,
+        )
     except ValueError as exc:
         return fail(str(exc), status=400)
     return ok(summary, status=201)
@@ -805,12 +859,27 @@ def project_members_view(request, project_id: int):
     if request.method == "GET":
         if not (can_manage or membership):
             return fail("无权查看该项目成员", status=403)
+        from apps.core.models import AuditLog
         rows = [{"user_id": m.user_id, "username": m.user.username, "role": m.role}
                 for m in project.members.select_related("user").all()]
+        logs = [
+            {
+                "id": log.id,
+                "action": log.action,
+                "actor": log.actor.username if log.actor else None,
+                "detail": log.detail,
+                "created_at": log.created_at.isoformat(),
+            }
+            for log in AuditLog.objects.filter(
+                object_type="ProjectMember",
+                object_id=str(project.id),
+            ).select_related("actor")[:30]
+        ]
         return ok({"members": rows, "can_manage": bool(can_manage),
-                   "owner": project.owner.username})
+                   "owner": project.owner.username, "audit_logs": logs})
     if not can_manage:
         return fail("只有 Owner/管理员可以管理成员", status=403)
+    from apps.core.models import AuditLog
     data = parse_body(request)
     if request.method == "POST":
         username = str(data.get("username") or "").strip()
@@ -822,15 +891,46 @@ def project_members_view(request, project_id: int):
             return fail(f"用户不存在：{username}", status=404)
         member, created = ProjectMember.objects.update_or_create(
             project=project, user=user, defaults={"role": role})
+        AuditLog.objects.create(
+            actor=operator,
+            action="member_added" if created else "member_updated",
+            object_type="ProjectMember",
+            object_id=str(project.id),
+            detail={
+                "project_id": project.id,
+                "user_id": user.id,
+                "username": user.username,
+                "role": member.role,
+                "created": created,
+            },
+        )
         return ok({"user_id": user.id, "username": user.username, "role": member.role,
                    "created": created}, status=201 if created else 200)
     if request.method == "DELETE":
-        user_id = int(data.get("user_id") or 0)
+        try:
+            user_id = int(data.get("user_id") or 0)
+        except (TypeError, ValueError):
+            return fail("user_id 必须是整数", status=400)
         if user_id == project.owner_id:
             return fail("不能移除项目 Owner", status=400)
-        deleted, _ = ProjectMember.objects.filter(project=project, user_id=user_id).delete()
-        if not deleted:
+        target_member = ProjectMember.objects.filter(project=project, user_id=user_id).select_related("user").first()
+        if not target_member:
             return fail("该用户不是项目成员", status=404)
+        target_username = target_member.user.username
+        target_role = target_member.role
+        target_member.delete()
+        AuditLog.objects.create(
+            actor=operator,
+            action="member_removed",
+            object_type="ProjectMember",
+            object_id=str(project.id),
+            detail={
+                "project_id": project.id,
+                "user_id": user_id,
+                "username": target_username,
+                "previous_role": target_role,
+            },
+        )
         return ok({"removed": user_id})
     return fail("仅支持 GET/POST/DELETE", status=405)
 
@@ -865,12 +965,19 @@ def maintenance_view(request):
         if not db["ENGINE"].endswith("sqlite3"):
             return fail("非 SQLite 库请在命令行执行 manage.py backup（pg_dump/mysqldump）", status=409)
         try:
-            out = backup_sqlite(db["NAME"], _backup_dir(), keep=int(data.get("keep") or 7))
+            keep = int(data.get("keep") or 7)
+        except (TypeError, ValueError):
+            return fail("keep 必须是整数", status=400)
+        try:
+            out = backup_sqlite(db["NAME"], _backup_dir(), keep=keep)
         except Exception as exc:  # 内存库/文件缺失：明确配置错误，不吞
             return fail(f"备份失败：{exc}", status=409)
         return ok(out, status=201)
     if action == "prune":
-        days = int(data.get("days") or 30)
+        try:
+            days = int(data.get("days") or 30)
+        except (TypeError, ValueError):
+            return fail("days 必须是整数", status=400)
         dry = not bool(data.get("confirm"))
         out = prune_older_than(days, dry_run=dry)
         return ok(out)

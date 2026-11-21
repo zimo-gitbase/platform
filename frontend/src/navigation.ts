@@ -1,0 +1,360 @@
+import { reactive, ref } from 'vue'
+import type { RouteLocationNormalizedLoaded, Router } from 'vue-router'
+import { t } from './i18n'
+
+export interface NavStackItem {
+  key: string
+  fullPath: string
+  path: string
+  title: string
+  scrollY: number
+  timestamp: number
+}
+
+export interface CrumbItem {
+  label: string
+  to?: string
+  current?: boolean
+}
+
+export type EntityKind = 'requirement' | 'testcase' | 'defect' | 'code'
+
+export interface DrawerEntity {
+  type: EntityKind
+  id?: number
+  code?: string
+  title?: string
+  projectId?: number
+}
+
+const STORAGE_KEY = 'platform_nav_stack_v1'
+const MAX_STACK = 20
+
+function loadInitialStack(): NavStackItem[] {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+export const navStack = ref<NavStackItem[]>(loadInitialStack())
+export const activePageEntityTitle = ref<string>('')
+
+function persistStack() {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(navStack.value))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/** 路由元数据映射：定义每个模块的所属工作域、标题与父级路径 */
+export const ROUTE_META: Record<
+  string,
+  { groupKey: string; titleKey: string; parentPath?: (pid: number) => string; isRootDomain?: boolean }
+> = {
+  '/': { groupKey: 'nav.group.overview', titleKey: 'page.workbench', isRootDomain: true },
+  '/knowledge': { groupKey: 'nav.group.overview', titleKey: 'page.knowledge', isRootDomain: true },
+  '/environment': { groupKey: 'nav.group.overview', titleKey: 'page.environment', isRootDomain: true },
+  '/members': { groupKey: 'nav.group.overview', titleKey: 'page.members', isRootDomain: true },
+  '/discovery': { groupKey: 'nav.group.assets', titleKey: 'page.discovery', isRootDomain: true },
+  '/elements': { groupKey: 'nav.group.assets', titleKey: 'page.elements', isRootDomain: true },
+  '/testdata': { groupKey: 'nav.group.assets', titleKey: 'page.testdata', isRootDomain: true },
+  '/plans': { groupKey: 'nav.group.assets', titleKey: 'page.plans', isRootDomain: true },
+  '/pipeline': { groupKey: 'nav.group.execute', titleKey: 'page.pipeline', isRootDomain: true },
+  '/security': { groupKey: 'nav.group.execute', titleKey: 'page.security', isRootDomain: true },
+  '/perf': { groupKey: 'nav.group.execute', titleKey: 'page.perf', isRootDomain: true },
+  '/chaos': { groupKey: 'nav.group.execute', titleKey: 'page.chaos', isRootDomain: true },
+  '/matrix': { groupKey: 'nav.group.conclusion', titleKey: 'page.matrix', isRootDomain: true },
+  '/report': { groupKey: 'nav.group.conclusion', titleKey: 'page.report', isRootDomain: true },
+  '/capability': { groupKey: 'nav.group.conclusion', titleKey: 'page.capability', isRootDomain: true },
+  '/effectiveness': {
+    groupKey: 'nav.group.conclusion',
+    titleKey: 'page.effectiveness',
+    parentPath: (pid) => `/report/${pid}`,
+  },
+  '/benchmark': {
+    groupKey: 'nav.group.conclusion',
+    titleKey: '度量基准',
+    parentPath: (pid) => `/report/${pid}`,
+  },
+  '/iso': { groupKey: 'nav.group.conclusion', titleKey: 'page.iso', isRootDomain: true },
+  '/maintenance': { groupKey: 'nav.group.conclusion', titleKey: 'page.maintenance', isRootDomain: true },
+  '/requirement': {
+    groupKey: 'nav.group.assets',
+    titleKey: 'page.requirement',
+    parentPath: (pid) => (pid ? `/matrix/${pid}` : '/'),
+  },
+  '/testcase': {
+    groupKey: 'nav.group.assets',
+    titleKey: 'page.testcase',
+    parentPath: (pid) => (pid ? `/plans/${pid}` : '/'),
+  },
+  '/defect': {
+    groupKey: 'nav.group.conclusion',
+    titleKey: 'page.defect',
+    parentPath: (pid) => (pid ? `/report/${pid}` : '/'),
+  },
+  '/code': {
+    groupKey: 'nav.group.assets',
+    titleKey: 'page.code',
+    parentPath: (pid) => (pid ? `/plans/${pid}` : '/'),
+  },
+}
+
+export function resolveLabel(keyOrText: string): string {
+  if (!keyOrText) return ''
+  if (keyOrText.includes('.')) {
+    const translated = t(keyOrText)
+    return translated !== keyOrText ? translated : keyOrText
+  }
+  return keyOrText
+}
+
+export function routeHead(path: string): string {
+  return '/' + (path.split('/')[1] || '')
+}
+
+export function getRouteReadableTitle(path: string, customEntityTitle?: string): string {
+  const head = routeHead(path)
+  const meta = ROUTE_META[head] || ROUTE_META['/']
+  const base = resolveLabel(meta.titleKey)
+  if (customEntityTitle && ['/requirement', '/testcase', '/defect', '/code'].includes(head)) {
+    return `${base} · ${customEntityTitle}`
+  }
+  const seg2 = path.split('/')[2]
+  if (seg2 && ['/requirement', '/testcase', '/defect', '/code'].includes(head)) {
+    return `${base} #${seg2}`
+  }
+  return base
+}
+
+/** 记录路由跳转栈（带防环截断与滚动条位置保存） */
+export function recordRouteTransition(to: RouteLocationNormalizedLoaded, from?: RouteLocationNormalizedLoaded) {
+  if (to.path === '/login') return
+
+  // 更新上一条栈顶的滚动位置
+  if (from && from.path && from.path !== '/login' && navStack.value.length > 0) {
+    const top = navStack.value[navStack.value.length - 1]
+    if (top.path === from.path) {
+      top.scrollY = window.scrollY || 0
+      top.fullPath = from.fullPath
+      if (activePageEntityTitle.value) {
+        top.title = getRouteReadableTitle(from.path, activePageEntityTitle.value)
+      }
+    }
+  }
+
+  activePageEntityTitle.value = ''
+  const key = to.path
+  const existingIdx = navStack.value.findIndex((item) => item.key === key)
+
+  // 防环机制：如果目标页面已在栈中，直接截断到该位置，不产生无限 A->B->A->B 循环
+  if (existingIdx !== -1) {
+    const target = navStack.value[existingIdx]
+    target.fullPath = to.fullPath
+    target.timestamp = Date.now()
+    navStack.value = navStack.value.slice(0, existingIdx + 1)
+    persistStack()
+    if (target.scrollY > 0) {
+      setTimeout(() => window.scrollTo({ top: target.scrollY, behavior: 'instant' as ScrollBehavior }), 60)
+    }
+    return
+  }
+
+  // 如果是从侧栏直接切换到工作台首页，重置钻取栈
+  if (to.path === '/') {
+    navStack.value = [
+      {
+        key: '/',
+        fullPath: to.fullPath,
+        path: '/',
+        title: getRouteReadableTitle('/'),
+        scrollY: 0,
+        timestamp: Date.now(),
+      },
+    ]
+    persistStack()
+    return
+  }
+
+  navStack.value.push({
+    key,
+    fullPath: to.fullPath,
+    path: to.path,
+    title: getRouteReadableTitle(to.path),
+    scrollY: 0,
+    timestamp: Date.now(),
+  })
+  if (navStack.value.length > MAX_STACK) {
+    navStack.value.shift()
+  }
+  persistStack()
+}
+
+export function setCurrentEntityTitle(title: string) {
+  activePageEntityTitle.value = title
+  if (navStack.value.length > 0) {
+    const top = navStack.value[navStack.value.length - 1]
+    top.title = title
+    persistStack()
+  }
+}
+
+/** 获取上一个可回退节点 */
+export function getPreviousNavItem(): NavStackItem | null {
+  if (navStack.value.length < 2) return null
+  return navStack.value[navStack.value.length - 2]
+}
+
+/** 有序智能回退：优先走导航栈并恢复来源上下文，栈空时走层级父路径或 fallback */
+export function smartBack(router: Router, fallbackPath?: string, projectId?: number) {
+  const prev = getPreviousNavItem()
+  if (prev) {
+    navStack.value.pop()
+    persistStack()
+    router.push(prev.fullPath).then(() => {
+      if (prev.scrollY > 0) {
+        setTimeout(() => window.scrollTo({ top: prev.scrollY, behavior: 'smooth' }), 80)
+      }
+    })
+    return
+  }
+  const currentPath = router.currentRoute.value.path
+  const head = routeHead(currentPath)
+  const meta = ROUTE_META[head]
+  if (meta?.parentPath && projectId) {
+    router.push(meta.parentPath(projectId))
+    return
+  }
+  if (fallbackPath && fallbackPath !== currentPath) {
+    router.push(fallbackPath)
+    return
+  }
+  router.push('/')
+}
+
+/** 生成 3~4 级静态层级面包屑 */
+export function buildBreadcrumbs(
+  path: string,
+  projectId: number,
+  projectLabel: string,
+  entityTitle?: string
+): CrumbItem[] {
+  const head = routeHead(path)
+  const meta = ROUTE_META[head] || ROUTE_META['/']
+  const crumbs: CrumbItem[] = [
+    {
+      label: projectLabel ? `${resolveLabel('page.workbench')} (${projectLabel.split(' · ')[0]})` : resolveLabel('page.workbench'),
+      to: '/',
+    },
+  ]
+
+  if (head === '/') {
+    crumbs[0].current = true
+    return crumbs
+  }
+
+  // 一级工作域
+  const domainLabel = resolveLabel(meta.groupKey)
+  if (domainLabel) {
+    const domainDefaultRoute =
+      meta.groupKey === 'nav.group.assets'
+        ? `/discovery/${projectId}`
+        : meta.groupKey === 'nav.group.execute'
+          ? `/pipeline/${projectId}`
+          : meta.groupKey === 'nav.group.conclusion'
+            ? `/report/${projectId}`
+            : '/'
+    crumbs.push({
+      label: domainLabel,
+      to: projectId ? domainDefaultRoute : '/',
+    })
+  }
+
+  // 若有父级模块（如详情页归属在追溯矩阵/测试计划/测试报告下）
+  if (meta.parentPath && projectId) {
+    const parentUrl = meta.parentPath(projectId)
+    const parentHead = routeHead(parentUrl)
+    const parentMeta = ROUTE_META[parentHead]
+    if (parentMeta) {
+      crumbs.push({
+        label: resolveLabel(parentMeta.titleKey),
+        to: parentUrl,
+      })
+    }
+  }
+
+  // 当前页
+  crumbs.push({
+    label: entityTitle || resolveLabel(meta.titleKey),
+    current: true,
+  })
+
+  return crumbs
+}
+
+// ================= 全局关联内容速览抽屉栈 (最多 2 层叠加) =================
+export const drawerState = reactive<{
+  open: boolean
+  stack: DrawerEntity[]
+}>({
+  open: false,
+  stack: [],
+})
+
+export function openEntityDrawer(entity: DrawerEntity, router?: Router) {
+  // 若已达 2 层抽屉上限，第 3 层直接转为路由跳转
+  if (drawerState.open && drawerState.stack.length >= 2 && router) {
+    const targetUrl = entityRouteUrl(entity)
+    if (targetUrl) {
+      drawerState.open = false
+      drawerState.stack = []
+      router.push(targetUrl)
+      return
+    }
+  }
+  const existingIdx = drawerState.stack.findIndex(
+    (x) => x.type === entity.type && ((x.id && x.id === entity.id) || (x.code && x.code === entity.code))
+  )
+  if (existingIdx !== -1) {
+    drawerState.stack = drawerState.stack.slice(0, existingIdx + 1)
+  } else {
+    drawerState.stack.push(entity)
+  }
+  drawerState.open = true
+}
+
+export function popEntityDrawer() {
+  if (drawerState.stack.length > 1) {
+    drawerState.stack.pop()
+  } else {
+    closeEntityDrawer()
+  }
+}
+
+export function closeEntityDrawer() {
+  drawerState.open = false
+  drawerState.stack = []
+}
+
+export function entityRouteUrl(entity: DrawerEntity): string {
+  if (!entity.id) return ''
+  switch (entity.type) {
+    case 'requirement':
+      return `/requirement/${entity.id}`
+    case 'testcase':
+      return `/testcase/${entity.id}`
+    case 'defect':
+      return `/defect/${entity.id}`
+    case 'code':
+      return `/code/${entity.id}`
+    default:
+      return ''
+  }
+}
+
+// ================= 全局命令搜索面板开关 =================
+export const commandPaletteOpen = ref(false)

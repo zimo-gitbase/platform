@@ -391,3 +391,76 @@ def mobile_elements_view(request, project_id: int):
                       "elements": els})
     return ok({"pages": pages, "total_pages": len(pages),
                "total_elements": sum(p["count"] for p in pages)})
+
+
+@csrf_exempt
+def desktop_elements_view(request, project_id: int):
+    """桌面端元素库（macOS / Windows）：GET 列表，POST 采集桌面控件树。"""
+    project = get_object_or_404(Project, id=project_id)
+    from . import desktop
+
+    if request.method == "POST":
+        data = parse_body(request)
+        controls = data.get("controls")
+        platform = str(data.get("platform") or "macos").strip()
+        app_name = str(data.get("app_name") or "DesktopApp").strip()
+        page_name = str(data.get("page_name") or "").strip()
+        try:
+            result = desktop.capture_desktop_elements(
+                project,
+                controls,
+                platform=platform,
+                app_name=app_name,
+                page_name=page_name,
+            )
+        except ValueError as exc:
+            return fail(str(exc), status=400)
+        return ok(result, status=201)
+
+    if request.method != "GET":
+        return fail("仅支持 GET / POST", status=405)
+
+    pages = []
+    for page in project.page_objects.filter(platform__in=desktop.DESKTOP_PLATFORMS).order_by("id"):
+        els = [
+            {
+                "id": el.id,
+                "name": el.name,
+                "semantic": el.semantic,
+                "locators": el.locators or [],
+                "box": el.box or {},
+                "status": el.status,
+                "source": el.source,
+            }
+            for el in page.elements.all().order_by("id")
+        ]
+        pages.append({
+            "id": page.id,
+            "name": page.name or page.title,
+            "platform": page.platform,
+            "url": page.url_template,
+            "count": len(els),
+            "elements": els,
+        })
+    return ok({"pages": pages, "total_pages": len(pages), "total_elements": sum(p["count"] for p in pages)})
+
+
+@csrf_exempt
+def page_object_export_view(request, project_id: int):
+    """GET /api/projects/<project_id>/elements/page-object?page_id=...&lang=python|ts
+    将元素库中的页面导出为免手写选择器的 Page Object 类代码。
+    """
+    project = get_object_or_404(Project, id=project_id)
+    from . import desktop
+
+    page_id = request.GET.get("page_id")
+    lang = request.GET.get("lang") or "python"
+    if page_id:
+        page = get_object_or_404(PageObject, id=int(page_id), project=project)
+        return ok(desktop.export_page_object_code(page, language=lang))
+
+    exports = [
+        desktop.export_page_object_code(p, language=lang)
+        for p in project.page_objects.all().order_by("id")[:20]
+    ]
+    return ok({"page_objects": exports, "total": len(exports)})

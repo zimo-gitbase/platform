@@ -76,9 +76,12 @@
       <el-table :data="rows" size="default" row-key="requirement.id">
         <el-table-column :label="t('matrix.colReq')" width="330">
           <template #default="s">
-            <router-link :to="`/requirement/${s.row.requirement.id}`" class="reqlink">
-              <span class="mono rcode">{{ s.row.requirement.code }}</span>{{ s.row.requirement.title }}
-            </router-link>
+            <EntityRef
+              type="requirement"
+              :id="s.row.requirement.id"
+              :code="s.row.requirement.code"
+              :title="s.row.requirement.title"
+            />
           </template>
         </el-table-column>
         <el-table-column :label="t('matrix.colVersion')" width="78"><template #default="s"><span class="chip">v{{ s.row.requirement.version }}</span></template></el-table-column>
@@ -89,13 +92,29 @@
         </el-table-column>
         <el-table-column :label="t('matrix.colLinkedCases')" min-width="320">
           <template #default="s">
-            <router-link v-for="c in s.row.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="chip" style="margin-right:5px">{{ c.code }}</router-link>
+            <EntityRef
+              v-for="c in s.row.testcases"
+              :key="c.id"
+              type="testcase"
+              :id="c.id"
+              :code="c.code"
+              :title="c.title"
+              compact
+            />
             <span v-if="!s.row.testcases.length" class="dim">—</span>
           </template>
         </el-table-column>
         <el-table-column :label="t('matrix.colLinkedBugs')" min-width="150">
           <template #default="s">
-            <router-link v-for="d in s.row.defects" :key="d.id" :to="`/defect/${d.id}`" class="chip bug" style="margin-right:5px">{{ d.code }}</router-link>
+            <EntityRef
+              v-for="d in s.row.defects"
+              :key="d.id"
+              type="defect"
+              :id="d.id"
+              :code="d.code"
+              :title="d.title"
+              compact
+            />
             <span v-if="!s.row.defects.length" class="dim">—</span>
           </template>
         </el-table-column>
@@ -107,7 +126,18 @@
       </div>
       <div v-if="data.orphan_defects?.length" class="callout warn" style="margin-top:14px">
         <el-icon class="ico"><WarningFilled /></el-icon>
-        <div>{{ t('matrix.orphan') }}<router-link v-for="d in data.orphan_defects" :key="d.id" :to="`/defect/${d.id}`" style="margin-right:8px">{{ d.code }}</router-link></div>
+        <div>
+          {{ t('matrix.orphan') }}
+          <EntityRef
+            v-for="d in data.orphan_defects"
+            :key="d.id"
+            type="defect"
+            :id="d.id"
+            :code="d.code"
+            :title="d.title"
+            compact
+          />
+        </div>
       </div>
     </div>
   </div>
@@ -118,6 +148,7 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, exportTraceability } from '../api'
 import { t } from '../i18n'
+import EntityRef from '../components/EntityRef.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { DataAnalysis, Share, Search, WarningFilled, Download, MagicStick } from '@element-plus/icons-vue'
 

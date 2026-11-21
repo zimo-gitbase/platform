@@ -26,6 +26,9 @@ def host_allowed(project, url: str) -> bool:
         return True
     try:
         ip = ipaddress.ip_address(host)
+        # 私有/回环可用；但链路本地（含云元数据 169.254.169.254 / fe80::）一律拒绝
+        if ip.is_link_local:
+            return False
         return ip.is_private or ip.is_loopback
     except ValueError:
         return False

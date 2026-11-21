@@ -111,6 +111,8 @@ def historical_defect_recall(project) -> dict:
         stat["proxy_detected"] = stat["assertion_backed"]
         stat["proxy_recall"] = round(stat["assertion_backed"] / stat["total"] * 100, 1) if stat["total"] else 0
     gaps = [r for r in rows if not r["with_case"] or not r["assertion_backed"]]
+    from .benchmarks import calculate_recall_rate
+    real_recall = calculate_recall_rate(project)
     return {
         "definition": (
             "代理口径：关联召回=缺陷挂了用例；断言召回=关联用例有可执行断言；"
@@ -126,7 +128,10 @@ def historical_defect_recall(project) -> dict:
             "link_rate": round(with_case / total * 100, 1) if total else 0,
             "assertion_rate": round(assertion / total * 100, 1) if total else 0,
             "proxy_recall": round(proxy / total * 100, 1) if total else 0,
+            "real_reproduced": real_recall["reproduced_defects"],
+            "real_recall_rate": real_recall["recall_rate"],
         },
+        "real_recall": real_recall,
         "groups": [{"group": g, **stat} for g, stat in sorted(
             groups.items(), key=lambda kv: kv[1]["total"], reverse=True)],
         "gaps": gaps[:30],

@@ -12,7 +12,14 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 MAX_XML_BYTES = 5 * 1024 * 1024
-LEVELS = {"unit": "单元", "integration": "集成", "system": "系统", "acceptance": "验收"}
+LEVELS = {
+    "unit": "单元",
+    "integration": "集成",
+    "system": "系统",
+    "acceptance": "验收",
+    "maintainability": "可维护性",
+    "portability": "可移植性",
+}
 MAX_REPORT_FAILURES = 200   # 报告里保留的失败明细上限，避免超大 XML 撑爆 JSONField
 MAX_REPORT_CASES = 500      # 报告里保留的用例状态上限
 
@@ -145,9 +152,11 @@ def parse_junit(xml_text) -> dict:
             "duration_ms": duration_ms, "report": report}
 
 
-def import_report(project, level, xml, user=None) -> dict:
+def import_report(project, level, xml, user=None, coverage_pct: float | None = None,
+                  coverage_output: str | None = None) -> dict:
     """校验级别 → 解析 JUnit → 保存 TestLevelRun → 返回摘要。非法输入抛 ValueError。"""
     from .models import TestLevelRun
+    from .suttests import parse_coverage_percentage
 
     if project is None:
         raise ValueError("缺少项目，无法导入测试级别报告")
@@ -155,6 +164,13 @@ def import_report(project, level, xml, user=None) -> dict:
     if code not in LEVELS:
         raise ValueError(f"未知测试级别：{level!r}；可选 {'/'.join(LEVELS)}")
     summary = parse_junit(xml)
+    resolved_cov = coverage_pct
+    if resolved_cov is None and coverage_output:
+        resolved_cov = parse_coverage_percentage(coverage_output)
+    if resolved_cov is None:
+        resolved_cov = parse_coverage_percentage(xml)
+    if resolved_cov is not None:
+        summary["report"]["coverage_pct"] = round(float(resolved_cov), 2)
     run = TestLevelRun.objects.create(
         project=project, level=code, source="junit",
         total=summary["total"], passed=summary["passed"], failed=summary["failed"],
@@ -168,4 +184,5 @@ def import_report(project, level, xml, user=None) -> dict:
     return {"run_id": run.id, "project": project.id, "level": code, "level_label": LEVELS[code],
             "source": run.source, "total": run.total, "passed": run.passed,
             "failed": run.failed, "skipped": run.skipped, "duration_ms": run.duration_ms,
+            "coverage_pct": summary["report"].get("coverage_pct"),
             "summary": text}

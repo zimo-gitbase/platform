@@ -1,0 +1,35 @@
+name: CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  gate:
+    name: PR & Release Quality Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: cd backend && pip install -r requirements.txt
+      - name: Run quality gate check
+        run: cd backend && python manage.py gate_check
+      - name: Run test suite
+        run: cd backend && python manage.py test tests --verbosity=1
+
+  build-docker:
+    name: Build Docker Images
+    needs: gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend image
+        run: docker build -t platform-backend:${{ github.sha }} backend/
+      - name: Build frontend image
+        run: docker build -t platform-frontend:${{ github.sha }} frontend/

@@ -19,7 +19,7 @@ from django.db.models.signals import post_delete, post_save
 
 TYPE_MAP = {"功能": "功能测试", "性能": "性能效率测试", "安全": "安全性测试",
             "兼容": "兼容性测试", "安装升级": "安装/升级测试", "易用性": "易用性测试",
-            "可靠性": "可靠性测试"}
+            "可靠性": "可靠性测试", "可维护性": "可维护性测试", "可移植性": "可移植性测试"}
 LEVELS = ["集成测试", "系统测试", "验收测试"]
 
 # ---- 报告缓存 -------------------------------------------------------------
@@ -326,10 +326,12 @@ def build_test_plan(project) -> dict:
 
     def _level_evidence(run) -> str:
         # 平台自执行（sut-run）与外部 JUnit 导入必须分开表述，避免把「平台跑的」写成「导入的」
+        cov = (run.report or {}).get("coverage_pct")
+        cov_suffix = f"（代码覆盖率 {cov}%）" if cov is not None else ""
         if (run.source or "") == "sut-run":
             cmd = ((run.report or {}).get("command") or "").strip() or "（未记录命令）"
-            return f"平台执行命令 {cmd}，{run.passed} 条通过"
-        return f"导入 {run.total} 条 JUnit，通过 {run.passed}/失败 {run.failed}"
+            return f"平台执行命令 {cmd}，{run.passed} 条通过{cov_suffix}"
+        return f"导入 {run.total} 条 JUnit，通过 {run.passed}/失败 {run.failed}{cov_suffix}"
 
     levels = [
         {"level": "单元测试", "covered": bool(unit_run),
@@ -483,6 +485,46 @@ def process_audit(project) -> dict:
     rows = [{"clause": c, "item": i, "status": s, "evidence": e} for c, i, s, e in checks]
     summary = {k: sum(1 for r in rows if r["status"] == k) for k in ("supported", "partial", "missing")}
     summary["total"] = len(rows)
-    return {"standard": "ISO/IEC/IEEE 29119（过程审计）", "rows": rows,
-            "summary": summary,
-            "note": "状态来自平台真实数据；partial/missing 即缺口，不粉饰。"}
+
+    # 过程审计历史版本留档：状态变化或首次审计时自动记录快照到 AuditLog
+    from apps.core.models import AuditLog
+    existing_snaps = list(
+        AuditLog.objects.filter(
+            action="iso_process_audit_snapshot",
+            object_type="Project",
+            object_id=str(project.id),
+        ).order_by("id")
+    )
+    should_record = True
+    if existing_snaps:
+        last_detail = existing_snaps[-1].detail or {}
+        if last_detail.get("summary") == summary and last_detail.get("rows") == rows:
+            should_record = False
+    if should_record:
+        next_ver = len(existing_snaps) + 1
+        snap_log = AuditLog.objects.create(
+            action="iso_process_audit_snapshot",
+            object_type="Project",
+            object_id=str(project.id),
+            detail={"version": next_ver, "summary": summary, "rows": rows},
+        )
+        existing_snaps.append(snap_log)
+
+    history = [
+        {
+            "id": log.id,
+            "version": (log.detail or {}).get("version", idx + 1),
+            "summary": (log.detail or {}).get("summary", {}),
+            "created_at": log.created_at.isoformat() if log.created_at else "",
+        }
+        for idx, log in enumerate(existing_snaps[-20:])
+    ]
+
+    return {
+        "standard": "ISO/IEC/IEEE 29119（过程审计）",
+        "rows": rows,
+        "summary": summary,
+        "version": len(existing_snaps),
+        "history": history,
+        "note": "状态来自平台真实数据；partial/missing 即缺口，不粉饰。",
+    }

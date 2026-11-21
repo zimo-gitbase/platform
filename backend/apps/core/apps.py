@@ -13,6 +13,8 @@ class CoreConfig(AppConfig):
 
     def ready(self) -> None:
         from apps.core.secrets import validate_secrets
+        from apps.core.tracing import setup_tracing
 
         for warning in validate_secrets():
             logger.warning(warning)
+        setup_tracing()

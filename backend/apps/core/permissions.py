@@ -7,7 +7,7 @@ from django.http import JsonResponse
 
 
 def _can_write_project(request, project_id: int) -> bool:
-    """检查 request.user 是否对 project_id 有写权限（成员或 Owner）。"""
+    """检查 request.user 是否对 project_id 有写权限（Owner 或 owner/admin/tester 成员）。"""
     user = getattr(request, "user", None)
     if user is None or not getattr(user, "is_authenticated", False):
         return False
@@ -16,7 +16,11 @@ def _can_write_project(request, project_id: int) -> bool:
     from apps.projects.models import Project, ProjectMember
     if Project.objects.filter(id=project_id, owner=user).exists():
         return True
-    return ProjectMember.objects.filter(project_id=project_id, user=user).exists()
+    return ProjectMember.objects.filter(
+        project_id=project_id,
+        user=user,
+        role__in=("owner", "admin", "tester"),
+    ).exists()
 
 
 def require_write_permission(project_param: str = "project_id"):

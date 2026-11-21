@@ -9,6 +9,51 @@ AI 可用时让模型改写；AI 不可用或失败时用**真实 diff**生成"�
 from __future__ import annotations
 
 import difflib
+import re
+
+HTTP_LINE_RE = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_./:-]+)")
+
+
+def _update_request_and_checks(test_data: dict, requirement, changes: dict) -> tuple[bool, bool]:
+    """根据需求变更同步修订 test_data.request 与 test_data.data_checks。"""
+    added_lines = changes.get("added") or []
+    added_text = "\n".join(added_lines)
+
+    # 1. 更新 request
+    req_updated = False
+    req_obj = dict(test_data.get("request") or {})
+    m = HTTP_LINE_RE.search(added_text)
+    if m:
+        req_obj["method"] = m.group(1).upper()
+        req_obj["path"] = m.group(2)
+        req_updated = True
+    if req_obj or added_lines:
+        req_obj["regen_version"] = requirement.current_version
+        req_obj["change_hints"] = [ln[:120] for ln in added_lines[:3]]
+        test_data["request"] = req_obj
+        req_updated = True
+
+    # 2. 更新 data_checks
+    checks_updated = False
+    checks = [dict(c) for c in (test_data.get("data_checks") or []) if isinstance(c, dict)]
+    for c in checks:
+        c["regen_version"] = requirement.current_version
+        checks_updated = True
+    for ln in added_lines[:3]:
+        check_title = f"[{requirement.code} v{requirement.current_version}] 校验变更：{ln[:80]}"
+        if not any(c.get("assert") == check_title for c in checks):
+            checks.append({
+                "table": "",
+                "assert": check_title,
+                "sql": str(checks[0].get("sql") or "") if checks else "",
+                "expect": "empty",
+                "source": "regen",
+                "regen_version": requirement.current_version,
+            })
+            checks_updated = True
+    if checks_updated:
+        test_data["data_checks"] = checks
+    return req_updated, checks_updated
 
 
 def _change_lines(old: str, new: str, limit: int = 6) -> dict:
@@ -82,11 +127,14 @@ def regenerate_case(case, requirement, *, old_content: str, new_content: str,
         source_note = source_note or "规则再生"
     new_no = case.current_version + 1
     test_data = dict(version.test_data or {})
+    req_updated, checks_updated = _update_request_and_checks(test_data, requirement, changes)
     test_data["regen"] = {"requirement": requirement.code,
                           "from_version": requirement.current_version - 1,
                           "to_version": requirement.current_version,
                           "changed_lines": {"added": changes.get("added"),
                                             "removed": changes.get("removed")},
+                          "request_updated": req_updated,
+                          "data_checks_updated": checks_updated,
                           "source": source_note}
     TestCaseVersion.objects.create(
         testcase=case, version_no=new_no, preconditions=version.preconditions,
@@ -102,12 +150,23 @@ def regenerate_case(case, requirement, *, old_content: str, new_content: str,
         requirement=requirement, requirement_version=requirement.current_version,
         testcase=case, testcase_version=new_no,
         defaults={"created_by": user})
-    return {"case": case.code, "version": new_no, "steps": len(steps), "source": source_note}
+    return {
+        "case": case.code,
+        "version": new_no,
+        "steps": len(steps),
+        "request_updated": req_updated,
+        "data_checks_updated": checks_updated,
+        "source": source_note,
+    }
 
 
 def regenerate_for_requirement(requirement, *, use_llm: bool = False, user=None,
                                limit: int = 30) -> dict:
     from apps.traceability.models import RequirementCaseLink
+    from apps.executions.models import ExecutionRun
+    from apps.executions.plans import create_plan
+    from . import regression
+
     versions = list(requirement.versions.order_by("-version_no")[:2])
     if len(versions) < 2:
         return {"regenerated": [], "skipped": [], "note": "需求只有一个版本，无法对比"}
@@ -131,5 +190,29 @@ def regenerate_for_requirement(requirement, *, use_llm: bool = False, user=None,
             rows.append(out)
         elif out:
             skipped.append(out)
-    return {"regenerated": rows, "skipped": skipped, "cases": len(cases),
-            "changes": changes, "note": "" if rows else "没有可再生的用例（可能已被最新需求版本覆盖）"}
+
+    regression_info = {"triggered": False, "selected_cases": [], "plan_id": None, "run_id": None}
+    if rows:
+        reg_pick = regression.pick(requirement.project, requirement_ids=[requirement.id])
+        selected_ids = [c["id"] for c in reg_pick.get("cases", [])] or [c.id for c in cases]
+        plan = create_plan(
+            requirement.project,
+            name=f"需求 {requirement.code} v{requirement.current_version} 再生回归",
+            testcase_ids=selected_ids,
+        )
+        run = ExecutionRun.objects.create(plan=plan, status="scheduled", environment="regression")
+        regression_info = {
+            "triggered": True,
+            "plan_id": plan.id,
+            "run_id": run.id,
+            "selected_cases": [c["code"] for c in reg_pick.get("cases", [])],
+        }
+
+    return {
+        "regenerated": rows,
+        "skipped": skipped,
+        "cases": len(cases),
+        "changes": changes,
+        "regression": regression_info,
+        "note": "" if rows else "没有可再生的用例（可能已被最新需求版本覆盖）",
+    }

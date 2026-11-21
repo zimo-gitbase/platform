@@ -8,7 +8,16 @@ from django.test import TestCase as DjangoTestCase, Client, override_settings
 from django.contrib.auth import get_user_model
 
 from apps.projects.models import Project, ProjectKnowledge
-from apps.projects.assertions import (table_candidates, generate, apply_to_case)
+from apps.projects.assertions import (
+    table_candidates,
+    generate,
+    generate_assertions,
+    apply_to_case,
+    detect_db_dialect,
+    quote_identifier,
+    fetch_real_constraints,
+    generate_fk_invariants,
+)
 from apps.testcases.models import TestCase as CaseModel, TestCaseVersion
 from apps.executions.dbcheck import run_checks
 from apps.defects.models import Defect
@@ -153,6 +162,53 @@ class AssertionGenTest(DjangoTestCase):
             self.assertEqual(body["status"], "failed")
             self.assertGreaterEqual(body["failed"], 1)
             self.assertTrue(Defect.objects.filter(project=self.project).exists())
+
+    def test_detect_db_dialect_and_quote_identifier(self):
+        self.assertEqual(detect_db_dialect("postgresql://user:pass@localhost:5432/db"), "postgresql")
+        self.assertEqual(detect_db_dialect("postgres://localhost/db"), "postgresql")
+        self.assertEqual(detect_db_dialect("mysql://user:pass@localhost:3306/db"), "mysql")
+        self.assertEqual(detect_db_dialect("mysql+pymysql://localhost/db"), "mysql")
+        self.assertEqual(detect_db_dialect("sqlite:///tmp/a.db"), "sqlite")
+        self.assertEqual(detect_db_dialect(""), "sqlite")
+        self.assertEqual(quote_identifier("users", "mysql"), "`users`")
+        self.assertEqual(quote_identifier("users", "postgresql"), '"users"')
+
+    def test_fetch_real_constraints_and_fk_invariants_sqlite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "meta.db")
+            con = sqlite3.connect(db)
+            con.execute("PRAGMA foreign_keys = ON")
+            con.execute(
+                "CREATE TABLE users ("
+                "id INTEGER PRIMARY KEY, "
+                "email TEXT NOT NULL UNIQUE, "
+                "nickname TEXT"
+                ")"
+            )
+            con.execute(
+                "CREATE TABLE orders ("
+                "id INTEGER PRIMARY KEY, "
+                "user_id INTEGER NOT NULL REFERENCES users(id), "
+                "amount NUMERIC"
+                ")"
+            )
+            con.commit()
+            con.close()
+
+            dsn = f"sqlite:///{db}"
+            constraints = fetch_real_constraints(dsn, "users")
+            self.assertIn("id", constraints["pk_cols"])
+            self.assertIn("email", constraints["notnull_cols"])
+            self.assertIn("email", constraints["unique_cols"])
+
+            fks = generate_fk_invariants(dsn, "orders")
+            self.assertEqual(len(fks), 1)
+            self.assertIn("SELECT COUNT(*) FROM orders", fks[0])
+            self.assertIn("NOT IN (SELECT id FROM users)", fks[0])
+
+            out = generate_assertions(self.project, case=self.case, use_llm=False, dsn=dsn)
+            self.assertGreaterEqual(out["summary"]["real_constraint_count"], 2)
+            self.assertGreaterEqual(out["summary"]["fk_invariant_count"], 1)
 
 
 def test_jsonable_decimal_and_datetime():

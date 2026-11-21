@@ -5,6 +5,37 @@ import os
 import re
 
 
+def allowed_log_path(project, path: str) -> bool:
+    """限制日志读取范围：项目代码目录或 PLATFORM_LOG_DIRS（os.pathsep 分隔）。
+
+    防止成员通过 /log-check 读取服务器任意文件（如 /etc/passwd）。
+    """
+    import os
+    from pathlib import Path
+    target = Path(path or "").expanduser().resolve()
+    if not target.exists() or not target.is_file():
+        return False
+    roots = []
+    try:
+        from apps.projects.models import ProjectKnowledge
+        snap = ProjectKnowledge.objects.filter(project=project).first()
+        code_path = ((snap.sources or {}).get("code_path") if snap else "") or ""
+        if code_path:
+            roots.append(Path(code_path).expanduser())
+    except Exception:
+        pass
+    for extra in os.environ.get("PLATFORM_LOG_DIRS", "").split(os.pathsep):
+        if extra.strip():
+            roots.append(Path(extra.strip()).expanduser())
+    for root in roots:
+        try:
+            target.relative_to(root.resolve())
+            return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
 def check_log(path: str, patterns: list[str], *, tail_bytes: int = 2 * 1024 * 1024,
               max_hits: int = 200) -> dict:
     path = (path or "").strip()

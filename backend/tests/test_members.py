@@ -47,3 +47,47 @@ class MembersTest(DjangoTestCase):
                      data=json.dumps({"user_id": self.owner.id}),
                      content_type="application/json")
         self.assertEqual(r.status_code, 400)
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_member_add_and_remove_creates_audit_log(self):
+        from apps.core.models import AuditLog
+        c = Client(); c.force_login(self.owner)
+        r = c.post(f"/api/projects/{self.project.id}/members",
+                   data=json.dumps({"username": "mtester", "role": "tester"}),
+                   content_type="application/json")
+        self.assertEqual(r.status_code, 201)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="member_added",
+                object_type="ProjectMember",
+                object_id=str(self.project.id),
+            ).exists()
+        )
+        r = c.delete(f"/api/projects/{self.project.id}/members",
+                     data=json.dumps({"user_id": self.tester.id}),
+                     content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="member_removed",
+                object_type="ProjectMember",
+                object_id=str(self.project.id),
+            ).exists()
+        )
+        res = c.get(f"/api/projects/{self.project.id}/members").json()
+        self.assertGreaterEqual(len(res.get("audit_logs", [])), 2)
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_write_endpoint_requires_write_permission(self):
+        viewer = get_user_model().objects.create_user("mviewer", password="x")
+        ProjectMember.objects.create(project=self.project, user=viewer, role="viewer")
+        c = Client(); c.force_login(viewer)
+        # Viewer 可以 GET，但不能 POST 写接口
+        r_get = c.get(f"/api/projects/{self.project.id}/testcases/")
+        self.assertEqual(r_get.status_code, 200)
+        r_post = c.post(
+            f"/api/projects/{self.project.id}/testcases/",
+            data=json.dumps({"title": "非法写入用例", "kind": "api"}),
+            content_type="application/json",
+        )
+        self.assertEqual(r_post.status_code, 403)

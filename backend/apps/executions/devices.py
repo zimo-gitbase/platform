@@ -40,8 +40,8 @@ def register(project, name, appium_url, platform, capabilities=None, created_by=
         raise ValueError("name 必填（设备名，同一 Appium 下唯一）")
     if not appium_url.startswith(("http://", "https://")):
         raise ValueError("appium_url 必填，且必须以 http:// 或 https:// 开头")
-    if not platform:
-        raise ValueError("platform 必填（android / ios / windows / macos）")
+    if platform not in {"android", "ios", "windows", "macos"}:
+        raise ValueError("platform 只支持 android / ios / windows / macos")
     caps = capabilities if isinstance(capabilities, dict) else {}
 
     device, created = AppiumDevice.objects.get_or_create(

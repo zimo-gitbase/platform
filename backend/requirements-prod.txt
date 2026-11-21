@@ -9,3 +9,7 @@ cryptography==50.0.2
 # 协议断言（GraphQL/WebSocket/Kafka lag；无 broker 时明确报 error）
 kafka-python==3.0.13
 websocket-client==1.9.2
+# OpenTelemetry 分布式追踪
+opentelemetry-sdk>=1.20.0
+opentelemetry-exporter-otlp-proto-http>=1.20.0
+opentelemetry-instrumentation-django>=0.41b0

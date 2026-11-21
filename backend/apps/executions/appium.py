@@ -84,8 +84,16 @@ class AppiumDriver:
         base = _base_url(config)
         platform = str(config.get("platform") or config.get("platformName") or "").lower()
         caps = dict(DEFAULT_CAPS.get(platform, {}))
-        caps.update(config.get("capabilities") or {})
+        raw_caps = config.get("capabilities") or {}
+        if not isinstance(raw_caps, dict):
+            return {"passed": False, "output": "capabilities 必须是对象（dict）", "exit_code": 2,
+                    "engine": self.engine, "evidence": {"error": "invalid capabilities"}}
+        caps.update(raw_caps)
         caps = normalize_caps(caps)
+        steps = config.get("steps") or []
+        if not isinstance(steps, list):
+            return {"passed": False, "output": "steps 必须是数组", "exit_code": 2,
+                    "engine": self.engine, "evidence": {"error": "invalid steps"}}
         if not caps:
             return {"passed": False, "output": "缺少 capabilities（platformName 等）", "exit_code": 2,
                     "engine": self.engine, "evidence": {"error": "missing capabilities"}}

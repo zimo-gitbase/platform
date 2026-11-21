@@ -23,6 +23,26 @@
             <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
           </el-option>
         </el-select>
+        <button class="quick-find-btn" @click="commandPaletteOpen = true">
+          <el-icon><Search /></el-icon>
+          <span>查找功能 / 编号…</span>
+          <kbd>⌘K</kbd>
+        </button>
+        <!-- 3D 高频直达发射舱：不用翻菜单，最高频 4 大场景一键直达 -->
+        <div v-if="PID" class="launchpad-3d">
+          <router-link :to="`/pipeline/${PID}`" class="lp-key lp-cyan" :class="{ on: isActive(`/pipeline/${PID}`) }">
+            <el-icon><Promotion /></el-icon><span>全流程测试</span>
+          </router-link>
+          <router-link :to="`/plans/${PID}`" class="lp-key lp-violet" :class="{ on: isActive(`/plans/${PID}`) }">
+            <el-icon><Tickets /></el-icon><span>测试计划</span>
+          </router-link>
+          <router-link :to="`/matrix/${PID}`" class="lp-key lp-teal" :class="{ on: isActive(`/matrix/${PID}`) }">
+            <el-icon><Share /></el-icon><span>追溯矩阵</span>
+          </router-link>
+          <router-link :to="`/report/${PID}`" class="lp-key lp-emerald" :class="{ on: isActive(`/report/${PID}`) }">
+            <el-icon><DataAnalysis /></el-icon><span>质量报告</span>
+          </router-link>
+        </div>
         <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
       </div>
       <el-tooltip v-else :content="projectLabel || t('app.noProject')" placement="right">
@@ -62,14 +82,36 @@
     <div class="mainwrap">
       <header class="appbar">
         <div class="left">
-          <div class="crumbhome" @click="$router.push('/')">
+          <button
+            v-if="prevNav && route.path !== '/'"
+            class="nav-back-chip"
+            :title="'按进入顺序回退至：' + prevNav.title"
+            @click="onOrderedBack"
+          >
+            <el-icon><ArrowLeft /></el-icon>
+            <span>{{ prevNav.title }}</span>
+          </button>
+          <span v-if="prevNav && route.path !== '/'" class="crumb-divider">|</span>
+          <div class="crumbhome" title="回到工作台首页" @click="$router.push('/')">
             <el-icon><HomeFilled /></el-icon>
           </div>
-          <span class="crumbsep">/</span>
-          <span class="crumbnow">{{ pageName }}</span>
+          <template v-for="(c, idx) in breadcrumbs" :key="idx">
+            <span class="crumbsep">/</span>
+            <router-link v-if="c.to && !c.current" :to="c.to" class="crumblink">{{ c.label }}</router-link>
+            <span v-else class="crumbnow">{{ c.label }}</span>
+          </template>
           <span v-if="store.currentProject" class="crumbproj">{{ store.currentProject.key }} · {{ store.currentProject.name }}</span>
         </div>
         <div class="right">
+          <button class="cmd-trigger" title="全局功能与资产检索 (Cmd/Ctrl + K)" @click="commandPaletteOpen = true">
+            <el-icon><Search /></el-icon>
+            <span>搜索入口 / 编号</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button class="theme-btn" :title="theme === 'dark' ? '切换至亮色主题' : '切换至未来科技暗色主题'" @click="toggleTheme">
+            <el-icon><component :is="theme === 'dark' ? Sunny : Moon" /></el-icon>
+            <span>{{ theme === 'dark' ? '暗色' : '亮色' }}</span>
+          </button>
           <div class="langsw" :title="t('app.langSwitchTip')">
             <button class="langbtn" :class="{ on: lang === 'zh' }" @click="setLang('zh')">中</button>
             <span class="langsep">/</span>
@@ -103,6 +145,23 @@
         </div>
       </header>
 
+      <!-- 3D 最近访问轨迹船坞：像浏览器页签一样一键切回刚看过的页面/用例/BUG -->
+      <div v-if="recentTrail.length > 1" class="trail-dock-3d">
+        <span class="td-label">足迹</span>
+        <div class="td-items">
+          <router-link
+            v-for="item in recentTrail"
+            :key="item.key"
+            :to="item.fullPath"
+            class="td-pill"
+            :class="{ current: item.path === route.path }"
+          >
+            <span class="td-dot"></span>
+            <span class="td-text">{{ item.title }}</span>
+          </router-link>
+        </div>
+      </div>
+
       <main class="main" :key="route.fullPath">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
@@ -113,6 +172,7 @@
     </div>
 
     <AssistantDrawer v-model="assistantOpen" :project-id="cid" :project-label="currentProjectLabel" />
+    <EntityDrawerHost />
   </div>
 </template>
 
@@ -123,7 +183,16 @@ import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
 import { t, lang, setLang } from './i18n'
 import AssistantDrawer from './components/AssistantDrawer.vue'
-import { Fold, Expand, HomeFilled, ArrowDown, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, Aim, User, Document, Setting } from '@element-plus/icons-vue'
+import EntityDrawerHost from './components/EntityDrawerHost.vue'
+import {
+  activePageEntityTitle,
+  buildBreadcrumbs,
+  commandPaletteOpen,
+  getPreviousNavItem,
+  navStack,
+  smartBack,
+} from './navigation'
+import { Fold, Expand, HomeFilled, ArrowDown, ArrowLeft, Search, Sunny, Moon, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, Aim, User, Document, Setting } from '@element-plus/icons-vue'
 
 const store = usePlatformStore()
 const route = useRoute(); const router = useRouter()
@@ -203,6 +272,26 @@ const pageName = computed(() => {
   const mapped = TITLES[key] || TITLES[route.path] || 'page.workbench'
   return mapped.startsWith('page.') ? t(mapped) : mapped  // 允许直接写中文（未覆盖 i18n 的新页面）
 })
+
+const prevNav = computed(() => getPreviousNavItem())
+const recentTrail = computed(() => navStack.value.slice(-6))
+const breadcrumbs = computed(() =>
+  buildBreadcrumbs(route.path, PID.value, currentProjectLabel.value, activePageEntityTitle.value || pageName.value)
+)
+function onOrderedBack() {
+  smartBack(router, undefined, PID.value)
+}
+
+const theme = ref<'dark' | 'light'>((localStorage.getItem('platform_theme') as 'dark' | 'light') || 'dark')
+function applyTheme(val: 'dark' | 'light') {
+  document.documentElement.setAttribute('data-theme', val)
+  localStorage.setItem('platform_theme', val)
+}
+function toggleTheme() {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark'
+  applyTheme(theme.value)
+}
+applyTheme(theme.value)
 function isActive(path: string) {
   if (path === '/') return route.path === '/'
   const head = '/' + (route.path.split('/')[1] || '')
@@ -231,17 +320,17 @@ onMounted(async () => {
   background: var(--bg);
 }
 
-/* ---------------- 侧边栏：macOS 源列表（半透明材质 + 白色选中块） ---------------- */
+/* ---------------- 侧边栏：精密半透明材质 ---------------- */
 .side {
   width: 252px; flex-shrink: 0;
   background:
-    radial-gradient(420px 220px at 20% 0%, rgba(91, 91, 246, .10), transparent 70%),
-    linear-gradient(180deg, #ffffff 0%, #fbfbff 100%);
+    radial-gradient(420px 220px at 20% 0%, rgba(56, 189, 248, .10), transparent 70%),
+    var(--surface);
   display: flex; flex-direction: column;
   padding: 18px 12px 16px;
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
-  border-right: 1px solid var(--line-soft);
-  transition: width .3s var(--ease), padding .3s var(--ease);
+  border-right: 1px solid var(--line);
+  transition: width .3s var(--ease), padding .3s var(--ease), background .2s var(--ease);
   z-index: 30;
 }
 .side.rail { width: 72px; padding: 18px 12px; }
@@ -267,8 +356,8 @@ onMounted(async () => {
 .plabel { font-size: 10.5px; color: var(--ink-3); font-weight: 600; letter-spacing: .01em; margin: 0 4px 6px; }
 .pswitch { width: 100%; }
 .pswitch :deep(.el-select__wrapper) {
-  box-shadow: 0 0 0 .5px rgba(60,60,67,.14), 0 1px 2px rgba(0,0,0,.04) !important;
-  background: #fff !important; border-radius: 8px !important; min-height: 32px;
+  box-shadow: 0 0 0 1px var(--line) !important;
+  background: var(--surface-2) !important; border-radius: 8px !important; min-height: 32px;
   font-size: 13px;
 }
 .optrow { display: flex; align-items: center; gap: 8px; }
@@ -358,19 +447,209 @@ onMounted(async () => {
 .appbar {
   height: 52px; display: flex; align-items: center; justify-content: space-between;
   padding: 0 26px; gap: 16px; position: sticky; top: 0; z-index: 20;
-  background: rgba(255, 255, 255, .78);
+  background: var(--bg-glass, rgba(255, 255, 255, .78));
   backdrop-filter: saturate(180%) blur(24px);
   -webkit-backdrop-filter: saturate(180%) blur(24px);
-  border-bottom: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line);
 }
-.appbar .left { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; }
+.appbar .left { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; overflow: hidden; font-size: 13px; }
 .crumbhome {
   width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center;
   color: var(--ink-3); cursor: pointer; transition: background .15s var(--ease), color .15s var(--ease);
 }
-.crumbhome:hover { background: rgba(0,0,0,.05); color: var(--ink); }
+.crumbhome:hover { background: var(--fill); color: var(--ink); }
 .crumbsep { color: var(--ink-4); }
-.crumbnow { font-weight: 600; color: var(--ink); white-space: nowrap; letter-spacing: -.01em; }
+.crumblink {
+  color: var(--ink-2);
+  font-weight: 500;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 5px;
+  transition: background .14s var(--ease), color .14s var(--ease);
+}
+.crumblink:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+  opacity: 1;
+}
+.crumbnow { font-weight: 600; color: var(--ink); white-space: nowrap; letter-spacing: -.01em; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.nav-back-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all .14s var(--ease);
+}
+.nav-back-chip:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.crumb-divider { color: var(--line-strong); margin: 0 2px; }
+.quick-find-btn {
+  margin-top: 8px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all .15s var(--ease);
+}
+.quick-find-btn:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+}
+.quick-find-btn kbd, .cmd-trigger kbd {
+  margin-left: auto;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--ink-3);
+  font-family: var(--el-font-family);
+}
+.cmd-trigger, .theme-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all .15s var(--ease);
+}
+.cmd-trigger:hover, .theme-btn:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+}
+/* 3D 侧栏高频快捷发射舱 */
+.launchpad-3d {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.lp-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 0 -1px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .14);
+  transition: transform .15s var(--ease), box-shadow .15s var(--ease), border-color .15s var(--ease);
+}
+.lp-key:hover {
+  transform: translateY(-1.5px);
+  border-color: var(--brand);
+  opacity: 1;
+}
+.lp-key.on {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.lp-cyan .el-icon { color: #38bdf8; }
+.lp-violet .el-icon { color: #a855f7; }
+.lp-teal .el-icon { color: #14b8a6; }
+.lp-emerald .el-icon { color: #10b981; }
+
+/* 顶栏 3D 最近访问轨迹条 */
+.trail-dock-3d {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 26px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  overflow-x: auto;
+}
+.td-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--ink-3);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--fill);
+  flex-shrink: 0;
+}
+.td-items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.td-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 7px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 -1px rgba(0, 0, 0, .2);
+  transition: all .14s var(--ease);
+}
+.td-pill:hover {
+  border-color: var(--brand);
+  color: var(--ink);
+  transform: translateY(-1px);
+  opacity: 1;
+}
+.td-pill.current {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+.td-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+.td-pill.current .td-dot {
+  background: var(--brand);
+  box-shadow: 0 0 6px var(--brand);
+}
+.td-text {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .crumbproj { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumbproj::before { content: '·'; margin-right: 6px; color: var(--ink-4); }
 .appbar .right { display: flex; align-items: center; gap: 10px; }
@@ -431,5 +710,16 @@ onMounted(async () => {
   .side .navitem { justify-content: center; }
   .appbar { padding: 0 16px; }
   .main { padding: 20px 16px 48px; }
+}
+/* 窄屏：顶栏只保留图标，避免 450px 的右侧工具条把页面撑出横向滚动 */
+@media (max-width: 700px) {
+  .appbar { padding: 0 10px; gap: 8px; }
+  .appbar .right { gap: 6px; }
+  .cmd-trigger span, .cmd-trigger kbd, .theme-btn span, .health .htext,
+  .uname, .ai-btn span, .crumbproj { display: none; }
+  .cmd-trigger, .ai-btn { padding: 0 8px; }
+  .langsw { padding: 0 4px; }
+  .theme-btn { padding: 0 6px; }
+  .pactions { flex-wrap: wrap; }
 }
 </style>

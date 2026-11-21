@@ -324,8 +324,9 @@ def run_reproduction(project, case, base_url: str | None = None, user=None,
 # 只从缺陷描述里已经写明的信息派生：curl 命令 / 用例源码片段 / 断言期望值。
 CURL_RE = re.compile(r"curl\s+-X\s+([A-Za-z]+)\s+(\S+)")
 FETCH_RE = re.compile(r'BASE_URL\s*\+\s*"([^"]+)"\s*,\s*\{\s*method:\s*"([A-Za-z]+)"')
+DIRECT_HTTP_RE = re.compile(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[A-Za-z0-9_./:-]+)")
 EXPECT_RE = re.compile(r"Expected:\s*(\d{3})")
-EXPECT_LOWER_RE = re.compile(r"expected\s+(\d{3})", re.I)
+EXPECT_LOWER_RE = re.compile(r"(?:expected|期望状态码|expect_status)[:\s=]+(\d{3})", re.I)
 HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
 
 
@@ -368,16 +369,75 @@ def derive_cases_from_defects(project, defect_codes=None) -> list:
                     continue
                 if not path.startswith("/") or path.rstrip("/") not in known_paths:
                     continue
-                hit = EXPECT_RE.search(text)
+                hit = EXPECT_RE.search(text) or EXPECT_LOWER_RE.search(text)
                 if not hit:
                     continue
                 steps.append({"method": method, "path": path, "body": None,
                               "expect_status": int(hit.group(1)), "expect_json_path": ""})
         if not steps:
+            combined_text = f"{defect.title}\n{text}"
+            for method, raw_path in DIRECT_HTTP_RE.findall(combined_text):
+                method = method.upper()
+                path = raw_path.rstrip(".,;:)")
+                if not path.startswith("/") or path == "/":
+                    continue
+                if known_paths and path.rstrip("/") not in known_paths:
+                    continue
+                hit = EXPECT_LOWER_RE.search(combined_text) or EXPECT_RE.search(combined_text)
+                expect_code = int(hit.group(1)) if hit else 200
+                steps.append({"method": method, "path": path, "body": None,
+                              "expect_status": expect_code, "expect_json_path": ""})
+        if not steps:
             continue
         derived.append({"defect": defect, "name": f"{defect.code} · {defect.title}"[:200],
                         "steps": steps[:MAX_STEPS], "base_url": base_url})
     return derived
+
+
+def calculate_recall_rate(project) -> dict:
+    """计算历史缺陷的真实复现召回率与未覆盖缺陷清单。"""
+    from apps.defects.models import Defect
+    from .models import ReproductionCase
+
+    defects = list(Defect.objects.filter(project=project).order_by("code"))
+    repro_cases = list(ReproductionCase.objects.filter(project=project).select_related("defect"))
+    repro_by_defect: dict[int, list] = {}
+    for rc in repro_cases:
+        if rc.defect_id:
+            repro_by_defect.setdefault(rc.defect_id, []).append(rc)
+
+    total_defects = len(defects)
+    covered_defects = len(repro_by_defect)
+    reproduced_defects = sum(
+        1 for d in defects
+        if any(rc.status == "passed" for rc in repro_by_defect.get(d.id, []))
+    )
+    executed_cases = sum(1 for rc in repro_cases if rc.status in ("passed", "failed"))
+    passed_cases = sum(1 for rc in repro_cases if rc.status == "passed")
+
+    missing = [
+        {
+            "id": d.id,
+            "code": d.code,
+            "title": d.title,
+            "source": getattr(d, "source", "manual"),
+        }
+        for d in defects
+        if d.id not in repro_by_defect
+    ]
+    return {
+        "total_defects": total_defects,
+        "covered_defects": covered_defects,
+        "reproduced_defects": reproduced_defects,
+        "total_reproduction_cases": len(repro_cases),
+        "executed_cases": executed_cases,
+        "passed_cases": passed_cases,
+        "recall_rate": round(reproduced_defects / total_defects * 100, 1) if total_defects else 0.0,
+        "coverage_rate": round(covered_defects / total_defects * 100, 1) if total_defects else 0.0,
+        "reproduction_pass_rate": round(passed_cases / executed_cases * 100, 1) if executed_cases else None,
+        "missing_cases": missing[:30],
+        "missing_total": len(missing),
+    }
 
 
 def seed_reproduction_cases(project, user=None, defect_codes=None) -> list:

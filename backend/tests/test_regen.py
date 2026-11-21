@@ -74,3 +74,56 @@ class RegenTest(DjangoTestCase):
         v = self.case.versions.get(version_no=self.case.current_version)
         self.assertEqual(v.source, "ai_generated")
         self.assertEqual(v.steps[0]["action"], "扫码登录")
+
+    @override_settings(PLATFORM_AUTH_REQUIRED=False)
+    def test_regen_updates_request_data_checks_and_triggers_regression(self):
+        from apps.executions.models import ExecutionRun
+        r = Client().post(
+            f"/api/requirements/{self.req.id}/upgrade",
+            data=json.dumps({
+                "content": "# 登录\n支持账密登录。\nPOST /api/v2/qrcode-login 扫码登录且 token 非空",
+                "change_note": "升级扫码接口",
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(r.status_code, 200, r.content)
+        regen = r.json()["regen"]
+        self.assertTrue(regen["regression"]["triggered"])
+        self.assertIn("TC-901", regen["regression"]["selected_cases"])
+        run_id = regen["regression"]["run_id"]
+        self.assertTrue(ExecutionRun.objects.filter(id=run_id, status="scheduled").exists())
+
+        self.case.refresh_from_db()
+        v2 = self.case.versions.get(version_no=2)
+        self.assertEqual(v2.test_data["request"]["path"], "/api/v2/qrcode-login")
+        self.assertEqual(v2.test_data["request"]["regen_version"], 2)
+        self.assertGreaterEqual(len(v2.test_data["data_checks"]), 1)
+
+    def test_calculate_recall_rate_and_derive_http_patterns(self):
+        from apps.defects.models import Defect, DefectVersion
+        from apps.projects.models import DiscoveredApi
+        from apps.projects.benchmarks import calculate_recall_rate, seed_reproduction_cases
+
+        DiscoveredApi.objects.create(project=self.project, method="POST", path="/api/v2/pay")
+        d1 = Defect.objects.create(project=self.project, code="BUG-901", title="支付接口 500", severity="high")
+        DefectVersion.objects.create(
+            defect=d1,
+            version_no=1,
+            description="请求 POST /api/v2/pay 时报错，期望状态码: 200",
+        )
+        d2 = Defect.objects.create(project=self.project, code="BUG-902", title="样式错位", severity="low")
+        DefectVersion.objects.create(defect=d2, version_no=1, description="按钮偏移 2px")
+
+        seeded = seed_reproduction_cases(self.project)
+        self.assertEqual(len(seeded), 1)
+        self.assertEqual(seeded[0].steps[0]["path"], "/api/v2/pay")
+        seeded[0].status = "passed"
+        seeded[0].save(update_fields=["status"])
+
+        recall = calculate_recall_rate(self.project)
+        self.assertEqual(recall["total_defects"], 2)
+        self.assertEqual(recall["covered_defects"], 1)
+        self.assertEqual(recall["reproduced_defects"], 1)
+        self.assertEqual(recall["recall_rate"], 50.0)
+        self.assertEqual(len(recall["missing_cases"]), 1)
+        self.assertEqual(recall["missing_cases"][0]["code"], "BUG-902")

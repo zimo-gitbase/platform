@@ -13,17 +13,30 @@ TOOLS = {
 }
 
 
+def _int_arg(args: dict, key: str, default: int, maximum: int | None = None) -> int:
+    try:
+        value = int(args.get(key) or default)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} 必须是整数")
+    if maximum is not None:
+        value = min(value, maximum)
+    return value
+
+
 def call_tool(project, name: str, args: dict | None = None) -> dict:
+    if args is not None and not isinstance(args, dict):
+        raise ValueError("args 必须是对象（dict）")
     args = args or {}
     if name not in TOOLS:
         raise ValueError(f"未知工具：{name}（可用：{'、'.join(TOOLS)}）")
     if name == "risk_ranking":
         from apps.projects.risk import rank
-        return {"rows": rank(project, limit=min(int(args.get("limit") or 20), 100))}
+        return {"rows": rank(project, limit=_int_arg(args, "limit", 20, 100))}
     if name == "regression_pick":
         from apps.projects.regression import pick
-        return pick(project, since_days=int(args.get("since_days") or 14),
-                    requirement_ids=args.get("requirement_ids"), limit=min(int(args.get("limit") or 40), 100))
+        return pick(project, since_days=_int_arg(args, "since_days", 14),
+                    requirement_ids=args.get("requirement_ids"),
+                    limit=_int_arg(args, "limit", 40, 100))
     if name == "knowledge_search":
         from apps.projects import knowledge
         snap = knowledge.latest(project)

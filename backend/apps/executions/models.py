@@ -19,6 +19,7 @@ class SchedulerHeartbeat(TimeStampedModel):
     页面据此判断调度进程是否在跑——没跑时不再只显示 next_run_at。"""
     last_check_at = models.DateTimeField(null=True, blank=True)
     last_run_count = models.PositiveIntegerField(default=0)
+    missed_run_count = models.PositiveIntegerField(default=0)
     last_error = models.TextField(blank=True)
 
 class ExecutionRun(TimeStampedModel):
@@ -48,7 +49,14 @@ class SchedulerLock(TimeStampedModel):
 
 class TestLevelRun(TimeStampedModel):
     """单元/集成级测试结果：平台不自执行这两级，只导入外部产出的 JUnit 报告并统计。"""
-    LEVELS = [("unit", "单元"), ("integration", "集成"), ("system", "系统"), ("acceptance", "验收")]
+    LEVELS = [
+        ("unit", "单元"),
+        ("integration", "集成"),
+        ("system", "系统"),
+        ("acceptance", "验收"),
+        ("maintainability", "可维护性"),
+        ("portability", "可移植性"),
+    ]
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="test_level_runs")
     level = models.CharField(max_length=20, choices=LEVELS)
     source = models.CharField(max_length=20, default="junit")

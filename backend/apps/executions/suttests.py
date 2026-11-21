@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -27,7 +28,42 @@ import time
 DEFAULT_TIMEOUT = 600
 MAX_TIMEOUT = 900
 MAX_OUTPUT = 8000               # 输出尾部保留字数（避免 JSONField 无界膨胀）
-LEVELS = ("unit", "integration")
+LEVELS = ("unit", "integration", "maintainability", "portability")
+
+_PYTEST_COV_RE = re.compile(r"(?m)^TOTAL\s+\d+\s+\d+(?:\s+\d+\s+\d+)?\s+(\d+(?:\.\d+)?)%")
+_JEST_COV_RE = re.compile(r"(?m)^All files\s*\|\s*(\d+(?:\.\d+)?)\s*\|")
+_GO_COV_RE = re.compile(r"coverage:\s*(\d+(?:\.\d+)?)%\s+of\s+statements", re.I)
+_GENERIC_COV_RE = re.compile(r"(?:line|total|code)\s+coverage[:\s]+(\d+(?:\.\d+)?)%", re.I)
+_JACOCO_LINE_RE = re.compile(r'<counter\s+type="LINE"\s+missed="(\d+)"\s+covered="(\d+)"')
+_COBERTURA_RE = re.compile(r'<coverage[^>]+line-rate="([0-9.]+)"')
+
+
+def parse_coverage_percentage(text: str | None) -> float | None:
+    """从测试输出或 XML 报告中提取代码级覆盖率百分比（0.0 ~ 100.0）。未识别时返回 None。"""
+    if not text or not isinstance(text, str):
+        return None
+    for regex in (_PYTEST_COV_RE, _JEST_COV_RE, _GO_COV_RE, _GENERIC_COV_RE):
+        matches = regex.findall(text)
+        if matches:
+            try:
+                val = float(matches[-1])
+                if 0.0 <= val <= 100.0:
+                    return round(val, 2)
+            except (TypeError, ValueError):
+                pass
+    m_jacoco = _JACOCO_LINE_RE.findall(text)
+    if m_jacoco:
+        missed, covered = int(m_jacoco[-1][0]), int(m_jacoco[-1][1])
+        if missed + covered > 0:
+            return round(covered / (missed + covered) * 100.0, 2)
+    m_cob = _COBERTURA_RE.search(text)
+    if m_cob:
+        try:
+            rate = float(m_cob.group(1))
+            return round(rate * 100.0 if rate <= 1.0 else rate, 2)
+        except (TypeError, ValueError):
+            pass
+    return None
 ALLOWED_HEAD = frozenset({
     "pytest", "python", "python3", "npm", "npx", "pnpm", "yarn",
     "go", "mvn", "gradle", "jest", "vitest",
@@ -205,11 +241,15 @@ def run_sut_tests(project, level, command, user=None, timeout=None, junit_path=N
             jpath = ""           # 不存在：不自动查找其它产物，退化为只记录原始输出
 
     created_by = user if getattr(user, "pk", None) else None
+    coverage_pct = parse_coverage_percentage(output)
     if junit:
         report = dict(junit["report"])
+        if coverage_pct is None:
+            coverage_pct = report.get("coverage_pct")
         report.update({"source": "sut-run", "command": command, "exit_code": exit_code,
                        "output": output, "duration_ms": duration_ms,
-                       "junit_path": jpath, "timed_out": timed_out})
+                       "junit_path": jpath, "timed_out": timed_out,
+                       "coverage_pct": coverage_pct})
         run = TestLevelRun.objects.create(
             project=project, level=code, source="sut-run",
             total=junit["total"], passed=junit["passed"], failed=junit["failed"],
@@ -222,7 +262,8 @@ def run_sut_tests(project, level, command, user=None, timeout=None, junit_path=N
             project=project, level=code, source="sut-run",
             total=0, passed=0, failed=0, skipped=0, duration_ms=0,
             report={"output": output, "exit_code": exit_code, "command": command,
-                    "duration_ms": duration_ms, "timed_out": timed_out},
+                    "duration_ms": duration_ms, "timed_out": timed_out,
+                    "coverage_pct": coverage_pct},
             created_by=created_by,
         )
         passed = exit_code == 0 and not timed_out
@@ -233,5 +274,5 @@ def run_sut_tests(project, level, command, user=None, timeout=None, junit_path=N
         "duration_ms": duration_ms, "command": command,
         "total": run.total, "passed_cases": run.passed, "failed_cases": run.failed,
         "skipped": run.skipped, "junit_parsed": bool(junit), "junit_path": jpath,
-        "timed_out": timed_out,
+        "timed_out": timed_out, "coverage_pct": coverage_pct,
     }
