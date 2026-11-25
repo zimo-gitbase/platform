@@ -103,6 +103,10 @@
           <span v-if="store.currentProject" class="crumbproj">{{ store.currentProject.key }} · {{ store.currentProject.name }}</span>
         </div>
         <div class="right">
+          <span v-if="!store.canWrite" class="readonly-badge" title="当前项目角色为只读成员，写操作按钮已自动置灰">
+            <el-icon><Lock /></el-icon>
+            <span>只读 ({{ store.currentRole }})</span>
+          </span>
           <button class="cmd-trigger" title="全局功能与资产检索 (Cmd/Ctrl + K)" @click="commandPaletteOpen = true">
             <el-icon><Search /></el-icon>
             <span>搜索入口 / 编号</span>
@@ -134,7 +138,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item disabled>
-                  <span class="ddrole">{{ t('app.owner') }}</span>
+                  <span class="ddrole">{{ store.currentRole === 'owner' ? t('app.owner') : store.currentRole }}</span>
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
                   <el-icon><SwitchButton /></el-icon> {{ t('app.logout') }}
@@ -297,7 +301,23 @@ function isActive(path: string) {
   const head = '/' + (route.path.split('/')[1] || '')
   return head === '/' + (path.split('/')[1] || '')
 }
-function onSwitch() { if (route.path !== '/' && !route.path.startsWith('/requirement') && !route.path.startsWith('/testcase') && !route.path.startsWith('/defect') && !route.path.startsWith('/code')) router.push('/') }
+function onSwitch(newProjectId?: number) {
+  const targetId = newProjectId || store.currentId
+  if (!targetId || route.path === '/') return
+  const segs = route.path.split('/').filter(Boolean)
+  // 若当前在项目级模块页（如 /report/1, /plans/1），切换项目时保留在当前模块并替换为新项目 ID
+  const projectScopedHeads = new Set([
+    'matrix', 'report', 'discovery', 'elements', 'testdata', 'plans',
+    'security', 'perf', 'chaos', 'pipeline', 'knowledge', 'environment',
+    'capability', 'effectiveness', 'benchmark', 'members', 'iso', 'maintenance',
+  ])
+  if (segs.length >= 2 && projectScopedHeads.has(segs[0])) {
+    router.push(`/${segs[0]}/${targetId}`)
+    return
+  }
+  // 若当前在单实体详情页（/requirement/:id, /testcase/:id, /defect/:id, /code/:id），切换项目必须回新项目工作台避免作用域错位
+  router.push('/')
+}
 function onUserCommand(cmd: string) { if (cmd === 'logout') logout() }
 watch(() => route.path, () => { username.value = localStorage.getItem('platform_username') || '' })
 async function logout() {
@@ -544,6 +564,19 @@ onMounted(async () => {
 .cmd-trigger:hover, .theme-btn:hover {
   border-color: var(--brand);
   color: var(--ink);
+}
+.readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 99px;
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border: 1px solid rgba(245, 158, 11, .35);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 /* 3D 侧栏高频快捷发射舱 */
 .launchpad-3d {

@@ -42,7 +42,8 @@
       <div class="sb-h" style="margin-top:18px">{{ t('iso.risksHead') }}</div>
       <div v-if="plan.risks.length" class="risklist">
         <div v-for="r in plan.risks" :key="r.requirement" class="riskrow">
-          <b>{{ r.requirement }}</b><span class="dim">{{ r.score }}</span>
+          <EntityRef type="requirement" :code="r.requirement" compact />
+          <span class="dim">{{ r.score }}</span>
           <span class="dim">{{ (r.reasons || []).join('；') }}</span>
         </div>
       </div>
@@ -50,11 +51,19 @@
 
       <div class="sb-h" style="margin-top:18px">{{ t('iso.runsHead', { n: runs.length }) }}</div>
       <el-table :data="runs" size="small" :empty-text="t('iso.emptyRuns')">
-        <el-table-column prop="level_label" :label="t('iso.colLevel')" width="90" />
+        <el-table-column prop="level_label" :label="t('iso.colLevel')" width="110" />
         <el-table-column prop="total" :label="t('iso.colCases')" width="80" />
         <el-table-column prop="passed" :label="t('iso.colPassed')" width="80" />
         <el-table-column prop="failed" :label="t('iso.colFailed')" width="80" />
         <el-table-column prop="skipped" :label="t('iso.colSkipped')" width="80" />
+        <el-table-column label="代码覆盖率" width="110">
+          <template #default="s">
+            <el-tag v-if="s.row.coverage_pct !== null && s.row.coverage_pct !== undefined" size="small" type="success">
+              {{ s.row.coverage_pct }}%
+            </el-tag>
+            <span v-else class="dim">—</span>
+          </template>
+        </el-table-column>
         <el-table-column :label="t('iso.colTime')" width="190">
           <template #default="s">{{ (s.row.created_at || '').replace('T', ' ').slice(0, 19) }}</template>
         </el-table-column>
@@ -63,9 +72,13 @@
 
     <el-dialog v-model="importDlg" :title="t('iso.dlgTitle')" width="640px">
       <div class="row" style="gap:10px;margin-bottom:10px">
-        <el-select v-model="level" style="width:160px">
+        <el-select v-model="level" style="width:180px">
           <el-option :label="t('iso.levelUnit')" value="unit" />
           <el-option :label="t('iso.levelIntegration')" value="integration" />
+          <el-option label="系统测试" value="system" />
+          <el-option label="验收测试" value="acceptance" />
+          <el-option label="可维护性测试" value="maintainability" />
+          <el-option label="可移植性测试" value="portability" />
         </el-select>
         <span class="dim" style="font-size:12px">{{ t('iso.importHint') }}</span>
       </div>
@@ -90,6 +103,16 @@
         <el-table-column prop="evidence" :label="t('iso.colGapEvidence')" min-width="340" show-overflow-tooltip />
       </el-table>
       <p class="dim" style="margin-top:8px;font-size:11.5px">{{ audit.note }}</p>
+      <div v-if="audit.history?.length" style="margin-top:16px">
+        <div class="sb-h">过程审计历史版本快照 (当前 v{{ audit.version || audit.history.length }})</div>
+        <el-table :data="audit.history" size="small">
+          <el-table-column label="版本" width="90"><template #default="s"><span class="chip">v{{ s.row.version }}</span></template></el-table-column>
+          <el-table-column label="支持条款" width="110"><template #default="s">{{ s.row.summary?.supported ?? 0 }}</template></el-table-column>
+          <el-table-column label="部分支持" width="110"><template #default="s">{{ s.row.summary?.partial ?? 0 }}</template></el-table-column>
+          <el-table-column label="缺口条款" width="110"><template #default="s">{{ s.row.summary?.missing ?? 0 }}</template></el-table-column>
+          <el-table-column label="留档时间" min-width="180"><template #default="s">{{ (s.row.created_at || '').replace('T', ' ').slice(0, 19) }}</template></el-table-column>
+        </el-table>
+      </div>
     </div>
   </div>
 </template>
@@ -100,6 +123,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Refresh, Download } from '@element-plus/icons-vue'
 
 const route = useRoute()

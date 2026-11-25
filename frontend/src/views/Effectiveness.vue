@@ -10,6 +10,10 @@
         <div class="sc"><b>{{ d.summary.link_rate }}%</b><span>{{ t('eff.sumLink') }}</span></div>
         <div class="sc"><b>{{ d.summary.assertion_rate }}%</b><span>{{ t('eff.sumAssertion') }}</span></div>
         <div class="sc"><b class="hi">{{ d.summary.proxy_recall }}%</b><span>{{ t('eff.sumProxy') }}</span></div>
+        <div class="sc" v-if="d.real_recall">
+          <b class="hi">{{ d.real_recall.recall_rate }}%</b>
+          <span>真实复现召回率 ({{ d.real_recall.reproduced_defects }}/{{ d.real_recall.total_defects }})</span>
+        </div>
         <div class="sc"><b>{{ d.gap_total }}</b><span>{{ t('eff.sumGap') }}</span></div>
       </div>
 
@@ -34,15 +38,15 @@
       <!-- 下钻：缺口行带缺陷 id 时直接跳缺陷详情；旧接口无 id 时退回报告页锚点。另提供「复制编号」。 -->
       <p class="dim drillhint">{{ t('eff.drillHint') }}</p>
       <el-table :data="d.gaps" size="small" height="320">
-        <el-table-column :label="t('eff.colCode')" width="132">
+        <el-table-column :label="t('eff.colCode')" width="150">
           <template #default="s">
-            <router-link v-if="s.row.id" :to="`/defect/${s.row.id}`" class="codelink"
-                         :title="t('eff.openDefect') + ' · ' + (s.row.title || '')">
-              {{ s.row.code }}
-            </router-link>
-            <a v-else class="codelink" href="javascript:void(0)"
-               :title="t('eff.openReport') + ' · ' + (s.row.title || '')"
-               @click="openDefects">{{ s.row.code }}</a>
+            <EntityRef
+              type="defect"
+              :id="s.row.id"
+              :code="s.row.code"
+              :title="s.row.title"
+              compact
+            />
           </template>
         </el-table-column>
         <el-table-column prop="severity" :label="t('eff.colSeverity')" width="90" />
@@ -76,6 +80,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Refresh, CopyDocument } from '@element-plus/icons-vue'
 
 const route = useRoute()

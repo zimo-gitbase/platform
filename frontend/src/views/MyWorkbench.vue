@@ -2,8 +2,12 @@
   <div>
     <PageHeader :crumb="t('wb.crumb')" :title="t('wb.title')"
       :sub="store.currentId ? t('wb.subWithProject') : t('wb.subNoProject')">
-      <el-button @click="importDlg = true" :disabled="!store.currentId"><el-icon><Upload /></el-icon>{{ t('wb.importReq') }}</el-button>
-      <el-button @click="openCaseDlg" :disabled="!store.currentId"><el-icon><Plus /></el-icon>{{ t('wb.newCase') }}</el-button>
+      <el-button @click="importDlg = true" :disabled="!store.currentId || !store.canWrite" :title="!store.canWrite ? '只读成员无写权限' : ''">
+        <el-icon><Upload /></el-icon>{{ t('wb.importReq') }}
+      </el-button>
+      <el-button @click="openCaseDlg" :disabled="!store.currentId || !store.canWrite" :title="!store.canWrite ? '只读成员无写权限' : ''">
+        <el-icon><Plus /></el-icon>{{ t('wb.newCase') }}
+      </el-button>
       <el-button type="primary" @click="projDlg = true"><el-icon><Plus /></el-icon>{{ t('wb.newProject') }}</el-button>
     </PageHeader>
 
@@ -65,7 +69,7 @@
           <div class="pkey">项目标识 <span class="mono">{{ store.currentProject?.key || '—' }}</span> · 全链路自主测试闭环就绪</div>
         </div>
         <div class="pactions">
-          <el-button size="small" type="primary" @click="go('/pipeline/')"><el-icon><Promotion /></el-icon>一键全流程测试</el-button>
+          <el-button size="small" type="primary" :disabled="!store.canWrite" @click="go('/pipeline/')"><el-icon><Promotion /></el-icon>一键全流程测试</el-button>
           <el-button size="small" @click="go('/report/')"><el-icon><DataAnalysis /></el-icon>{{ t('wb.report') }}</el-button>
           <el-button size="small" @click="go('/matrix/')"><el-icon><Share /></el-icon>{{ t('wb.matrix') }}</el-button>
         </div>
@@ -77,7 +81,7 @@
           <div class="on-top"><span class="on-step">01</span><span class="on-badge">{{ report.counts.requirements }} 条</span></div>
           <div class="on-title">需求导入与拆解</div>
           <div class="on-sub">已覆盖 {{ report.coverage.covered }}/{{ report.coverage.requirements }} ({{ Math.round(report.coverage.rate * 100) }}%)</div>
-          <button class="on-act" @click.stop="importDlg = true">+ 导入需求</button>
+          <button class="on-act" :disabled="!store.canWrite" @click.stop="store.canWrite && (importDlg = true)">+ 导入需求</button>
         </div>
         <div class="orbit-node" :class="{ done: report.counts.testcases > 0 }" @click="go('/discovery/')">
           <div class="on-top"><span class="on-step">02</span><span class="on-badge">探测</span></div>
@@ -89,7 +93,7 @@
           <div class="on-top"><span class="on-step">03</span><span class="on-badge">{{ report.counts.testcases }} 条</span></div>
           <div class="on-title">用例与数据断言设计</div>
           <div class="on-sub">接口 / UI / 移动 / 跨表不变量</div>
-          <button class="on-act" @click.stop="openCaseDlg">+ 新建用例</button>
+          <button class="on-act" :disabled="!store.canWrite" @click.stop="store.canWrite && openCaseDlg()">+ 新建用例</button>
         </div>
         <div class="orbit-node" :class="{ done: report.counts.executions > 0 }" @click="go('/plans/')">
           <div class="on-top"><span class="on-step">04</span><span class="on-badge">{{ report.counts.executions }} 次</span></div>

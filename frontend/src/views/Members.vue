@@ -39,6 +39,23 @@
       </div>
       <div v-if="msg" class="hintbox" style="margin-top:10px;font-size:12px">{{ msg }}</div>
     </div>
+
+    <div v-if="auditLogs.length" class="panel" style="margin-top:16px">
+      <div class="sb-h">成员变更审计记录 ({{ auditLogs.length }})</div>
+      <el-table :data="auditLogs" size="small">
+        <el-table-column prop="action" label="动作" width="140" />
+        <el-table-column prop="actor" label="操作人" width="120" />
+        <el-table-column label="目标成员" width="150">
+          <template #default="s">{{ s.row.detail?.username || ('User #' + s.row.detail?.user_id) }}</template>
+        </el-table-column>
+        <el-table-column label="角色" width="130">
+          <template #default="s">{{ roleLabel(s.row.detail?.role || s.row.detail?.previous_role || '') }}</template>
+        </el-table-column>
+        <el-table-column label="时间" min-width="180">
+          <template #default="s">{{ (s.row.created_at || '').replace('T', ' ').slice(0, 19) }}</template>
+        </el-table-column>
+      </el-table>
+    </div>
   </div>
 </template>
 
@@ -52,6 +69,7 @@ import PageHeader from '../components/PageHeader.vue'
 const route = useRoute()
 const pid = computed(() => Number(route.params.projectId))
 const members = ref<any[]>([])
+const auditLogs = ref<any[]>([])
 const owner = ref('')
 const canManage = ref(false)
 const username = ref('')
@@ -71,6 +89,7 @@ function roleLabel(r: string) {
 async function load() {
   const r = await api.projectMembers(pid.value)
   members.value = r.members || []
+  auditLogs.value = r.audit_logs || []
   owner.value = r.owner || ''
   canManage.value = !!r.can_manage
 }

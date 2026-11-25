@@ -167,12 +167,13 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">来源需求</span><span class="section-sub">{{ c.requirements.length }} 个</span></div></div>
           <div v-if="c.requirements.length" class="linklist">
-            <router-link v-for="r in c.requirements" :key="r.id" :to="`/requirement/${r.id}`" class="linkrow">
+            <div v-for="r in c.requirements" :key="r.id" class="linkrow">
               <span class="liko"><el-icon><Document /></el-icon></span>
-              <div class="limain"><div class="lititle"><span class="mono">{{ r.code }}</span> {{ r.title }}</div>
-                <div class="lisub">需求 v{{ r.requirement_version }}</div></div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+              <div class="limain">
+                <div class="lititle"><EntityRef type="requirement" :id="r.id" :code="r.code" :title="r.title" /></div>
+                <div class="lisub">需求 v{{ r.requirement_version }}</div>
+              </div>
+            </div>
           </div>
           <div v-else class="hintbox">未关联需求。可以回工作台建用例时从下拉里选，或进需求详情用智能生成。</div>
         </div>
@@ -180,12 +181,13 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">关联 BUG</span><span class="section-sub">{{ c.defects.length }} 个</span></div></div>
           <div v-if="c.defects.length" class="linklist">
-            <router-link v-for="d in c.defects" :key="d.id" :to="`/defect/${d.id}`" class="linkrow">
+            <div v-for="d in c.defects" :key="d.id" class="linkrow">
               <span class="liko bug"><el-icon><Warning /></el-icon></span>
-              <div class="limain"><div class="lititle"><span class="mono">{{ d.code }}</span> {{ d.title }}</div>
-                <div class="lisub">{{ statusLabel(d.status) }}</div></div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+              <div class="limain">
+                <div class="lititle"><EntityRef type="defect" :id="d.id" :code="d.code" :title="d.title" /></div>
+                <div class="lisub">{{ statusLabel(d.status) }}</div>
+              </div>
+            </div>
           </div>
           <div v-else class="hintbox">暂无 BUG。执行失败会自动生成，并按指纹去重。</div>
         </div>
@@ -226,6 +228,7 @@ import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
 
 const c = ref<any>(null)

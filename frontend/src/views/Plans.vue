@@ -80,9 +80,17 @@
         <div class="panel">
           <div class="panel-head">
             <div class="left"><span class="step-badge">3</span><span class="panel-title">{{ t('plans.schedTitle') }}</span></div>
-            <el-tag v-if="schedStatus" size="small" :type="schedStatus.running ? 'success' : 'warning'">
-              {{ schedStatus.running ? t('plans.schedRunning') : t('plans.schedStopped') }}
-            </el-tag>
+            <div class="row" style="gap:6px">
+              <span v-if="schedStatus?.leader?.holder" class="chip" title="当前分布式调度锁持有实例">
+                Leader: {{ schedStatus.leader.holder }}
+              </span>
+              <el-tag v-if="schedStatus?.missed_run_count" size="small" type="danger">
+                漏跑告警 {{ schedStatus.missed_run_count }}
+              </el-tag>
+              <el-tag v-if="schedStatus" size="small" :type="schedStatus.running ? 'success' : 'warning'">
+                {{ schedStatus.running ? t('plans.schedRunning') : t('plans.schedStopped') }}
+              </el-tag>
+            </div>
           </div>
           <div v-if="schedStatus && !schedStatus.running" class="callout warn" style="margin-bottom:12px">
             <el-icon class="ico"><WarningFilled /></el-icon>

@@ -14,14 +14,13 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">{{ t('defect.sourceReqs') }}</span><span class="section-sub">{{ t('defect.count', { n: d.requirements.length }) }}</span></div></div>
           <div v-if="d.requirements.length" class="linklist">
-            <router-link v-for="r in d.requirements" :key="r.id" :to="`/requirement/${r.id}`" class="linkrow">
+            <div v-for="r in d.requirements" :key="r.id" class="linkrow">
               <span class="liko"><el-icon><Document /></el-icon></span>
               <div class="limain">
-                <div class="lititle"><span class="mono">{{ r.code }}</span> {{ r.title }}</div>
+                <div class="lititle"><EntityRef type="requirement" :id="r.id" :code="r.code" :title="r.title" /></div>
                 <div class="lisub">{{ t('defect.reqVersionAtBug', { v: r.requirement_version }) }}</div>
               </div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+            </div>
           </div>
           <div v-else class="hintbox">{{ t('defect.orphanHint') }}</div>
         </div>
@@ -29,14 +28,13 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">{{ t('defect.triggeringCases') }}</span><span class="section-sub">{{ t('defect.count', { n: d.testcases.length }) }}</span></div></div>
           <div v-if="d.testcases.length" class="linklist">
-            <router-link v-for="c in d.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="linkrow">
+            <div v-for="c in d.testcases" :key="c.id" class="linkrow">
               <span class="liko ok"><el-icon><Tickets /></el-icon></span>
               <div class="limain">
-                <div class="lititle"><span class="mono">{{ c.code }}</span> {{ c.title }}</div>
+                <div class="lititle"><EntityRef type="testcase" :id="c.id" :code="c.code" :title="c.title" /></div>
                 <div class="lisub">{{ t('defect.caseVersion', { v: c.testcase_version }) }}</div>
               </div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+            </div>
           </div>
           <div v-else class="hintbox">{{ t('defect.noTriggerCase') }}</div>
         </div>
@@ -96,7 +94,15 @@
           <div class="fixblock">
             <div class="fix-h">{{ t('defect.regressionCases') }}</div>
             <div class="row">
-              <router-link v-for="x in d.fix_suggestion.regression_testcases" :key="x.id" :to="`/testcase/${x.id}`" class="chip">{{ x.code }}</router-link>
+              <EntityRef
+                v-for="x in d.fix_suggestion.regression_testcases"
+                :key="x.id"
+                type="testcase"
+                :id="x.id"
+                :code="x.code"
+                :title="x.title"
+                compact
+              />
             </div>
           </div>
 
@@ -125,6 +131,7 @@ import { api } from '../api'
 import { statusType, statusLabel, severityLabel } from '../status'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Document, Tickets, Right, Warning, MagicStick } from '@element-plus/icons-vue'
 
 const d = ref<any>(null); const assignee = ref(''); const extMsg = ref(''); const route = useRoute()

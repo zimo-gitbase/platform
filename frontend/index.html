@@ -1,29 +1,50 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f2f2f7" />
+  <meta name="theme-color" content="#0b0f17" />
   <title>全自动智能测试平台</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('platform_theme');
+        var theme = saved === 'light' ? 'light' : 'dark';
+        if (!saved) localStorage.setItem('platform_theme', 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
   <style>
-    html, body { margin: 0; height: 100%; background: #f2f2f7;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; }
+    html, body {
+      margin: 0; height: 100%; background: #0b0f17; color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    }
+    html[data-theme="light"], html[data-theme="light"] body {
+      background: #f5f6fb; color: #0e1020;
+    }
     #boot-splash {
       position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
-      align-items: center; justify-content: center; gap: 18px; background: #f2f2f7;
+      align-items: center; justify-content: center; gap: 18px;
+      background: radial-gradient(600px 360px at 50% 40%, rgba(56, 189, 248, .16), transparent 70%), #0b0f17;
       transition: opacity .22s ease;
     }
+    html[data-theme="light"] #boot-splash {
+      background: #f5f6fb;
+    }
     #boot-splash .b-logo {
-      width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; color: #fff;
-      background: linear-gradient(180deg, #339cff, #007aff);
-      box-shadow: 0 1px 3px rgba(0,0,0,.18), inset 0 .5px 0 rgba(255,255,255,.45);
+      width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; color: #fff;
+      background: linear-gradient(135deg, #0ea5e9, #a855f7);
+      box-shadow: 0 6px 24px -4px rgba(56, 189, 248, .55), inset 0 1px 0 rgba(255,255,255,.45);
     }
     #boot-splash .b-spin {
-      width: 16px; height: 16px; border-radius: 50%;
-      border: 2px solid rgba(0,0,0,.10); border-top-color: #007aff;
+      width: 18px; height: 18px; border-radius: 50%;
+      border: 2px solid rgba(56, 189, 248, .20); border-top-color: #38bdf8;
       animation: bspin .7s linear infinite;
     }
-    #boot-splash .b-name { font-size: 12.5px; color: rgba(60,60,67,.5); letter-spacing: .01em; }
+    #boot-splash .b-name { font-size: 12.5px; color: #94a3b8; letter-spacing: .04em; }
     @keyframes bspin { to { transform: rotate(360deg); } }
   </style>
 </head>
@@ -36,7 +57,7 @@
       </svg>
     </div>
     <div class="b-spin"></div>
-    <div class="b-name">智能测试平台</div>
+    <div class="b-name">3D 智能自主测试平台</div>
   </div>
   <div id="app"></div>
   <script type="module" src="/src/main.ts"></script>

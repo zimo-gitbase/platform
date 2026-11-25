@@ -2,6 +2,10 @@
   <div>
     <PageHeader :crumb="t('elements.crumb')" :title="t('elements.title')"
       :sub="t('elements.sub')">
+      <el-button @click="openDesktopDlg">桌面控件采集 (macOS/Win)</el-button>
+      <el-button type="primary" plain :disabled="!pages.length && !desktopPages.length" @click="openPoExport(currentPage?.id)">
+        导出 Page Object 代码
+      </el-button>
       <el-button @click="copyToken"><el-icon><Key /></el-icon>{{ t('elements.copyToken') }}</el-button>
       <el-button type="danger" plain :disabled="!pages.length" @click="removeAll">
         <el-icon><Delete /></el-icon>{{ t('elements.removeAll') }}
@@ -199,6 +203,66 @@
         </section>
       </div>
     </div>
+
+    <!-- 桌面端元素库展示区 -->
+    <div v-if="desktopPages.length" class="panel" style="margin-top:18px">
+      <div class="panel-head">
+        <div class="left">
+          <span class="panel-title">桌面端元素库 (macOS / Windows Page Objects)</span>
+          <span class="section-sub">共 {{ desktopPages.length }} 个桌面窗口视图</span>
+        </div>
+      </div>
+      <el-table :data="desktopPages" size="small">
+        <el-table-column prop="name" label="窗口/视图名" min-width="180" />
+        <el-table-column prop="platform" label="平台" width="100" />
+        <el-table-column prop="count" label="控件数" width="90" />
+        <el-table-column prop="url" label="URI" min-width="240" />
+        <el-table-column label="操作" width="180" align="right">
+          <template #default="s">
+            <el-button size="small" type="primary" plain @click="openPoExport(s.row.id)">导出 PO 代码</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </div>
+
+    <!-- Page Object 代码导出预览弹窗 -->
+    <el-dialog v-model="poDlg" title="Page Object 免手写选择器代码导出" width="680px">
+      <div class="row" style="margin-bottom:12px;justify-content:space-between">
+        <el-radio-group v-model="poLang" size="small" @change="fetchPoCode">
+          <el-radio-button value="python">Python Page Object</el-radio-button>
+          <el-radio-button value="ts">TypeScript Page Object</el-radio-button>
+        </el-radio-group>
+        <el-button size="small" type="primary" @click="copyPoCode">复制代码</el-button>
+      </div>
+      <pre class="out" style="max-height:380px;overflow:auto">{{ poCode || '正在生成 Page Object 代码…' }}</pre>
+    </el-dialog>
+
+    <!-- 桌面端控件采集弹窗 -->
+    <el-dialog v-model="desktopDlg" title="桌面应用控件树采集 (macOS / Windows)" width="600px">
+      <el-form label-position="top">
+        <div class="row" style="gap:12px">
+          <el-form-item label="桌面平台" style="width:150px">
+            <el-select v-model="deskForm.platform">
+              <el-option label="macOS (AXUI)" value="macos" />
+              <el-option label="Windows (UIA)" value="windows" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="应用名称" style="flex:1">
+            <el-input v-model="deskForm.app_name" placeholder="如：BiliMusicDesktop" />
+          </el-form-item>
+          <el-form-item label="窗口名称" style="flex:1">
+            <el-input v-model="deskForm.page_name" placeholder="如：PlayerWindow" />
+          </el-form-item>
+        </div>
+        <el-form-item label="控件树 JSON 数组 ([{name, role, identifier, title}])">
+          <el-input v-model="deskForm.controlsJson" type="textarea" :rows="6" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="desktopDlg = false">取消</el-button>
+        <el-button type="primary" :loading="deskBusy" @click="submitDesktopElements">采集入库</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -477,6 +541,12 @@ async function load() {
   const r = await api.elements(pid)
   pages.value = r.pages || []
   sharedGroupsData.value = r.shared_groups || []
+  try {
+    const dr = await api.desktopElements(pid)
+    desktopPages.value = dr.pages || []
+  } catch {
+    desktopPages.value = []
+  }
   if (sharedBase.value && !sharedGroupsData.value.some(g => g.base === sharedBase.value)) sharedBase.value = ''
   if (!sharedBase.value && !pages.value.some(p => p.id === currentPageId.value)) {
     currentPageId.value = pages.value.length ? pages.value[0].id : 0
@@ -487,6 +557,67 @@ async function load() {
     if (sharedBase.value) treeRef.value.setCurrentKey('shared|' + sharedBase.value)
     else { const k = pageKeyMap.value[currentPageId.value]; if (k) treeRef.value.setCurrentKey(k) }
   })
+}
+
+const desktopPages = ref<any[]>([])
+const poDlg = ref(false)
+const poLang = ref('python')
+const poPageId = ref<number | undefined>(undefined)
+const poCode = ref('')
+async function openPoExport(pageId?: number) {
+  poPageId.value = pageId || currentPage.value?.id || desktopPages.value[0]?.id
+  poDlg.value = true
+  await fetchPoCode()
+}
+async function fetchPoCode() {
+  poCode.value = ''
+  try {
+    const r = await api.exportPageObject(pid, poPageId.value, poLang.value)
+    if (r.code) poCode.value = r.code
+    else if (r.page_objects?.length) poCode.value = r.page_objects.map((x: any) => x.code).join('\n\n')
+    else poCode.value = '// 当前项目暂无已采集的页面元素'
+  } catch (e: any) {
+    poCode.value = '// 导出失败：' + e.message
+  }
+}
+async function copyPoCode() {
+  try {
+    await navigator.clipboard.writeText(poCode.value)
+    ElMessage.success('Page Object 代码已复制到剪贴板')
+  } catch {
+    ElMessage.error('复制失败')
+  }
+}
+
+const desktopDlg = ref(false)
+const deskBusy = ref(false)
+const deskForm = ref({
+  platform: 'macos',
+  app_name: 'DesktopApp',
+  page_name: 'MainWindow',
+  controlsJson: '[\n  {"name": "播放按钮", "role": "AXButton", "identifier": "btn_play", "title": "播放"},\n  {"name": "搜索输入框", "role": "AXTextField", "identifier": "input_search", "title": "搜索"}\n]',
+})
+function openDesktopDlg() {
+  desktopDlg.value = true
+}
+async function submitDesktopElements() {
+  deskBusy.value = true
+  try {
+    const controls = JSON.parse(deskForm.value.controlsJson)
+    const r = await api.captureDesktopElements(pid, {
+      platform: deskForm.value.platform,
+      app_name: deskForm.value.app_name,
+      page_name: deskForm.value.page_name,
+      controls,
+    })
+    ElMessage.success(`已采集 ${r.elements} 个桌面控件`)
+    desktopDlg.value = false
+    await load()
+  } catch (e: any) {
+    ElMessage.error('采集失败：' + e.message)
+  } finally {
+    deskBusy.value = false
+  }
 }
 async function generate() {
   try {

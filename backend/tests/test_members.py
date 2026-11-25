@@ -91,3 +91,8 @@ class MembersTest(DjangoTestCase):
             content_type="application/json",
         )
         self.assertEqual(r_post.status_code, 403)
+        # /api/projects/ 返回 viewer 角色的 can_write=False，供前端直接置灰写按钮
+        proj_list = c.get("/api/projects/").json()["projects"]
+        cur = [p for p in proj_list if p["id"] == self.project.id][0]
+        self.assertEqual(cur["role"], "viewer")
+        self.assertFalse(cur["can_write"])

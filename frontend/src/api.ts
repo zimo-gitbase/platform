@@ -119,6 +119,25 @@ export const api = {
   removeProjectMember: (pid: number, userId: number) => req(`/api/projects/${pid}/members`, { method: 'DELETE', body: JSON.stringify({ user_id: userId }) }),
   runPlatform: (caseId: number, body: any) => req(`/api/testcases/${caseId}/run-platform`, { method: 'POST', body: JSON.stringify(body) }),
   code: (artifactId: number) => req(`/api/code/${artifactId}/`),
+  artifact: (artifactId: number) => req(`/api/code/${artifactId}/`),
+  projectOverview: async (pid: number) => {
+    const [rq, tc, df] = await Promise.all([
+      req(`/api/projects/${pid}/requirements/`),
+      req(`/api/projects/${pid}/testcases/`),
+      req(`/api/projects/${pid}/defects/`),
+    ])
+    return {
+      requirements: rq.requirements || [],
+      testcases: tc.testcases || [],
+      defects: df.defects || [],
+    }
+  },
+  desktopElements: (pid: number) => req(`/api/projects/${pid}/elements/desktop`),
+  captureDesktopElements: (pid: number, body: any) =>
+    req(`/api/projects/${pid}/elements/desktop`, { method: 'POST', body: JSON.stringify(body) }),
+  exportPageObject: (pid: number, pageId?: number, lang: string = 'python') =>
+    req(`/api/projects/${pid}/elements/page-object${toQuery({ page_id: pageId, lang })}`),
+  schedulerMissedRuns: () => req('/api/scheduler/missed-runs'),
   saveCode: (artifactId: number, content: string, note: string) => req(`/api/code/${artifactId}/save`, { method: 'POST', body: JSON.stringify({ content, change_note: note }) }),
   restoreCode: (artifactId: number, versionNo: number) => req(`/api/code/${artifactId}/restore`, { method: 'POST', body: JSON.stringify({ version_no: versionNo }) }),
   debugCode: (artifactId: number) => req(`/api/code/${artifactId}/debug`, { method: 'POST', body: '{}' }),

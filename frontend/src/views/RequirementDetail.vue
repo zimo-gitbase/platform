@@ -12,14 +12,13 @@
             <div class="left"><span class="panel-title">{{ t('req.linkedCases') }}</span><span class="section-sub">{{ t('req.count', { n: r.testcases.length }) }}</span></div>
           </div>
           <div v-if="r.testcases.length" class="linklist">
-            <router-link v-for="c in r.testcases" :key="c.id" :to="`/testcase/${c.id}`" class="linkrow">
+            <div v-for="c in r.testcases" :key="c.id" class="linkrow">
               <span class="liko"><el-icon><Tickets /></el-icon></span>
               <div class="limain">
-                <div class="lititle"><span class="mono">{{ c.code }}</span> {{ c.title }}</div>
+                <div class="lititle"><EntityRef type="testcase" :id="c.id" :code="c.code" :title="c.title" /></div>
                 <div class="lisub">{{ t('req.linkSub', { v: c.linked_requirement_version, s: statusLabel(c.status) }) }}</div>
               </div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+            </div>
           </div>
           <div v-else class="empty" style="padding:24px">
             <div class="t">{{ t('req.noCaseTitle') }}</div>
@@ -32,14 +31,13 @@
             <div class="left"><span class="panel-title">{{ t('req.linkedBugs') }}</span><span class="section-sub">{{ t('req.count', { n: r.defects.length }) }}</span></div>
           </div>
           <div v-if="r.defects.length" class="linklist">
-            <router-link v-for="d in r.defects" :key="d.id" :to="`/defect/${d.id}`" class="linkrow">
+            <div v-for="d in r.defects" :key="d.id" class="linkrow">
               <span class="liko bug"><el-icon><Warning /></el-icon></span>
               <div class="limain">
-                <div class="lititle"><span class="mono">{{ d.code }}</span> {{ d.title }}</div>
+                <div class="lititle"><EntityRef type="defect" :id="d.id" :code="d.code" :title="d.title" /></div>
                 <div class="lisub">{{ statusLabel(d.status) }}</div>
               </div>
-              <el-icon class="ligo"><Right /></el-icon>
-            </router-link>
+            </div>
           </div>
           <div v-else class="hintbox">{{ t('req.noBugHint') }}</div>
         </div>
@@ -119,6 +117,7 @@ import { api } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import EntityRef from '../components/EntityRef.vue'
 import { Tickets, Warning, Right, MagicStick, WarningFilled } from '@element-plus/icons-vue'
 
 const r = ref<any>(null); const content = ref(''); const note = ref('')

@@ -6,6 +6,7 @@ from . import discovery, security_scan
 
 @csrf_exempt
 def projects(request):
+    from apps.core.api import can_write_project
     operator = current_operator(request)
     if request.method == "POST":
         data = parse_body(request)
@@ -15,12 +16,29 @@ def projects(request):
                                          description=data.get("description", ""), owner=operator,
                                          allowed_hosts=data.get("allowed_hosts", []))
         ProjectMember.objects.create(project=project, user=operator, role="owner")
-        return ok({"id": project.id, "name": project.name, "key": project.key}, status=201)
+        return ok({"id": project.id, "name": project.name, "key": project.key,
+                   "role": "owner", "can_write": True}, status=201)
     from django.db.models import Q
     qs = Project.objects.all()
-    if not getattr(operator, "is_superuser", False):
+    is_super = getattr(operator, "is_superuser", False)
+    if not is_super:
         qs = qs.filter(Q(owner=operator) | Q(members__user=operator)).distinct()
-    rows = [{"id": p.id, "name": p.name, "key": p.key} for p in qs.order_by("id")]
+    project_list = list(qs.order_by("id"))
+    member_roles = {
+        m.project_id: m.role
+        for m in ProjectMember.objects.filter(project__in=project_list, user=operator)
+    }
+    rows = []
+    for p in project_list:
+        role = "owner" if (p.owner_id == operator.id or is_super) else member_roles.get(p.id, "viewer")
+        can_write = bool(is_super or p.owner_id == operator.id or role in ("owner", "admin", "tester"))
+        rows.append({
+            "id": p.id,
+            "name": p.name,
+            "key": p.key,
+            "role": role,
+            "can_write": can_write,
+        })
     return ok({"projects": rows})
 
 def health(request):
