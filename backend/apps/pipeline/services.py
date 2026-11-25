@@ -313,6 +313,15 @@ def start_pipeline(project, config: dict | None, user=None, name: str = "") -> P
         name=name or f"一键全流程 {timezone.now():%Y-%m-%d %H:%M}",
         config=config, stages=_stages_skeleton(), created_by=user, status="running")
 
+    try:
+        from apps.pipeline.tasks import run_pipeline_task
+
+        if hasattr(run_pipeline_task, "delay"):
+            run_pipeline_task.delay(run.id, project.id)
+            return run
+    except Exception:
+        pass
+
     def _target():
         try:
             run_pipeline(run.id)
@@ -391,6 +400,32 @@ def run_pipeline(run_id: int) -> PipelineRun:
         run.status = "done"
         run.finished_at = timezone.now()
         run.save(update_fields=["summary", "stages", "verdict", "status", "finished_at", "updated_at"])
+        try:
+            from apps.core.realtime import publish_task_log
+            from apps.core.notifications import send_alert
+            from apps.core.ci_comment import format_gate_markdown, post_github_pr_comment
+
+            publish_task_log(f"pipeline:{run.id}", f"全流程执行完成，裁决结果: {verdict}", stage="done", progress=100, done=True)
+            notify_cfg = config.get("notify") or {}
+            if notify_cfg.get("channel"):
+                send_alert(
+                    notify_cfg["channel"],
+                    f"全流程测试完成 ({verdict})",
+                    f"项目: {project.name}\n结论: {verdict}\n原因: {', '.join(reasons) or '无'}",
+                    webhook_url=notify_cfg.get("webhook_url", ""),
+                    secret=notify_cfg.get("secret", ""),
+                    recipients=notify_cfg.get("recipients"),
+                )
+            ci_cfg = config.get("ci_comment") or {}
+            if ci_cfg.get("repo") and ci_cfg.get("pr_number"):
+                post_github_pr_comment(
+                    ci_cfg["repo"],
+                    int(ci_cfg["pr_number"]),
+                    format_gate_markdown(verdict, summary),
+                    token=ci_cfg.get("token", ""),
+                )
+        except Exception:
+            pass
     except Exception:
         try:
             run.status = "failed"

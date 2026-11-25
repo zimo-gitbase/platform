@@ -62,6 +62,14 @@ def start_crawl(project, start_url: str, max_pages: int = 30, max_depth: int = 3
 
 
 def _start_thread(job_id: int, cfg: dict, use_ts: bool) -> None:
+    try:
+        from apps.elements.tasks import run_crawl_task
+
+        if hasattr(run_crawl_task, "delay"):
+            run_crawl_task.delay(job_id, cfg, use_ts)
+            return
+    except Exception:
+        pass
     target = _run_job_ts if use_ts else _run_job
     threading.Thread(target=target, args=(job_id, cfg), daemon=True).start()
 
