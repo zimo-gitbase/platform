@@ -198,7 +198,6 @@ import {
   activePageEntityTitle,
   buildBreadcrumbs,
   commandPaletteOpen,
-  aiMasterOpen = ref(false),
   getPreviousNavItem,
   navStack,
   smartBack,
@@ -209,6 +208,7 @@ const store = usePlatformStore()
 const route = useRoute(); const router = useRouter()
 const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
+const aiMasterOpen = ref(false)
 const collapsed = ref(localStorage.getItem('platform_nav_rail') === '1')
 const username = ref(localStorage.getItem('platform_username') || '')
 const currentProjectLabel = computed(() => {
