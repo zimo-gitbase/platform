@@ -63,9 +63,11 @@ def start_crawl(project, start_url: str, max_pages: int = 30, max_depth: int = 3
 
 def _start_thread(job_id: int, cfg: dict, use_ts: bool) -> None:
     try:
+        import os
+        from django.conf import settings
         from apps.elements.tasks import run_crawl_task
 
-        if hasattr(run_crawl_task, "delay"):
+        if (os.environ.get("CELERY_ENABLED") == "1" or getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False)) and hasattr(run_crawl_task, "delay"):
             run_crawl_task.delay(job_id, cfg, use_ts)
             return
     except Exception:

@@ -20,7 +20,17 @@ function backendPort(): number {
 
 export default defineConfig({
   plugins: [vue()],
-  server: { port: 5173, proxy: { '/api': `http://127.0.0.1:${backendPort()}` } },
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    strictPort: false,
+    proxy: {
+      '/api': {
+        target: `http://127.0.0.1:${backendPort()}`,
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     chunkSizeWarningLimit: 900,
     rollupOptions: {

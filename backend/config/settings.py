@@ -83,6 +83,7 @@ if os.environ.get("DB_ENGINE", "sqlite") == "sqlite":
 
     _connection_created.connect(_sqlite_tuning)
 USE_TZ = True
+TIME_ZONE = os.environ.get("DJANGO_TIME_ZONE", "Asia/Shanghai")
 STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

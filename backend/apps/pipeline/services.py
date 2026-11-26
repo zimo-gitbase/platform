@@ -314,9 +314,11 @@ def start_pipeline(project, config: dict | None, user=None, name: str = "") -> P
         config=config, stages=_stages_skeleton(), created_by=user, status="running")
 
     try:
+        import os
+        from django.conf import settings
         from apps.pipeline.tasks import run_pipeline_task
 
-        if hasattr(run_pipeline_task, "delay"):
+        if (os.environ.get("CELERY_ENABLED") == "1" or getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False)) and hasattr(run_pipeline_task, "delay"):
             run_pipeline_task.delay(run.id, project.id)
             return run
     except Exception:
