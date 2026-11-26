@@ -1,0 +1,42 @@
+name: PR TIA Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  tia-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run TIA Selection & Unit Gate
+        id: tia
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CHANGED=$(git diff --name-only origin/main...HEAD | jq -R -s -c 'split("\n")[:-1]')
+          python3 - <<EOF
+          import json, os, sys
+          sys.path.insert(0, "backend")
+          from apps.executions.tia import select_impacted_testcases
+          from apps.core.ci_comment import format_gate_markdown, post_github_pr_comment
+
+          changed = json.loads(os.environ.get("CHANGED", "[]") or "[]")
+          res = select_impacted_testcases(changed, [{"id": 1, "title": "P0 Smoke", "priority": "P0"}])
+          print("TIA Result:", res)
+          EOF
+          python3 backend/apps/aimaster/tests_harness.py -v

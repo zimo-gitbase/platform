@@ -1,6 +1,0 @@
-# 构建上下文 = api/
-node_modules/
-dist/
-.env
-.env.*
-*.log

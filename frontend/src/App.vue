@@ -28,6 +28,10 @@
           <span>查找功能 / 编号…</span>
           <kbd>⌘K</kbd>
         </button>
+        <button class="quick-find-btn" @click="aiMasterOpen = true" style="margin-top: 6px;">
+          <el-icon><Promotion /></el-icon>
+          <span>AI Master 指挥官</span>
+        </button>
         <!-- 3D 高频直达发射舱：不用翻菜单，最高频 4 大场景一键直达 -->
         <div v-if="PID" class="launchpad-3d">
           <router-link :to="`/pipeline/${PID}`" class="lp-key lp-cyan" :class="{ on: isActive(`/pipeline/${PID}`) }">
@@ -176,6 +180,7 @@
     </div>
 
     <AssistantDrawer v-model="assistantOpen" :project-id="cid" :project-label="currentProjectLabel" />
+    <AiMasterDrawer v-model:visible="aiMasterOpen" :project-id="cid || 1" />
     <EntityDrawerHost />
   </div>
 </template>
@@ -187,11 +192,13 @@ import { usePlatformStore } from './store'
 import { api, clearSession } from './api'
 import { t, lang, setLang } from './i18n'
 import AssistantDrawer from './components/AssistantDrawer.vue'
+import AiMasterDrawer from './components/AiMasterDrawer.vue'
 import EntityDrawerHost from './components/EntityDrawerHost.vue'
 import {
   activePageEntityTitle,
   buildBreadcrumbs,
   commandPaletteOpen,
+  aiMasterOpen = ref(false),
   getPreviousNavItem,
   navStack,
   smartBack,

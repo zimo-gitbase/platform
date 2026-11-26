@@ -192,6 +192,80 @@ services:
     logging: *default-logging
     networks: [platform]
 
+  worker-heavy:
+    build:
+      context: ./backend
+    image: platform-backend:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    init: true
+    command: ["celery", "-A", "config", "worker", "-Q", "heavy_cpu_mem", "-c", "2", "-l", "info", "-n", "worker-heavy@%h"]
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      EXECUTOR_TS_URL: ${EXECUTOR_TS_URL:-http://runner:8931}
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    logging: *default-logging
+    networks: [platform]
+
+  worker-security:
+    build:
+      context: ./backend
+    image: platform-backend:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    init: true
+    command: ["celery", "-A", "config", "worker", "-Q", "security", "-c", "2", "-l", "info", "-n", "worker-security@%h"]
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+    logging: *default-logging
+    networks: [platform]
+
+  worker-default:
+    build:
+      context: ./backend
+    image: platform-backend:${PLATFORM_TAG:-local}
+    restart: unless-stopped
+    init: true
+    command: ["celery", "-A", "config", "worker", "-Q", "default,device", "-c", "4", "-l", "info", "-n", "worker-default@%h"]
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+      CELERY_RESULT_BACKEND: ${CELERY_RESULT_BACKEND:-redis://redis:6379/0}
+      EXECUTOR_TS_URL: ${EXECUTOR_TS_URL:-http://runner:8931}
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    logging: *default-logging
+    networks: [platform]
+
 volumes:
   pg_data:
   redis_data:
