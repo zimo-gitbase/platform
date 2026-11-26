@@ -169,4 +169,5 @@ urlpatterns = [
     path("api/aimaster/sessions/<str:session_id>/stream/", __import__("apps.aimaster.views", fromlist=["stream_session_view"]).stream_session_view),
     path("api/aimaster/sessions/<str:session_id>/authorize/", __import__("apps.aimaster.views", fromlist=["authorize_session_view"]).authorize_session_view),
     path("api/projects/<int:project_id>/cdp-probe/", __import__("apps.executions.api_extensions", fromlist=["cdp_probe_view"]).cdp_probe_view),
+    path("api/settings/llm/", __import__("apps.core.llm_config", fromlist=["global_llm_settings_view"]).global_llm_settings_view),
 ]

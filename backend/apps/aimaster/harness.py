@@ -20,12 +20,15 @@ TOOL_SCHEMAS = [
 
 
 def call_llm_with_tools(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
-    """调用 OpenAI 兼容 Function Calling 接口（未配置 Key 时抛出 RuntimeError 触发降级）。"""
-    base = (os.environ.get("MAGPIE_API_BASE") or "http://127.0.0.1:3425/v1").rstrip("/")
-    key = os.environ.get("MAGPIE_API_KEY") or ""
-    model = os.environ.get("MAGPIE_MODEL") or "gpt-4o-mini"
+    """调用全局配置的 OpenAI 兼容 Function Calling 接口（未配置 Key 时抛出 RuntimeError 触发降级）。"""
+    from apps.core.llm_config import get_global_llm_config
+
+    cfg = get_global_llm_config()
+    base = cfg["api_base"].rstrip("/")
+    key = cfg["api_key"]
+    model = cfg["model"]
     if not key:
-        raise RuntimeError("未配置 MAGPIE_API_KEY")
+        raise RuntimeError("未配置全局模型 API Key")
     payload = {"model": model, "messages": messages, "tools": tools, "temperature": 0.1}
     req = urllib.request.Request(
         f"{base}/chat/completions",
