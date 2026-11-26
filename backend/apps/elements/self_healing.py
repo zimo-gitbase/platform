@@ -9,11 +9,14 @@ logger = logging.getLogger(__name__)
 
 
 def _call_magpie_llm(prompt: str) -> str:
-    base = (os.environ.get("MAGPIE_API_BASE") or "http://127.0.0.1:3425/v1").rstrip("/")
-    key = os.environ.get("MAGPIE_API_KEY") or ""
-    model = os.environ.get("MAGPIE_MODEL") or "gpt-4o-mini"
+    from apps.core.llm_config import get_global_llm_config
+
+    cfg = get_global_llm_config()
+    base = cfg["api_base"].rstrip("/")
+    key = cfg["api_key"]
+    model = cfg["model"]
     if not key:
-        raise RuntimeError("未配置 MAGPIE_API_KEY")
+        raise RuntimeError("未配置全局模型 API Key")
     payload = {
         "model": model,
         "messages": [

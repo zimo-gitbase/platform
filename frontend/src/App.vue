@@ -71,16 +71,31 @@
         <p v-if="!cid && !collapsed" class="navhint">{{ t('app.navHint') }}</p>
       </nav>
 
-      <!-- 主流程：给新手一条可照抄的路径 -->
       <div class="flowcard" v-if="!collapsed">
-        <div class="flowtitle">{{ t('app.flowTitle') }}</div>
-        <ol class="flowstep">
-          <li v-for="(s, i) in flowSteps" :key="s" :class="{ done: i === 0 }">
-            <span class="fnum">{{ i + 1 }}</span>{{ s }}
-          </li>
-        </ol>
+        <button class="quick-find-btn" @click="openLlmSettings" style="width: 100%; justify-content: center;">
+          <el-icon><Setting /></el-icon>
+          <span>全局模型设置</span>
+        </button>
       </div>
     </aside>
+
+    <el-dialog v-model="llmSettingsOpen" title="全局 AI 模型设置" width="440px">
+      <el-form label-width="90px">
+        <el-form-item label="API Base">
+          <el-input v-model="llmForm.api_base" placeholder="http://127.0.0.1:3425/v1" />
+        </el-form-item>
+        <el-form-item label="API Key">
+          <el-input v-model="llmForm.api_key" type="password" show-password placeholder="输入全局 API Key" />
+        </el-form-item>
+        <el-form-item label="模型名称">
+          <el-input v-model="llmForm.model" placeholder="gpt-4o-mini / deepseek-chat" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="llmSettingsOpen = false">取消</el-button>
+        <el-button type="primary" @click="saveLlmSettings">保存</el-button>
+      </template>
+    </el-dialog>
 
     <!-- ================= 主区域 ================= -->
     <div class="mainwrap">
@@ -209,6 +224,29 @@ const route = useRoute(); const router = useRouter()
 const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
 const aiMasterOpen = ref(false)
+const llmSettingsOpen = ref(false)
+const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'gpt-4o-mini' })
+
+async function openLlmSettings() {
+  llmSettingsOpen.value = true
+  try {
+    const r = await fetch('/api/settings/llm/')
+    const d = await r.json()
+    if (d.config) {
+      llmForm.value.api_base = d.config.api_base || llmForm.value.api_base
+      llmForm.value.model = d.config.model || llmForm.value.model
+    }
+  } catch {}
+}
+
+async function saveLlmSettings() {
+  await fetch('/api/settings/llm/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(llmForm.value),
+  })
+  llmSettingsOpen.value = false
+}
 const collapsed = ref(localStorage.getItem('platform_nav_rail') === '1')
 const username = ref(localStorage.getItem('platform_username') || '')
 const currentProjectLabel = computed(() => {
