@@ -16,6 +16,8 @@
       </div>
     </div>
 
+    <WorkerMonitorPanel :task-id="current ? `pipeline:${current.id}` : undefined" style="margin-bottom: 16px;" />
+
     <div class="panel config">
       <div class="panel-head">
         <div class="left"><span class="panel-title">{{ t('pipeline.configTitle') }}</span><span class="section-sub">{{ t('pipeline.configSub') }}</span></div>
@@ -213,6 +215,7 @@
 </template>
 
 <script setup lang="ts">
+import WorkerMonitorPanel from "../components/WorkerMonitorPanel.vue";
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'

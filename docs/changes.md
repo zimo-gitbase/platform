@@ -97,3 +97,16 @@
 - 新增 `backend/apps/aimaster/subagent.py`：实现 `run_subagents_parallel()` 并发子代理调度与 `run_with_self_correction()` 参数修正自我纠错重试。
 - 新增 `backend/apps/aimaster/tests_harness.py`：覆盖上下文压缩、容器沙箱、子代理并发与自我纠错的单元测试（3/3 通过）。
 
+## 15. 前端入口挂载与 GitHub Actions PR 门禁接入
+- `frontend/src/App.vue`：在左侧导航栏挂载 **AI Master 指挥官** 入口按钮及 `AiMasterDrawer` 全局抽屉。
+- `frontend/src/views/Pipeline.vue`：挂载 `WorkerMonitorPanel` 实时展示执行机负载与全流程 SSE 日志流。
+- 新增 `.github/workflows/pr-tia-gate.yml`：PR 提交流程自动计算 `git diff`，触发 TIA 精准回归筛选与 Harness 单元测试门禁。
+
+## 16. CDP（Chrome DevTools Protocol）专项探测
+- 新增 `runner/src/cdp.ts`：基于 Playwright `newCDPSession` 实现 JS 异常捕获、Console Error 监听、弱网模拟（`slow_3g` / `offline`）与内存/DOM 指标采集。
+- 新增 `backend/apps/executions/cdp.py` 及 REST 接口 `POST /api/projects/<project_id>/cdp-probe/`。
+
+## 17. 零脚本自主浏览器智能体（Autonomous Browser-Use Agent）
+- 新增 `runner/src/browser_agent.ts`：拉起独立高速 Chromium + CDP 会话，通过 `Observe -> Decide -> Act` 循环自动识别可见可交互元素并执行点击/输入，同步采集每步耗时与 JS 异常。
+- `backend/apps/aimaster/tools.py`：注册 `run_autonomous_browser` 工具供 AI Master 直接调度。
+

@@ -4,6 +4,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from apps.chaos.steady_state import SteadyStateHypothesis, run_steady_state_experiment
+from apps.executions.cdp import run_cdp_probe
 from apps.executions.device_cloud import acquire_cloud_device, list_cloud_devices, release_cloud_device
 from apps.executions.tia import select_impacted_testcases
 from apps.executions.traffic_replay import parse_har_traffic, replay_traffic
@@ -99,3 +100,14 @@ def device_cloud_release_view(request):
         token=body.get("token", ""),
     )
     return JsonResponse(res, status=200 if res.get("ok") else 400)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def cdp_probe_view(request, project_id: int):
+    body = _json_body(request)
+    url = body.get("url", "")
+    if not url:
+        return JsonResponse({"ok": False, "error": "缺少 url"}, status=400)
+    res = run_cdp_probe(url, throttle_preset=body.get("throttle_preset", "none"))
+    return JsonResponse({"project_id": project_id, **res})

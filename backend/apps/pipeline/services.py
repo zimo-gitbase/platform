@@ -314,11 +314,10 @@ def start_pipeline(project, config: dict | None, user=None, name: str = "") -> P
         config=config, stages=_stages_skeleton(), created_by=user, status="running")
 
     try:
-        import os
-        from django.conf import settings
+        from apps.core.resource_isolation import _get_redis_client
         from apps.pipeline.tasks import run_pipeline_task
 
-        if (os.environ.get("CELERY_ENABLED") == "1" or getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False)) and hasattr(run_pipeline_task, "delay"):
+        if _get_redis_client() is not None and hasattr(run_pipeline_task, "delay"):
             run_pipeline_task.delay(run.id, project.id)
             return run
     except Exception:

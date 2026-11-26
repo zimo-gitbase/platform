@@ -36,10 +36,27 @@ def fetch_web_doc(url: str) -> dict[str, Any]:
     return {"ok": True, "url": url, "snippet": text}
 
 
+def run_autonomous_browser(start_url: str, goal: str = "", max_steps: int = 10) -> dict[str, Any]:
+    """调用 runner 自主浏览器智能体，零脚本自动识别并点击页面，同时采集 CDP 异常。"""
+    import json
+
+    runner_url = (os.environ.get("EXECUTOR_TS_URL") or "http://127.0.0.1:8931").rstrip("/")
+    payload = {"startUrl": start_url, "goal": goal, "maxSteps": max_steps}
+    req = urllib.request.Request(
+        f"{runner_url}/browser-agent",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
 TOOL_REGISTRY = {
     "read_local_file": read_local_file,
     "run_local_cmd": run_local_cmd,
     "fetch_web_doc": fetch_web_doc,
+    "run_autonomous_browser": run_autonomous_browser,
     "list_device_cloud": lambda provider="stf": list_cloud_devices(provider),
     "run_tia": lambda changed_files, all_testcases: select_impacted_testcases(changed_files, all_testcases),
     "run_steady_state_chaos": lambda probe_url, max_error_rate=0.01, max_p99_ms=500.0: run_steady_state_experiment(

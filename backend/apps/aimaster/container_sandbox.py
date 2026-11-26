@@ -3,12 +3,10 @@ import subprocess
 from typing import Any
 
 
-def _docker_usable(docker_bin: str | None) -> bool:
-    if not docker_bin:
-        return False
+def _docker_daemon_ready(docker_bin: str) -> bool:
     try:
-        probe = subprocess.run([docker_bin, "info"], capture_output=True, text=True, timeout=3)
-        return probe.returncode == 0
+        proc = subprocess.run([docker_bin, "info"], capture_output=True, timeout=2)
+        return proc.returncode == 0
     except Exception:
         return False
 
@@ -22,10 +20,10 @@ def run_in_container_sandbox(
     """
     强隔离容器执行沙箱：
     优先使用 Docker 临时容器（--rm + 内存/CPU 限额 + 断网）执行命令；
-    若宿主机未安装 Docker 或 Docker daemon 未运行，则明确标记 isolated=False 并以受限子进程降级执行。
+    若宿主机未安装 Docker 或 Daemon 未启动，则明确标记 isolated=False 并以受限子进程降级执行。
     """
     docker_bin = shutil.which("docker")
-    if _docker_usable(docker_bin):
+    if docker_bin and _docker_daemon_ready(docker_bin):
         cmd = [
             docker_bin,
             "run",
