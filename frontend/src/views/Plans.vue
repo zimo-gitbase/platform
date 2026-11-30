@@ -242,7 +242,6 @@ onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .step-badge {
   width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;

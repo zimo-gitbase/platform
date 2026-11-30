@@ -94,3 +94,38 @@ def users_view(request):
     user = User.objects.create_user(username=username, password=password,
                                     is_staff=bool(data.get("is_staff")))
     return ok({"id": user.id, "username": user.username}, status=201)
+
+
+@csrf_exempt
+def last_project_view(request):
+    """读写当前登录用户最后切换的项目 ID（持久化在 AuditLog 数据库表中）。"""
+    from .models import AuditLog
+
+    if request.method not in ("GET", "POST"):
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    user = getattr(request, "user", None) or resolve_token(request)
+    if user is None or not getattr(user, "is_authenticated", False):
+        return JsonResponse({"ok": True, "project_id": None})
+    if request.method == "POST":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except Exception:
+            body = {}
+        pid = body.get("project_id")
+        if pid:
+            AuditLog.objects.create(
+                actor=user,
+                action="last_project_select",
+                object_type="project",
+                object_id=str(int(pid)),
+                detail={"project_id": int(pid)},
+            )
+            return JsonResponse({"ok": True, "project_id": int(pid)})
+        return JsonResponse({"ok": False, "error": "缺少 project_id"}, status=400)
+    rec = AuditLog.objects.filter(actor=user, action="last_project_select").order_by("-created_at").first()
+    try:
+        pid = int(rec.object_id) if rec and rec.object_id else None
+    except Exception:
+        pid = None
+    return JsonResponse({"ok": True, "project_id": pid})

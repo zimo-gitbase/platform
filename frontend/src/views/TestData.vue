@@ -107,9 +107,7 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 1000px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
-@media (max-width: 700px) { .kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kind {
   display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px;
   border: none; border-radius: 11px; background: var(--surface-2); cursor: pointer; font-family: inherit;

@@ -6,6 +6,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('./views/Login.vue') },
+    { path: '/onboarding', component: () => import('./views/Onboarding.vue') },
     { path: '/', component: () => import('./views/MyWorkbench.vue') },
     { path: '/matrix/:projectId', component: () => import('./views/TraceabilityMatrix.vue') },
     { path: '/requirement/:id', component: () => import('./views/RequirementDetail.vue') },
@@ -14,6 +15,7 @@ const router = createRouter({
     { path: '/defect/:id', component: () => import('./views/DefectDetail.vue') },
     { path: '/report/:projectId', component: () => import('./views/Report.vue') },
     { path: '/discovery/:projectId', component: () => import('./views/Discovery.vue') },
+    { path: '/test-mgmt/:projectId', component: () => import('./views/TestManagement.vue') },
     { path: '/elements/:projectId', component: () => import('./views/Elements.vue') },
     { path: '/testdata/:projectId', component: () => import('./views/TestData.vue') },
     { path: '/plans/:projectId', component: () => import('./views/Plans.vue') },

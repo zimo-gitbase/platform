@@ -170,7 +170,6 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .linklist { display: flex; flex-direction: column; gap: 2px; }
 .linkrow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 9px; color: var(--ink); transition: background .15s var(--ease); }

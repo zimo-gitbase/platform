@@ -174,10 +174,8 @@ onMounted(load)
 }
 .larrow { color: var(--ink-4); font-size: 13px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .toxics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
-@media (max-width: 700px) { .toxics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .toxic {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px;
   border: none; border-radius: 11px; background: var(--surface-2); cursor: pointer;

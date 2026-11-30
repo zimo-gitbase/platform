@@ -393,7 +393,6 @@ onMounted(load)
 <style scoped>
 .panel { margin-bottom: 0; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-@media (max-width: 1080px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat-label { font-size: 12.5px; color: var(--ink-3); }
 .stat-num { font-size: 30px; font-weight: 700; letter-spacing: -.03em; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .stat-num.ok { color: var(--ok-ink, #0f9d76); }

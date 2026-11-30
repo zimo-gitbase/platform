@@ -463,7 +463,6 @@ onMounted(async () => {
 
 #defects { scroll-margin-top: 66px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; margin-top: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 
 .bars { display: flex; flex-direction: column; gap: 20px; }
 .blabel { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }

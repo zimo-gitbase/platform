@@ -663,7 +663,8 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
 .crawler { margin-bottom: 18px; }
 .crawlform { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
 .cf { flex: 1; min-width: 150px; }
-.cf.narrow { flex: 0 0 128px; min-width: 110px; }
+.cf.narrow { flex: 0 0 132px; min-width: 110px; }
+.cf.narrow :deep(.el-input-number) { width: 100%; }
 .cf label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .jobpanel { margin-top: 16px; padding-top: 16px; box-shadow: inset 0 1px 0 var(--line-soft); }
 .jstats { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
@@ -753,8 +754,4 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
 }
 :deep(.row-active td) { background: rgba(255,59,48,.06) !important; }
 :deep(.row-covered td) { opacity: .45; }
-@media (max-width: 1100px) {
-  .lib-layout { flex-direction: column; }
-  .lib-nav { width: auto; max-height: 280px; }
-}
 </style>

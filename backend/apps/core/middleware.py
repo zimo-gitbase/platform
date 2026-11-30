@@ -58,6 +58,9 @@ class TokenAuthMiddleware:
         from django.conf import settings as dj_settings
         path = request.path
         if path.startswith("/api/") and not path.startswith(self.ALLOW_PREFIXES):
+            # AI Master SSE 订阅接口（浏览器 EventSource 无法携带 Authorization 头），交由视图校验一次性 ticket
+            if path.startswith("/api/aimaster/sessions/") and path.endswith("/stream/") and request.GET.get("ticket"):
+                return self.get_response(request)
             if getattr(dj_settings, "PLATFORM_AUTH_REQUIRED", True):
                 from .auth_views import setup_done
                 if setup_done():

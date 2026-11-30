@@ -322,7 +322,6 @@ onMounted(() => { load(); loadFuzz(); loadRecipes() })
 <style scoped>
 .tabs-panel { padding: 8px 22px 22px; }
 .split { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 26px; }
-@media (max-width: 1000px) { .split { grid-template-columns: minmax(0, 1fr); } }
 .field { margin-bottom: 16px; }
 .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .field.inline { display: flex; align-items: center; gap: 12px; }

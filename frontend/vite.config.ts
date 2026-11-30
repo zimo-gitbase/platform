@@ -18,17 +18,35 @@ function backendPort(): number {
   return 8000
 }
 
+const apiProxyOptions = {
+  target: `http://127.0.0.1:${backendPort()}`,
+  changeOrigin: true,
+}
+
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    {
+      name: 'dynamic-backend-port',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url?.startsWith('/api')) {
+            const latestTarget = `http://127.0.0.1:${backendPort()}`
+            if (apiProxyOptions.target !== latestTarget) {
+              apiProxyOptions.target = latestTarget
+            }
+          }
+          next()
+        })
+      },
+    },
+  ],
   server: {
     host: '0.0.0.0',
     port: 5173,
     strictPort: false,
     proxy: {
-      '/api': {
-        target: `http://127.0.0.1:${backendPort()}`,
-        changeOrigin: true,
-      },
+      '/api': apiProxyOptions,
     },
   },
   build: {

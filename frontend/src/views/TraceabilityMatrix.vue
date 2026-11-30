@@ -74,7 +74,7 @@
         </div>
       </div>
       <el-table :data="rows" size="default" row-key="requirement.id">
-        <el-table-column :label="t('matrix.colReq')" width="330">
+        <el-table-column :label="t('matrix.colReq')" width="260">
           <template #default="s">
             <EntityRef
               type="requirement"
@@ -84,13 +84,13 @@
             />
           </template>
         </el-table-column>
-        <el-table-column :label="t('matrix.colVersion')" width="78"><template #default="s"><span class="chip">v{{ s.row.requirement.version }}</span></template></el-table-column>
-        <el-table-column prop="testcase_count" :label="t('matrix.colCases')" width="78" align="center" />
-        <el-table-column prop="defect_count" :label="t('matrix.colBugs')" width="78" align="center" />
-        <el-table-column :label="t('matrix.colCoverage')" width="100" align="center">
+        <el-table-column :label="t('matrix.colVersion')" width="64"><template #default="s"><span class="chip">v{{ s.row.requirement.version }}</span></template></el-table-column>
+        <el-table-column prop="testcase_count" :label="t('matrix.colCases')" width="64" align="center" />
+        <el-table-column prop="defect_count" :label="t('matrix.colBugs')" width="64" align="center" />
+        <el-table-column :label="t('matrix.colCoverage')" width="86" align="center">
           <template #default="s"><el-tag size="small" :type="s.row.covered ? 'success' : 'danger'">{{ s.row.covered ? t('matrix.tdCovered') : t('matrix.tdUncovered') }}</el-tag></template>
         </el-table-column>
-        <el-table-column :label="t('matrix.colLinkedCases')" min-width="320">
+        <el-table-column :label="t('matrix.colLinkedCases')" min-width="240">
           <template #default="s">
             <EntityRef
               v-for="c in s.row.testcases"

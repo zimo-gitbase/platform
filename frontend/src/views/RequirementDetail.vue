@@ -174,7 +174,6 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .linklist { display: flex; flex-direction: column; gap: 2px; max-height: 322px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
 .linkrow {

@@ -424,7 +424,6 @@ onMounted(async () => { await load(); await loadApis() })
 .saction { font-size: 13.5px; color: var(--ink); }
 .sexp { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
 .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .artifacts { display: flex; flex-direction: column; gap: 8px; }
 .artifact { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }

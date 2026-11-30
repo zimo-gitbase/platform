@@ -1,0 +1,5 @@
+{
+  "api_base": "http://127.0.0.1:3425/v1",
+  "api_key": "sk-magpie-key-112b56ae388c08770402d0ec1dfe0df573a6dd1fc04065d1",
+  "model": "opencode-go/deepseek-v4.1-flash"
+}

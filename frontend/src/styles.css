@@ -36,9 +36,9 @@
   --ink-3: #8a90a4;
   --ink-4: #c3c7d4;
 
-  --bg: #f5f6fb;
-  --surface: #ffffff;
-  --surface-2: #f7f8fc;
+  --bg: #eef2fb;
+  --surface: rgba(255, 255, 255, 0.58);
+  --surface-2: rgba(255, 255, 255, 0.42);
   --fill: rgba(15, 18, 38, .07);
   --fill-2: rgba(15, 18, 38, .045);
   --line: rgba(15, 18, 38, .09);
@@ -123,9 +123,9 @@
   --ink-4: #64748b;
   --ink-sub: #cbd5e1;
 
-  --bg: #0b0f17;
-  --surface: #111827;
-  --surface-2: #1e293b;
+  --bg: #080d1a;
+  --surface: rgba(22, 33, 56, 0.54);
+  --surface-2: rgba(30, 45, 74, 0.44);
   --bg-glass: rgba(17, 24, 39, .82);
   --fill: rgba(255, 255, 255, .09);
   --fill-2: rgba(255, 255, 255, .05);
@@ -346,8 +346,6 @@ h1, h2, h3, h4 { color: var(--ink); margin: 0; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-@media (max-width: 1180px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ==========================================================================
    卡片：白卡浮在 #F2F2F7 上，只有发丝级轮廓
@@ -733,5 +731,215 @@ table.plain th { color: var(--ink-3); font-weight: 500; font-size: 12px; }
   *, *::before, *::after {
     animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+
+
+/* ============================================================================
+   全局等比例缩放适配（配合 main.ts zoom 基准 1440px）
+   - 移除会破坏原有布局的窄屏断点和 min-width 强制横滚
+   ========================================================================== */
+:root {
+  --fs-base: 14px;
+  --space-page: 22px;
+  --space-card: 20px;
+  --space-gap: 16px;
+}
+
+html {
+  font-size: var(--fs-base);
+}
+
+body, #app {
+  width: 100%;
+  overflow-x: hidden;
+}
+
+
+/* ============================================================================
+   全局水晶毛玻璃视觉系统（Crystal Glassmorphism Design System）
+   覆盖全站卡片、输入框、按钮、下拉框、提示框、对话框、抽屉与浮层（兼容亮/暗双主题）
+   ========================================================================== */
+:root {
+  --crystal-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.24) 50%, rgba(255, 255, 255, 0.44) 100%);
+  --crystal-bg-strong: linear-gradient(135deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.56) 100%);
+  --crystal-bg-soft: linear-gradient(135deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.18) 100%);
+  --crystal-border: rgba(255, 255, 255, 0.92);
+  --crystal-border-outer: rgba(255, 255, 255, 0.72);
+  --crystal-highlight: inset 0 2px 2px rgba(255, 255, 255, 0.96), inset 0 -2px 8px rgba(99, 102, 241, 0.12);
+  --crystal-shadow: 0 14px 36px -8px rgba(31, 45, 90, 0.16), 0 4px 12px rgba(99, 102, 241, 0.08);
+}
+
+[data-theme="dark"] {
+  --crystal-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.13) 0%, rgba(20, 32, 58, 0.36) 52%, rgba(255, 255, 255, 0.07) 100%);
+  --crystal-bg-strong: linear-gradient(135deg, rgba(30, 46, 82, 0.72) 0%, rgba(18, 28, 52, 0.62) 100%);
+  --crystal-bg-soft: linear-gradient(135deg, rgba(255, 255, 255, 0.09) 0%, rgba(20, 32, 58, 0.24) 100%);
+  --crystal-border: rgba(255, 255, 255, 0.26);
+  --crystal-border-outer: rgba(56, 189, 248, 0.32);
+  --crystal-highlight: inset 0 1.5px 1px rgba(255, 255, 255, 0.28), inset 0 -2px 8px rgba(56, 189, 248, 0.10);
+  --crystal-shadow: 0 16px 40px -8px rgba(0, 0, 0, 0.58), 0 4px 14px rgba(56, 189, 248, 0.12);
+}
+
+[data-theme="dark"] body {
+  background:
+    radial-gradient(820px 520px at 14% 12%, rgba(56, 189, 248, 0.34), transparent 58%),
+    radial-gradient(780px 500px at 84% 16%, rgba(168, 85, 247, 0.32), transparent 58%),
+    radial-gradient(700px 480px at 50% 58%, rgba(99, 102, 241, 0.24), transparent 60%),
+    radial-gradient(640px 440px at 20% 88%, rgba(16, 185, 129, 0.24), transparent 58%),
+    #060a14 !important;
+  background-attachment: fixed !important;
+}
+
+/* 亮色模式高饱和极光光斑底座，透过液体玻璃产生真实折射与色彩渗透 */
+:root:not([data-theme="dark"]) body {
+  background:
+    radial-gradient(760px 520px at 16% 14%, rgba(99, 102, 241, 0.36), transparent 58%),
+    radial-gradient(740px 500px at 84% 16%, rgba(6, 182, 212, 0.34), transparent 58%),
+    radial-gradient(680px 480px at 48% 52%, rgba(168, 85, 247, 0.26), transparent 60%),
+    radial-gradient(640px 440px at 18% 86%, rgba(16, 185, 129, 0.26), transparent 58%),
+    radial-gradient(640px 440px at 86% 84%, rgba(244, 63, 94, 0.22), transparent 58%),
+    #dbe5fb !important;
+  background-attachment: fixed !important;
+}
+
+/* 1. 卡片 / 面板 / 表格容器 / 侧边栏 / 顶栏 */
+.card,
+.el-card,
+.panel,
+.envcard,
+.ob-card,
+.tm-card,
+.master-dock-pane,
+.side,
+.appbar {
+  background: var(--crystal-bg) !important;
+  backdrop-filter: blur(26px) saturate(210%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(210%) !important;
+  border: 1px solid var(--crystal-border) !important;
+  box-shadow: var(--crystal-highlight), var(--crystal-shadow) !important;
+}
+
+.chip,
+.cmdrow {
+  background: var(--crystal-bg-soft) !important;
+  backdrop-filter: blur(12px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
+  border: 1px solid var(--crystal-border-outer) !important;
+}
+
+.el-table,
+.el-table__expanded-cell,
+.el-table tr,
+.el-table th.el-table__cell {
+  background-color: transparent !important;
+}
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: var(--crystal-bg-soft) !important;
+}
+
+/* 2. 输入框 / 文本域 / 下拉选择框 */
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background: var(--crystal-bg-soft) !important;
+  backdrop-filter: blur(12px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
+  border: 1px solid var(--crystal-border-outer) !important;
+  box-shadow: var(--crystal-highlight) !important;
+  transition: background .18s, border-color .18s, box-shadow .18s !important;
+}
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus,
+.el-select__wrapper.is-focused {
+  background: var(--crystal-bg-strong) !important;
+  border-color: var(--brand) !important;
+  box-shadow: var(--crystal-highlight), 0 0 0 3px var(--brand-soft) !important;
+}
+
+/* 3. 按钮（水晶质感 + 主按钮晶莹光泽） */
+.el-button {
+  backdrop-filter: blur(12px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(160%) !important;
+  transition: transform .14s, filter .16s, box-shadow .18s !important;
+}
+.el-button--default:not(.is-text):not(.is-link) {
+  background: var(--crystal-bg) !important;
+  border: 1px solid var(--crystal-border) !important;
+  box-shadow: var(--crystal-highlight), 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+}
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 16px -4px rgba(91, 91, 246, 0.45) !important;
+}
+.el-button:active:not(.is-disabled) {
+  transform: scale(0.97);
+}
+
+/* 4. 对话框 / 抽屉 / 下拉菜单 / 气泡浮层 / 提示框 */
+.el-dialog,
+.el-drawer,
+.el-message-box,
+.el-popper.is-light,
+.el-popper.is-dark,
+.el-select-dropdown,
+.el-dropdown-menu,
+.el-popover.el-popper,
+.el-notification,
+.el-message {
+  background: var(--crystal-bg-strong) !important;
+  backdrop-filter: blur(22px) saturate(185%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(185%) !important;
+  border: 1px solid var(--crystal-border) !important;
+  box-shadow: var(--crystal-highlight), var(--crystal-shadow) !important;
+}
+
+.el-overlay {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.el-alert {
+  background: var(--crystal-bg) !important;
+  backdrop-filter: blur(14px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(170%) !important;
+  border: 1px solid var(--crystal-border) !important;
+  box-shadow: var(--crystal-highlight) !important;
+}
+
+
+/* 液态玻璃公共基础类与无 backdrop-filter 浏览器降级 */
+.glass-panel {
+  background: var(--crystal-bg);
+  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  border: 1px solid var(--crystal-border);
+  box-shadow: var(--crystal-highlight), var(--crystal-shadow);
+  border-radius: 14px;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-panel,
+  .card,
+  .el-card,
+  .panel,
+  .envcard,
+  .ob-card,
+  .tm-card,
+  .master-dock-pane,
+  .el-dialog,
+  .el-drawer,
+  .el-select-dropdown,
+  .el-dropdown-menu {
+    background: rgba(248, 250, 255, 0.94) !important;
+  }
+  [data-theme="dark"] .glass-panel,
+  [data-theme="dark"] .card,
+  [data-theme="dark"] .el-card,
+  [data-theme="dark"] .panel,
+  [data-theme="dark"] .envcard,
+  [data-theme="dark"] .el-dialog,
+  [data-theme="dark"] .el-drawer,
+  [data-theme="dark"] .el-select-dropdown,
+  [data-theme="dark"] .el-dropdown-menu {
+    background: rgba(18, 26, 44, 0.94) !important;
   }
 }

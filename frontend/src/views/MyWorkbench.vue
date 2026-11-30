@@ -11,8 +11,8 @@
       <el-button type="primary" @click="projDlg = true"><el-icon><Plus /></el-icon>{{ t('wb.newProject') }}</el-button>
     </PageHeader>
 
-    <!-- 没有项目：整幅引导（左文案 + 右产品预览），不再留一片空白 -->
-    <div v-if="!store.projects.length" class="hero">
+    <!-- 已有项目时正常展示工作台（无项目时由全局路由统一跳转至全屏 /onboarding） -->
+    <div v-if="false" class="hero">
       <div class="hero-copy">
         <span class="eyebrow"><i></i>开始使用</span>
         <h2>还没有项目</h2>
@@ -537,9 +537,6 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
   margin-bottom: 18px;
   perspective: 1200px;
 }
-@media (max-width: 1180px) {
-  .orbit-3d { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 .orbit-node {
   position: relative;
   padding: 14px 15px;
@@ -640,7 +637,6 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 336px; gap: 18px; margin-top: 18px; align-items: start; }
 .col-main, .col-side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-@media (max-width: 1180px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 
 /* 下一步 */
 .card-lite {
@@ -708,7 +704,6 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
   box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
-@media (max-width: 1080px) { .hero { grid-template-columns: minmax(0, 1fr); padding: 34px 26px; gap: 30px; } .hero-art { display: none; } }
 .hero-copy { max-width: 520px; }
 .eyebrow {
   display: inline-flex; align-items: center; gap: 7px;

@@ -395,7 +395,6 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 .config { margin-bottom: 18px; }
 .step-hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-3); }
 .settings { margin-top: 4px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 56px; align-items: start; }
-@media (max-width: 1100px) { .settings { grid-template-columns: minmax(0, 1fr); } }
 .scol { min-width: 0; }
 .sgroup + .sgroup { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line-soft); }
 .sg-title {
@@ -410,7 +409,8 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 .slabel { width: 140px; flex-shrink: 0; font-size: 13.5px; color: var(--ink); }
 .sctrl { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; }
 .srow.switch .sctrl { justify-content: flex-end; }
-.sctrl :deep(.el-input) { width: 100%; max-width: 520px; }
+.sctrl > :deep(.el-input) { width: 100%; max-width: 520px; }
+.sctrl :deep(.el-input-number) { flex-shrink: 0; }
 .sunit { font-size: 12px; color: var(--ink-3); }
 .engchip {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
@@ -476,7 +476,6 @@ onUnmounted(() => { if (timer) clearTimeout(timer) })
 }
 
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .runlist { display: flex; flex-direction: column; gap: 2px; }
 .runrow {
   display: flex; align-items: center; gap: 10px; padding: 10px; border: none; background: transparent;

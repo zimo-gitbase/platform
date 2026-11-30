@@ -93,7 +93,7 @@ async function submit() {
 <style scoped>
 .loginwrap {
   min-height: 100vh; display: flex; align-items: stretch;
-  background: #f5f5f7;
+  background: var(--bg);
 }
 .hero-side {
   flex: 1 1 58%; position: relative; overflow: hidden;
@@ -172,8 +172,4 @@ async function submit() {
   border-top-color: #fff; animation: spin .7s linear infinite;
 }
 .fc-foot { margin-top: 22px; font-size: 11.5px; color: var(--ink-3); line-height: 1.55; }
-@media (max-width: 960px) {
-  .hero-side { display: none; }
-  .form-side { flex: 1; border-left: none; }
-}
 </style>

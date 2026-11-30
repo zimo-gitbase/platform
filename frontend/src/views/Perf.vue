@@ -154,7 +154,6 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 18px; align-items: start; }
-@media (max-width: 1080px) { .cols { grid-template-columns: minmax(0, 1fr); } }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
 .segbtn {

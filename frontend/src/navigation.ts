@@ -60,6 +60,7 @@ export const ROUTE_META: Record<
   '/environment': { groupKey: 'nav.group.overview', titleKey: 'page.environment', isRootDomain: true },
   '/members': { groupKey: 'nav.group.overview', titleKey: 'page.members', isRootDomain: true },
   '/discovery': { groupKey: 'nav.group.assets', titleKey: 'page.discovery', isRootDomain: true },
+  '/test-mgmt': { groupKey: 'nav.group.assets', titleKey: '测试管理', isRootDomain: true },
   '/elements': { groupKey: 'nav.group.assets', titleKey: 'page.elements', isRootDomain: true },
   '/testdata': { groupKey: 'nav.group.assets', titleKey: 'page.testdata', isRootDomain: true },
   '/plans': { groupKey: 'nav.group.assets', titleKey: 'page.plans', isRootDomain: true },

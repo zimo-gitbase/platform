@@ -222,13 +222,11 @@ onMounted(() => { loadRuns(); loadBaselines() })
 .whatchecks { margin-top: 20px; padding-top: 18px; box-shadow: inset 0 1px 0 var(--line-soft); }
 .wc-title { font-size: 12px; font-weight: 650; color: var(--ink-3); letter-spacing: .03em; margin-bottom: 12px; }
 .wc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-@media (max-width: 900px) { .wc-grid { grid-template-columns: minmax(0, 1fr); } }
 .wc { padding: 14px; border-radius: 11px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
 .wcn { font-size: 10.5px; font-weight: 700; color: var(--brand); letter-spacing: .06em; }
 .wc b { font-size: 13px; font-weight: 600; color: var(--ink); }
 .wc i { font-style: normal; font-size: 11.8px; color: var(--ink-3); line-height: 1.6; }
 .engines { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 1100px) { .engines { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .engine {
   display: flex; align-items: center; gap: 10px; padding: 12px; border: none; cursor: pointer;
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-xs);

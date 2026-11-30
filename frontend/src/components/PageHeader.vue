@@ -64,9 +64,9 @@ function goBack() {
 <style scoped>
 .ph {
   display: flex; justify-content: space-between; align-items: flex-end;
-  gap: 28px; margin-bottom: 24px;
+  gap: 16px 28px; margin-bottom: 24px; flex-wrap: wrap;
 }
-.ph-main { min-width: 0; }
+.ph-main { flex: 1 1 380px; min-width: 300px; }
 .ph-top { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; min-height: 26px; flex-wrap: wrap; }
 .back-pill {
   display: inline-flex;
@@ -80,6 +80,8 @@ function goBack() {
   color: var(--ink);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: all .15s var(--ease);
 }
@@ -104,9 +106,5 @@ function goBack() {
   color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 8px 0 0;
   max-width: 720px; letter-spacing: -.005em;
 }
-.ph-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-bottom: 3px; flex-wrap: wrap; }
-@media (max-width: 820px) {
-  .ph { flex-direction: column; align-items: flex-start; gap: 14px; }
-  .ph-title { font-size: 26px; }
-}
+.ph-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 auto; padding-bottom: 3px; flex-wrap: wrap; max-width: 100%; }
 </style>

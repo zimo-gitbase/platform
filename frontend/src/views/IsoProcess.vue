@@ -178,5 +178,4 @@ onMounted(load)
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .crit { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); line-height: 1.9; }
 .riskrow { display: flex; gap: 12px; font-size: 12.5px; padding: 4px 0; border-bottom: 1px dashed var(--line-soft); }
-@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
 </style>

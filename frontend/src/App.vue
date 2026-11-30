@@ -1,5 +1,5 @@
 <template>
-  <router-view v-if="route.path === '/login'" />
+  <router-view v-if="route.path === '/login' || route.path === '/onboarding'" />
   <div class="shell" v-else>
     <!-- ================= 侧边栏 ================= -->
     <aside class="side" :class="{ rail: collapsed }">
@@ -32,21 +32,6 @@
           <el-icon><Promotion /></el-icon>
           <span>AI Master 指挥官</span>
         </button>
-        <!-- 3D 高频直达发射舱：不用翻菜单，最高频 4 大场景一键直达 -->
-        <div v-if="PID" class="launchpad-3d">
-          <router-link :to="`/pipeline/${PID}`" class="lp-key lp-cyan" :class="{ on: isActive(`/pipeline/${PID}`) }">
-            <el-icon><Promotion /></el-icon><span>全流程测试</span>
-          </router-link>
-          <router-link :to="`/plans/${PID}`" class="lp-key lp-violet" :class="{ on: isActive(`/plans/${PID}`) }">
-            <el-icon><Tickets /></el-icon><span>测试计划</span>
-          </router-link>
-          <router-link :to="`/matrix/${PID}`" class="lp-key lp-teal" :class="{ on: isActive(`/matrix/${PID}`) }">
-            <el-icon><Share /></el-icon><span>追溯矩阵</span>
-          </router-link>
-          <router-link :to="`/report/${PID}`" class="lp-key lp-emerald" :class="{ on: isActive(`/report/${PID}`) }">
-            <el-icon><DataAnalysis /></el-icon><span>质量报告</span>
-          </router-link>
-        </div>
         <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
       </div>
       <el-tooltip v-else :content="projectLabel || t('app.noProject')" placement="right">
@@ -54,19 +39,34 @@
       </el-tooltip>
 
       <!-- 导航：按「你在流程的哪一步」分组 -->
+      <div v-if="!collapsed" class="nav-head-bar">
+        <span class="nav-head-label">导航菜单</span>
+        <button class="nav-toggle-all-btn" @click="toggleAllNavGroups">
+          <span>{{ allGroupsCollapsed ? '▸ 全部展开' : '▾ 全部收拢' }}</span>
+        </button>
+      </div>
       <nav class="nav">
-        <template v-for="g in navGroups" :key="g.title">
-          <div class="navgroup" v-if="!collapsed">
-            <span class="gstep">{{ g.step }}</span>{{ g.title }}
+        <template v-for="g in navGroups" :key="g.step">
+          <div
+            class="navgroup navgroup-toggle"
+            :class="['ng-c-' + g.step, { 'is-open': !isGroupCollapsed(g.step) }]"
+            v-if="!collapsed"
+            @click="toggleNavGroup(g.step)"
+          >
+            <span class="gstep">{{ g.step }}</span>
+            <span class="gtitle">{{ g.title }}</span>
+            <span class="gchev">{{ isGroupCollapsed(g.step) ? '▸' : '▾' }}</span>
           </div>
           <div v-else class="navgroup-rail"></div>
-          <el-tooltip v-for="it in g.items" :key="it.path" :content="it.label" placement="right" :disabled="!collapsed">
-            <router-link :to="it.path" class="navitem" :class="{ active: isActive(it.path) }">
-              <span class="tile" :class="'t-' + it.tint"><el-icon class="ni"><component :is="it.icon" /></el-icon></span>
-              <span v-if="!collapsed" class="nl">{{ it.label }}</span>
-              <span v-if="!collapsed && it.badge" class="nbadge">{{ it.badge }}</span>
-            </router-link>
-          </el-tooltip>
+          <template v-if="collapsed || !isGroupCollapsed(g.step)">
+            <el-tooltip v-for="it in g.items" :key="it.path" :content="it.label" placement="right" :disabled="!collapsed">
+              <router-link :to="it.path" class="navitem" :class="{ active: isActive(it.path) }">
+                <span class="tile" :class="'t-' + it.tint"><el-icon class="ni"><component :is="it.icon" /></el-icon></span>
+                <span v-if="!collapsed" class="nl">{{ it.label }}</span>
+                <span v-if="!collapsed && it.badge" class="nbadge">{{ it.badge }}</span>
+              </router-link>
+            </el-tooltip>
+          </template>
         </template>
         <p v-if="!cid && !collapsed" class="navhint">{{ t('app.navHint') }}</p>
       </nav>
@@ -79,16 +79,48 @@
       </div>
     </aside>
 
-    <el-dialog v-model="llmSettingsOpen" title="全局 AI 模型设置" width="440px">
+    <el-dialog v-model="llmSettingsOpen" title="全局 AI 模型设置" width="500px">
       <el-form label-width="90px">
         <el-form-item label="API Base">
-          <el-input v-model="llmForm.api_base" placeholder="http://127.0.0.1:3425/v1" />
+          <el-input v-model="llmForm.api_base" placeholder="http://127.0.0.1:3425/v1" clearable />
         </el-form-item>
         <el-form-item label="API Key">
-          <el-input v-model="llmForm.api_key" type="password" show-password placeholder="输入全局 API Key" />
+          <el-input v-model="llmForm.api_key" type="password" show-password placeholder="输入全局 API Key" clearable />
         </el-form-item>
         <el-form-item label="模型名称">
-          <el-input v-model="llmForm.model" placeholder="gpt-4o-mini / deepseek-chat" />
+          <div style="display: flex; gap: 8px; width: 100%; align-items: center;">
+            <el-select
+              v-model="llmForm.model"
+              filterable
+              allow-create
+              default-first-option
+              placeholder="选择或输入模型名称"
+              style="flex: 1;"
+            >
+              <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
+            </el-select>
+            <el-button
+              :disabled="!canFetchLlmModels"
+              :loading="llmModelsLoading"
+              :title="canFetchLlmModels ? '从 API Base 获取可用模型列表' : '请先填写 API Base 和 API Key'"
+              @click="fetchLlmModels"
+            >
+              获取模型
+            </el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="强推理模型">
+          <el-select
+            v-model="llmForm.strong_model"
+            filterable
+            allow-create
+            clearable
+            default-first-option
+            placeholder="可选：脚本自愈/根因分析自动切换（留空复用主模型）"
+            style="width: 100%;"
+          >
+            <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
+          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -194,8 +226,8 @@
       </main>
     </div>
 
-    <AssistantDrawer v-model="assistantOpen" :project-id="cid" :project-label="currentProjectLabel" />
     <AiMasterDrawer v-model:visible="aiMasterOpen" :project-id="cid || 1" />
+    <AssistantDrawer v-model="assistantOpen" :project-id="cid" :project-label="currentProjectLabel" />
     <EntityDrawerHost />
   </div>
 </template>
@@ -204,7 +236,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlatformStore } from './store'
-import { api, clearSession } from './api'
+import { api, clearSession, getToken } from './api'
+import { ElMessage } from 'element-plus'
 import { t, lang, setLang } from './i18n'
 import AssistantDrawer from './components/AssistantDrawer.vue'
 import AiMasterDrawer from './components/AiMasterDrawer.vue'
@@ -225,27 +258,84 @@ const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
 const aiMasterOpen = ref(false)
 const llmSettingsOpen = ref(false)
-const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'gpt-4o-mini' })
+const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '' })
+const llmModelOptions = ref<string[]>(['deepseek-v4.1-flash', 'gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'deepseek-reasoner'])
+const llmModelsLoading = ref(false)
+const canFetchLlmModels = computed(() => Boolean(llmForm.value.api_base.trim() && llmForm.value.api_key.trim()))
+
+function llmHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getToken()
+  if (token) headers['Authorization'] = 'Bearer ' + token
+  return headers
+}
 
 async function openLlmSettings() {
   llmSettingsOpen.value = true
   try {
-    const r = await fetch('/api/settings/llm/')
+    const r = await fetch('/api/settings/llm/', { headers: llmHeaders() })
     const d = await r.json()
     if (d.config) {
       llmForm.value.api_base = d.config.api_base || llmForm.value.api_base
       llmForm.value.model = d.config.model || llmForm.value.model
+      llmForm.value.strong_model = d.config.strong_model || ''
+      if (llmForm.value.model && !llmModelOptions.value.includes(llmForm.value.model)) {
+        llmModelOptions.value = [llmForm.value.model, ...llmModelOptions.value]
+      }
     }
   } catch {}
 }
 
+async function fetchLlmModels() {
+  if (!canFetchLlmModels.value) return
+  llmModelsLoading.value = true
+  try {
+    const r = await fetch('/api/settings/llm/models/', {
+      method: 'POST',
+      headers: llmHeaders(),
+      body: JSON.stringify({
+        api_base: llmForm.value.api_base.trim(),
+        api_key: llmForm.value.api_key.trim(),
+      }),
+    })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok || !d.ok) {
+      ElMessage.error(d.error || `获取模型失败（HTTP ${r.status}）`)
+      return
+    }
+    const list: string[] = Array.isArray(d.models) ? d.models : []
+    if (!list.length) {
+      ElMessage.warning('接口连接成功，但未返回任何可用模型')
+      return
+    }
+    llmModelOptions.value = list
+    if (!list.includes(llmForm.value.model)) {
+      llmForm.value.model = list[0]
+    }
+    ElMessage.success(`成功获取 ${list.length} 个模型`)
+  } catch (e: any) {
+    ElMessage.error('获取模型失败：' + (e?.message || '网络异常'))
+  } finally {
+    llmModelsLoading.value = false
+  }
+}
+
 async function saveLlmSettings() {
-  await fetch('/api/settings/llm/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(llmForm.value),
-  })
-  llmSettingsOpen.value = false
+  try {
+    const r = await fetch('/api/settings/llm/', {
+      method: 'POST',
+      headers: llmHeaders(),
+      body: JSON.stringify(llmForm.value),
+    })
+    if (!r.ok) {
+      ElMessage.error(`保存失败（HTTP ${r.status}）`)
+      return
+    }
+    ElMessage.success('全局 AI 模型设置已保存')
+    llmSettingsOpen.value = false
+  } catch (e: any) {
+    ElMessage.error('保存失败：' + (e?.message || '网络异常'))
+  }
 }
 const collapsed = ref(localStorage.getItem('platform_nav_rail') === '1')
 const username = ref(localStorage.getItem('platform_username') || '')
@@ -265,6 +355,33 @@ function toggleCollapse() {
 
 const PID = computed(() => store.currentId || 0)
 // 导航项 label 全部走 t()：navGroups 是 computed，切换语言后自动重算（无需刷新）
+const NAV_COLLAPSED_KEY = 'platform_nav_collapsed_groups'
+const collapsedGroups = ref<Record<string, boolean>>(
+  (() => {
+    try {
+      return JSON.parse(localStorage.getItem(NAV_COLLAPSED_KEY) || '{}')
+    } catch {
+      return {}
+    }
+  })(),
+)
+
+function isGroupCollapsed(step: string): boolean {
+  return Boolean(collapsedGroups.value[step])
+}
+
+function toggleNavGroup(step: string) {
+  collapsedGroups.value = {
+    ...collapsedGroups.value,
+    [step]: !collapsedGroups.value[step],
+  }
+  try {
+    localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(collapsedGroups.value))
+  } catch {
+    /* ignore */
+  }
+}
+
 const navGroups = computed(() => [
   {
     step: '1', title: t('nav.group.overview'),
@@ -276,6 +393,7 @@ const navGroups = computed(() => [
   {
     step: '2', title: t('nav.group.assets'),
     items: [
+      { label: '测试管理', icon: Document, path: `/test-mgmt/${PID.value}`, tint: 'indigo' },
       { label: t('page.discovery'), icon: Connection, path: `/discovery/${PID.value}`, tint: 'cyan' },
       { label: t('page.elements'), icon: Grid, path: `/elements/${PID.value}`, tint: 'violet' },
       { label: t('page.testdata'), icon: Coin, path: `/testdata/${PID.value}`, tint: 'amber' },
@@ -286,13 +404,18 @@ const navGroups = computed(() => [
     step: '3', title: t('nav.group.execute'),
     items: [
       { label: t('page.pipeline'), icon: Promotion, path: `/pipeline/${PID.value}`, tint: 'indigo' },
+    ],
+  },
+  {
+    step: '4', title: '专项测试',
+    items: [
       { label: t('page.security'), icon: Lock, path: `/security/${PID.value}`, tint: 'rose' },
       { label: t('page.perf'), icon: TrendCharts, path: `/perf/${PID.value}`, tint: 'amber' },
       { label: t('page.chaos'), icon: Warning, path: `/chaos/${PID.value}`, tint: 'orange' },
     ],
   },
   {
-    step: '4', title: t('nav.group.conclusion'),
+    step: '5', title: t('nav.group.conclusion'),
     items: [
       { label: t('page.matrix'), icon: Share, path: `/matrix/${PID.value}`, tint: 'teal' },
       { label: t('page.report'), icon: DataAnalysis, path: `/report/${PID.value}`, tint: 'green' },
@@ -305,6 +428,40 @@ const navGroups = computed(() => [
   },
 ])
 const flowSteps = computed(() => [t('app.flow.1'), t('app.flow.2'), t('app.flow.3'), t('app.flow.4'), t('app.flow.5')])
+
+const allGroupsCollapsed = computed(() =>
+  navGroups.value.every((g) => isGroupCollapsed(g.step)),
+)
+
+function toggleAllNavGroups() {
+  const nextVal = !allGroupsCollapsed.value
+  const nextMap: Record<string, boolean> = {}
+  for (const g of navGroups.value) nextMap[g.step] = nextVal
+  collapsedGroups.value = nextMap
+  try {
+    localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(nextMap))
+  } catch {
+    /* ignore */
+  }
+}
+
+watch(
+  [() => route.path, PID],
+  () => {
+    for (const g of navGroups.value) {
+      if (g.items.some((it) => isActive(it.path)) && isGroupCollapsed(g.step)) {
+        collapsedGroups.value = { ...collapsedGroups.value, [g.step]: false }
+        try {
+          localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(collapsedGroups.value))
+        } catch {
+          /* ignore */
+        }
+        break
+      }
+    }
+  },
+  { immediate: true },
+)
 
 // 路径 → i18n key。页面名走 t()，所以顶栏面包屑随语言切换。
 const TITLES: Record<string, string> = {
@@ -367,8 +524,32 @@ function onUserCommand(cmd: string) { if (cmd === 'logout') logout() }
 watch(() => route.path, () => { username.value = localStorage.getItem('platform_username') || '' })
 async function logout() {
   try { await api.authLogout() } catch { /* 令牌已失效时直接清理 */ }
-  clearSession(); router.push('/login')
+  clearSession()
+  store.resetSessionState()
+  router.push('/login')
 }
+watch(
+  () => route.path,
+  async (p) => {
+    if (p === '/login') return
+    if (getToken() && !store.projectsLoaded) {
+      try {
+        await store.loadProjects()
+      } catch {
+        /* ignore */
+      }
+    }
+    if (store.projectsLoaded) {
+      if (store.projects.length === 0 && p !== '/onboarding') {
+        router.replace('/onboarding')
+      } else if (store.projects.length > 0 && p === '/onboarding') {
+        router.replace('/')
+      }
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(async () => {
   await store.checkHealth()
   try { await store.loadProjects() } catch { /* 后端未连接时保持空列表 */ }
@@ -381,8 +562,8 @@ onMounted(async () => {
 
 <style scoped>
 .shell {
-  min-height: 100vh; display: flex;
-  background: var(--bg);
+  height: var(--app-vh, 100vh); display: flex; overflow: hidden;
+  background: transparent;
 }
 
 /* ---------------- 侧边栏：精密半透明材质 ---------------- */
@@ -393,7 +574,7 @@ onMounted(async () => {
     var(--surface);
   display: flex; flex-direction: column;
   padding: 18px 12px 16px;
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  height: var(--app-vh, 100vh); overflow: hidden;
   border-right: 1px solid var(--line);
   transition: width .3s var(--ease), padding .3s var(--ease), background .2s var(--ease);
   z-index: 30;
@@ -439,7 +620,7 @@ onMounted(async () => {
 }
 .raildot.on { color: var(--brand); }
 
-.nav { margin-top: 10px; display: flex; flex-direction: column; gap: 1px; flex: 1; }
+.nav { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
 .navgroup {
   display: flex; align-items: center; gap: 6px;
   font-size: 11px; color: var(--ink-3); font-weight: 600; letter-spacing: .01em;
@@ -508,7 +689,7 @@ onMounted(async () => {
 .flowstep li.done .fnum { background: linear-gradient(135deg, #6d6bff, #a855f7); color: #fff; box-shadow: 0 3px 8px -3px rgba(109,107,255,.7); }
 
 /* ---------------- 主区域 ---------------- */
-.mainwrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mainwrap { flex: 1; min-width: 0; height: var(--app-vh, 100vh); display: flex; flex-direction: column; overflow: hidden; }
 .appbar {
   height: 52px; display: flex; align-items: center; justify-content: space-between;
   padding: 0 26px; gap: 16px; position: sticky; top: 0; z-index: 20;
@@ -778,26 +959,87 @@ onMounted(async () => {
 .ddrole { font-size: 12px; color: var(--ink-3); }
 
 .main {
-  flex: 1; padding: 28px 36px 64px; min-width: 0;
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 28px 36px 64px; min-width: 0;
   position: relative;
 }
 .main > * { width: 100%; }
-@media (max-width: 1100px) {
-  .side { width: 72px; padding: 18px 12px; }
-  .side .brandtext, .side .projectbox, .side .navgroup span, .side .flowcard, .side .navitem .nl { display: none; }
-  .side .navitem { justify-content: center; }
-  .appbar { padding: 0 16px; }
-  .main { padding: 20px 16px 48px; }
+.nav-head-bar { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 6px; padding: 0 4px; }
+.nav-head-label { font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: .04em; }
+.nav-toggle-all-btn {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px;
+  cursor: pointer; transition: all .15s;
 }
-/* 窄屏：顶栏只保留图标，避免 450px 的右侧工具条把页面撑出横向滚动 */
-@media (max-width: 700px) {
-  .appbar { padding: 0 10px; gap: 8px; }
-  .appbar .right { gap: 6px; }
-  .cmd-trigger span, .cmd-trigger kbd, .theme-btn span, .health .htext,
-  .uname, .ai-btn span, .crumbproj { display: none; }
-  .cmd-trigger, .ai-btn { padding: 0 8px; }
-  .langsw { padding: 0 4px; }
-  .theme-btn { padding: 0 6px; }
-  .pactions { flex-wrap: wrap; }
+.nav-toggle-all-btn:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+
+.navgroup-toggle {
+  cursor: pointer; user-select: none; display: flex; align-items: center; gap: 10px;
+  margin: 5px 0 3px !important; padding: 8px 11px !important; border-radius: 12px;
+  font-size: 14px !important; font-weight: 650 !important; color: var(--ink) !important;
+  backdrop-filter: blur(16px) saturate(180%); -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .75), inset 0 -1px 0 rgba(255, 255, 255, .25), 0 4px 12px -2px rgba(15, 23, 42, .08);
+  transition: transform .15s, box-shadow .15s, filter .15s;
 }
+.navgroup-toggle:hover { transform: translateY(-1px); filter: saturate(1.15); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), 0 6px 16px -3px rgba(15, 23, 42, .12); }
+.navgroup-toggle .gstep {
+  width: 24px !important; height: 24px !important; font-size: 12.5px !important; font-weight: 750;
+  border-radius: 8px !important; display: inline-grid; place-items: center; flex-shrink: 0;
+  background: rgba(255, 255, 255, .78); backdrop-filter: blur(8px); color: var(--ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .10);
+}
+.ng-c-1 {
+  background: linear-gradient(135deg, rgba(99, 102, 241, .28), rgba(168, 85, 247, .18));
+  border: 1px solid rgba(99, 102, 241, .34);
+}
+.ng-c-2 {
+  background: linear-gradient(135deg, rgba(6, 182, 212, .26), rgba(59, 130, 246, .18));
+  border: 1px solid rgba(6, 182, 212, .34);
+}
+.ng-c-3 {
+  background: linear-gradient(135deg, rgba(16, 185, 129, .26), rgba(14, 165, 233, .18));
+  border: 1px solid rgba(16, 185, 129, .34);
+}
+.ng-c-4 {
+  background: linear-gradient(135deg, rgba(244, 63, 94, .24), rgba(245, 158, 11, .20));
+  border: 1px solid rgba(244, 63, 94, .32);
+}
+.ng-c-5 {
+  background: linear-gradient(135deg, rgba(168, 85, 247, .26), rgba(20, 184, 166, .18));
+  border: 1px solid rgba(168, 85, 247, .34);
+}
+.gtitle { flex: 1; }
+.gchev { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+
+/* 当前激活导航项：纯净毛玻璃 + 外框暖色发光呼吸特效 */
+@keyframes warm-border-glow {
+  0%, 100% {
+    border-color: rgba(251, 146, 60, 0.55);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 0 8px rgba(251, 146, 60, 0.25), 0 0 14px rgba(245, 158, 11, 0.16);
+  }
+  50% {
+    border-color: rgba(245, 158, 11, 0.92);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 0 14px rgba(251, 146, 60, 0.48), 0 0 22px rgba(245, 158, 11, 0.28);
+  }
+}
+.navitem.active {
+  position: relative; z-index: 1;
+  background: var(--crystal-bg-strong) !important;
+  backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1.5px solid rgba(251, 146, 60, 0.72);
+  border-radius: 10px;
+  animation: warm-border-glow 2.6s ease-in-out infinite;
+}
+.navitem.active::before,
+.navitem.active::after {
+  display: none !important;
+}
+.appbar { gap: 10px; }
+.appbar > *:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.appbar > *:last-child { flex-shrink: 0; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.appbar button, .appbar .ai-btn, .appbar .userbtn, .appbar .pill, .appbar .status {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+/* 保持全局等比例缩放，不在窄窗口破坏原有桌面布局 */
 </style>

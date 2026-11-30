@@ -1,3 +1,5 @@
+import difflib
+import pathlib
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +23,26 @@ HIGH_RISK_TOOLS = {
         "impact": "将在本地工作区执行包含写/删/改配置的命令，可能变更本地文件或环境状态。",
         "consequence_if_denied": "拦截该命令执行，保持本地工作区只读安全状态。",
     },
+    "trigger_pipeline_run": {
+        "impact": "将触发平台一键全流程流水线（包含用例执行、安全扫描、性能/故障阶段），会消耗测试环境资源并产生新的执行记录。",
+        "consequence_if_denied": "跳过自动触发流水线，仅基于现有报告与数据进行分析。",
+    },
+    "create_project_defect": {
+        "impact": "将在项目中正式新建一条缺陷（Bug）工单记录，可能触发后续分诊或同步。",
+        "consequence_if_denied": "不写入缺陷库，仅在最终总结中以文本形式列出问题。",
+    },
+    "write_local_file": {
+        "impact": "将在本地磁盘创建或覆盖写入文件内容，可能修改项目代码或测试脚本。",
+        "consequence_if_denied": "拒绝写入文件，保持本地文件不变。",
+    },
+    "edit_local_file": {
+        "impact": "将对本地已有文件执行精准内容替换，可能修改项目代码或配置。",
+        "consequence_if_denied": "拒绝修改文件，保持原文件不变。",
+    },
+    "stop_bg_task": {
+        "impact": "将强制终止正在运行的后台进程（如开发服务器或长跑任务）。",
+        "consequence_if_denied": "保持后台进程继续运行。",
+    },
 }
 
 
@@ -31,11 +53,38 @@ class AuthPolicy:
     approved_steps: set[str] | None = None
 
 
+def _build_file_diff_preview(tool_name: str, args: dict[str, Any]) -> str:
+    """为高危文件写/改操作生成统一 Diff 预览，供用户授权前核对。"""
+    try:
+        p = pathlib.Path(str(args.get("path") or "")).expanduser().resolve()
+        old_text = p.read_text(encoding="utf-8", errors="replace") if p.exists() and p.is_file() else ""
+        if tool_name == "write_local_file":
+            new_text = str(args.get("content") or "")
+        elif tool_name == "edit_local_file":
+            target = str(args.get("target") or "")
+            repl = str(args.get("replacement") or "")
+            new_text = old_text.replace(target, repl) if target else old_text
+        else:
+            return ""
+        diff_lines = list(
+            difflib.unified_diff(
+                old_text.splitlines(),
+                new_text.splitlines(),
+                fromfile=f"a/{p.name}",
+                tofile=f"b/{p.name}",
+                lineterm="",
+            )
+        )
+        return "\n".join(diff_lines[:80])[:2500]
+    except Exception:
+        return ""
+
+
 def classify_tool_risk(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     """
     半开放沙箱风险判定：
     - 非高危：自动执行
-    - 高危：返回具体操作、影响与不授权后果，等待用户授权
+    - 高危：返回具体操作、影响、Diff 预览与不授权后果，等待用户授权
     """
     if tool_name == "run_local_cmd":
         cmd = str(args.get("command") or "")
@@ -51,11 +100,14 @@ def classify_tool_risk(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
 
     if tool_name in HIGH_RISK_TOOLS:
         meta = HIGH_RISK_TOOLS[tool_name]
-        return {
+        out: dict[str, Any] = {
             "high_risk": True,
-            "operation": f"调用高危工具 `{tool_name}` (参数: {args})",
+            "operation": f"调用高危工具 `{tool_name}` (参数: {args.get('path') or args.get('title') or args.get('task_id') or args})",
             "impact": meta["impact"],
             "consequence_if_denied": meta["consequence_if_denied"],
         }
+        if tool_name in ("write_local_file", "edit_local_file"):
+            out["diff_preview"] = _build_file_diff_preview(tool_name, args)
+        return out
 
     return {"high_risk": False}

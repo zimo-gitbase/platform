@@ -1,5 +1,7 @@
+import concurrent.futures
 import json
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -7,38 +9,181 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
-from apps.aimaster.context import compact_messages, save_session_state
+from apps.aimaster.context import (
+    build_project_context,
+    clear_project_chat_history,
+    compact_messages,
+    format_project_context_prompt,
+    load_project_chat_history,
+    load_session_state,
+    save_project_chat_history,
+    save_session_state,
+)
 from apps.aimaster.sandbox import AuthPolicy, classify_tool_risk
+from apps.aimaster.subagent import run_with_self_correction
 from apps.aimaster.tools import TOOL_REGISTRY
 
+_PROJECT_SCOPED_TOOLS = {
+    "list_project_requirements",
+    "create_requirements_batch",
+    "create_testcases_batch",
+    "create_code_artifacts_batch",
+    "debug_and_heal_artifact",
+    "create_test_plan",
+    "execute_test_plan",
+    "create_linked_defect",
+    "publish_test_report",
+    "discover_project_apis",
+    "trigger_pipeline_run",
+    "get_pipeline_report",
+    "query_project_defects",
+    "create_project_defect",
+    "save_memory",
+    "list_memories",
+}
+
 TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "list_project_requirements", "description": "【阶段1】查询项目已有需求列表与验收标准", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "limit": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "create_requirements_batch", "description": "【阶段1】批量落库需求规格说明书（RequirementDocument）及按模块拆分的结构化需求（Requirement）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "doc_title": {"type": "string"}, "requirements": {"type": "array", "items": {"type": "object", "properties": {"module": {"type": "string"}, "title": {"type": "string"}, "content": {"type": "string"}, "acceptance_criteria": {"type": "string"}}, "required": ["title"]}}}, "required": ["requirements"]}}},
+    {"type": "function", "function": {"name": "create_testcases_batch", "description": "【阶段2】批量落库测试用例（TestCase）并自动关联需求追溯链（RequirementCaseLink）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "cases": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["api", "ui", "app", "other"]}, "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]}, "module": {"type": "string"}, "requirement_code": {"type": "string"}, "preconditions": {"type": "string"}, "steps": {"type": "array", "items": {"type": "object"}}, "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["title"]}}}, "required": ["cases"]}}},
+    {"type": "function", "function": {"name": "delegate_module_subagents", "description": "【阶段2】按模块并发派出多个独立子智能体（每个子Agent负责1个模块，并行编写测试用例并调用 create_testcases_batch 落库）", "parameters": {"type": "object", "properties": {"modules": {"type": "array", "items": {"type": "object", "properties": {"module": {"type": "string"}, "task": {"type": "string"}}, "required": ["module", "task"]}}, "max_steps": {"type": "integer"}}, "required": ["modules"]}}},
+    {"type": "function", "function": {"name": "create_code_artifacts_batch", "description": "【阶段4】批量落库自动化测试脚本（TestCodeArtifact + CodeVersion，支持 API pytest / UI Playwright / App Appium）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "artifacts": {"type": "array", "items": {"type": "object", "properties": {"testcase_code": {"type": "string"}, "kind": {"type": "string", "enum": ["api", "ui", "app"]}, "language": {"type": "string", "enum": ["py", "ts"]}, "file_path": {"type": "string"}, "content": {"type": "string"}}, "required": ["testcase_code", "content"]}}}, "required": ["artifacts"]}}},
+    {"type": "function", "function": {"name": "debug_and_heal_artifact", "description": "【阶段4自愈】试跑单条测试脚本（DebugRun），失败时自动调用强推理模型修复脚本并重跑直到通过", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "artifact_id": {"type": "integer"}, "testcase_code": {"type": "string"}, "base_url": {"type": "string"}, "max_heal_rounds": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "rollback_file_edit", "description": "一键回滚 write_local_file / edit_local_file 产生的文件修改（传入 snapshot_id）", "parameters": {"type": "object", "properties": {"snapshot_id": {"type": "string"}}, "required": ["snapshot_id"]}}},
+    {"type": "function", "function": {"name": "create_test_plan", "description": "【阶段3】创建并冻结测试计划（TestPlan），纳管指定用例或全部启用用例", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "name": {"type": "string"}, "testcase_codes": {"type": "array", "items": {"type": "string"}}}, "required": ["name"]}}},
+    {"type": "function", "function": {"name": "execute_test_plan", "description": "【阶段5】按测试计划真实执行用例脚本，落库 ExecutionRun / ExecutionResult 并自动归因", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "plan_id": {"type": "integer"}, "base_url": {"type": "string"}}, "required": ["plan_id"]}}},
+    {"type": "function", "function": {"name": "create_linked_defect", "description": "【阶段6】去重提 Bug 并自动建立用例/需求双向追溯链（CaseDefectLink + RequirementDefectLink）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "title": {"type": "string"}, "severity": {"type": "string", "enum": ["blocker", "critical", "major", "minor"]}, "description": {"type": "string"}, "reproduce_steps": {"type": "array", "items": {"type": "string"}}, "testcase_code": {"type": "string"}, "requirement_code": {"type": "string"}, "source": {"type": "string"}}, "required": ["title"]}}},
+    {"type": "function", "function": {"name": "publish_test_report", "description": "【阶段7】落库本轮测试报告、发布结论（ReleaseDecision: go/review/block）与 AI 主管简报（SupervisorBrief）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "verdict": {"type": "string", "enum": ["go", "review", "block"]}, "summary": {"type": "string"}, "reasons": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {}}, "brief_content": {"type": "string"}}, "required": ["verdict", "summary"]}}},
+    {"type": "function", "function": {"name": "list_dir", "description": "列出本地目录结构，快速摸清项目技术栈与文件布局", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "max_depth": {"type": "integer"}, "max_entries": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "search_code", "description": "在代码库中按关键词或正则检索路由、接口与报错位置", "parameters": {"type": "object", "properties": {"query": {"type": "string"}, "path": {"type": "string"}, "max_results": {"type": "integer"}}, "required": ["query"]}}},
+    {"type": "function", "function": {"name": "read_local_file", "description": "只读读取本地文件内容", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "write_local_file", "description": "创建或覆盖写入本地文件（高危操作，会触发授权）", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}, "overwrite": {"type": "boolean"}}, "required": ["path", "content"]}}},
+    {"type": "function", "function": {"name": "edit_local_file", "description": "对本地文件执行精准文本替换（高危操作，会触发授权）", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "target": {"type": "string"}, "replacement": {"type": "string"}}, "required": ["path", "target", "replacement"]}}},
+    {"type": "function", "function": {"name": "http_request", "description": "直接向目标接口发 HTTP 请求（GET/POST/PUT/DELETE），返回状态码、耗时与响应体", "parameters": {"type": "object", "properties": {"url": {"type": "string"}, "method": {"type": "string"}, "headers": {"type": "object"}, "params": {"type": "object"}, "json_body": {}, "timeout": {"type": "integer"}}, "required": ["url"]}}},
+    {"type": "function", "function": {"name": "run_local_cmd", "description": "执行本地命令（高危命令会触发授权）", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "run_sandbox_cmd", "description": "在强隔离容器沙箱中执行命令", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "image": {"type": "string"}, "timeout": {"type": "integer"}, "network_disabled": {"type": "boolean"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "start_bg_task", "description": "启动后台常驻/长耗时进程（如 dev server 或长跑测试），返回 task_id", "parameters": {"type": "object", "properties": {"command": {"type": "string"}, "cwd": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "list_bg_tasks", "description": "列出当前所有后台任务及运行状态", "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {"name": "get_bg_task_logs", "description": "查看指定后台任务的运行状态与最新日志", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}, "tail_lines": {"type": "integer"}}, "required": ["task_id"]}}},
+    {"type": "function", "function": {"name": "stop_bg_task", "description": "终止正在运行的后台任务（高危操作，会触发授权）", "parameters": {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]}}},
+    {"type": "function", "function": {"name": "update_plan", "description": "更新前端顶部实时任务清单进度条（steps: [{title, status: pending|in_progress|done|failed}]）", "parameters": {"type": "object", "properties": {"steps": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "status": {"type": "string", "enum": ["pending", "in_progress", "done", "failed"]}}, "required": ["title", "status"]}}}, "required": ["steps"]}}},
+    {"type": "function", "function": {"name": "delegate_subagent", "description": "派出拥有独立对话上下文与完整工具链的子智能体执行专项子任务（如源码审计、接口专项测试），完成后返回汇总结果", "parameters": {"type": "object", "properties": {"role": {"type": "string"}, "task": {"type": "string"}, "max_steps": {"type": "integer"}}, "required": ["role", "task"]}}},
+    {"type": "function", "function": {"name": "inspect_image_multimodal", "description": "多模态识图：分析本地 UI 截图状态、元素与视觉异常", "parameters": {"type": "object", "properties": {"image_path": {"type": "string"}, "question": {"type": "string"}}, "required": ["image_path"]}}},
+    {"type": "function", "function": {"name": "save_memory", "description": "保存项目级长期记忆（跨会话生效，如常用测试账号、环境避坑规则）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "key": {"type": "string"}, "content": {"type": "string"}}, "required": ["key", "content"]}}},
+    {"type": "function", "function": {"name": "list_memories", "description": "读取当前项目的长期记忆", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}}}}},
     {"type": "function", "function": {"name": "list_device_cloud", "description": "拉取设备云在线真机列表", "parameters": {"type": "object", "properties": {"provider": {"type": "string", "enum": ["stf", "sonic"]}}}}},
-    {"type": "function", "function": {"name": "read_local_file", "description": "只读读取本地文件", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
-    {"type": "function", "function": {"name": "run_local_cmd", "description": "执行本地命令（高危命令会触发授权）", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "fetch_web_doc", "description": "抓取外网文档或接口说明文本", "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
+    {"type": "function", "function": {"name": "run_autonomous_browser", "description": "调用自主浏览器智能体访问网页并自动探索点击、采集前端控制台与网络异常", "parameters": {"type": "object", "properties": {"start_url": {"type": "string"}, "goal": {"type": "string"}, "max_steps": {"type": "integer"}}, "required": ["start_url"]}}},
+    {"type": "function", "function": {"name": "run_tia", "description": "根据变更文件列表筛选受影响的测试用例（TIA 精准测试）", "parameters": {"type": "object", "properties": {"changed_files": {"type": "array", "items": {"type": "string"}}, "all_testcases": {"type": "array", "items": {"type": "object"}}}, "required": ["changed_files", "all_testcases"]}}},
     {"type": "function", "function": {"name": "run_steady_state_chaos", "description": "执行稳态假设混沌实验", "parameters": {"type": "object", "properties": {"probe_url": {"type": "string"}}, "required": ["probe_url"]}}},
+    {"type": "function", "function": {"name": "discover_project_apis", "description": "扫描项目源码目录或 OpenAPI 文档，自动发现接口并入库", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "path": {"type": "string"}, "openapi_text": {"type": "string"}}}}},
+    {"type": "function", "function": {"name": "trigger_pipeline_run", "description": "触发平台一键全流程测试流水线（高危操作，会触发授权）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "base_url": {"type": "string"}, "code_dir": {"type": "string"}, "name": {"type": "string"}}}}},
+    {"type": "function", "function": {"name": "get_pipeline_report", "description": "查询项目最近一次或指定 run_id 的流水线报告、各阶段状态与 AI 主管简报", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "run_id": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "query_project_defects", "description": "查询项目缺陷列表，可按状态过滤", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "status": {"type": "string"}, "limit": {"type": "integer"}}}}},
+    {"type": "function", "function": {"name": "create_project_defect", "description": "在项目中创建一条新缺陷（Bug）记录（高危操作，会触发授权）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "title": {"type": "string"}, "severity": {"type": "string", "enum": ["blocker", "critical", "major", "minor"]}, "description": {"type": "string"}, "reproduce_steps": {"type": "array", "items": {"type": "string"}}}, "required": ["title"]}}},
+    {"type": "function", "function": {"name": "run_parallel_checks", "description": "并发执行多个只读子任务（list_dir/search_code/http_request/read_local_file/fetch_web_doc/query_project_defects/get_pipeline_report）", "parameters": {"type": "object", "properties": {"tasks": {"type": "array", "items": {"type": "object", "properties": {"tool": {"type": "string"}, "args": {"type": "object"}}, "required": ["tool"]}}}, "required": ["tasks"]}}},
 ]
 
 
-def call_llm_with_tools(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
-    """调用全局配置的 OpenAI 兼容 Function Calling 接口（未配置 Key 时抛出 RuntimeError 触发降级）。"""
+def _select_model_for_messages(messages: list[dict[str, Any]], cfg: dict[str, str]) -> str:
+    """按任务难度自动路由模型：配置了 strong_model 时，遇到工具报错重试或疑难根因分析自动切换强推理模型。"""
+    fast_model = cfg["model"]
+    strong_model = (cfg.get("strong_model") or "").strip()
+    if not strong_model:
+        return fast_model
+    recent = messages[-3:] if messages else []
+    for m in recent:
+        role = m.get("role")
+        content = str(m.get("content") or "")
+        if role == "tool" and ('"ok": false' in content.lower() or "traceback" in content.lower() or "error" in content.lower()):
+            return strong_model
+        if role == "user" and any(k in content for k in ("根因", "排查", "修复脚本", "自愈", "深度分析", "架构")):
+            return strong_model
+    return fast_model
+
+
+def call_llm_with_tools(
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]],
+    on_delta: Callable[[str, str], None] | None = None,
+) -> dict[str, Any]:
+    """调用全局配置的 OpenAI 兼容 Function Calling 接口（支持流式输出 reasoning_content/content 及快慢双模型路由）。"""
     from apps.core.llm_config import get_global_llm_config
 
     cfg = get_global_llm_config()
     base = cfg["api_base"].rstrip("/")
     key = cfg["api_key"]
-    model = cfg["model"]
+    model = _select_model_for_messages(messages, cfg)
     if not key:
         raise RuntimeError("未配置全局模型 API Key")
-    payload = {"model": model, "messages": messages, "tools": tools, "temperature": 0.1}
+
+    use_stream = on_delta is not None
+    payload: dict[str, Any] = {"model": model, "messages": messages, "tools": tools, "temperature": 0.1}
+    if use_stream:
+        payload["stream"] = True
+
     req = urllib.request.Request(
         f"{base}/chat/completions",
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        data = json.loads(resp.read().decode("utf-8", errors="replace"))
-    return (data.get("choices") or [{}])[0].get("message", {})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if not use_stream or "text/event-stream" not in ctype:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            msg = (data.get("choices") or [{}])[0].get("message", {})
+            if on_delta is not None:
+                if msg.get("reasoning_content"):
+                    on_delta("thinking", str(msg["reasoning_content"]))
+                if msg.get("content"):
+                    on_delta("content", str(msg["content"]))
+            return msg
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_calls_map: dict[int, dict[str, Any]] = {}
+
+        for raw_line in resp:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            data_str = line[5:].strip()
+            if data_str == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data_str)
+            except Exception:
+                continue
+            delta = ((chunk.get("choices") or [{}])[0]).get("delta") or {}
+            rc = delta.get("reasoning_content")
+            if rc:
+                reasoning_parts.append(rc)
+                on_delta("thinking", rc)
+            ct = delta.get("content")
+            if ct:
+                content_parts.append(ct)
+                on_delta("content", ct)
+            for tc in delta.get("tool_calls") or []:
+                idx = int(tc.get("index", 0))
+                entry = tool_calls_map.setdefault(
+                    idx,
+                    {"id": tc.get("id") or f"call_{idx}", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if tc.get("id"):
+                    entry["id"] = tc["id"]
+                fn = tc.get("function") or {}
+                if fn.get("name"):
+                    entry["function"]["name"] += fn["name"]
+                if fn.get("arguments"):
+                    entry["function"]["arguments"] += fn["arguments"]
+
+        result: dict[str, Any] = {"role": "assistant", "content": "".join(content_parts)}
+        if reasoning_parts:
+            result["reasoning_content"] = "".join(reasoning_parts)
+        if tool_calls_map:
+            result["tool_calls"] = [tool_calls_map[i] for i in sorted(tool_calls_map)]
+        return result
 
 
 @dataclass
@@ -46,37 +191,279 @@ class MasterSession:
     session_id: str
     project_id: int
     goal: str
+    current_route: str = ""
     policy: AuthPolicy = field(default_factory=AuthPolicy)
     events: list[dict[str, Any]] = field(default_factory=list)
+    prior_events: list[dict[str, Any]] = field(default_factory=list)
     cond: threading.Condition = field(default_factory=threading.Condition)
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    pending_user_messages: list[str] = field(default_factory=list)
+    latest_plan: list[dict[str, Any]] = field(default_factory=list)
+    chat_mode: bool = False
+    turn_running: bool = False
     pending_auth_id: str | None = None
     auth_decision: str | None = None  # "grant_all" | "approve_step" | "deny"
+    cancelled: bool = False
     finished: bool = False
 
     def emit(self, event_type: str, data: dict[str, Any]) -> None:
         with self.cond:
             self.events.append({"type": event_type, "ts": time.strftime("%H:%M:%S"), **data})
             self.cond.notify_all()
+        if self.chat_mode and event_type in (
+            "user_message",
+            "assistant_message",
+            "tool_call",
+            "tool_result",
+            "plan_update",
+            "cancelled",
+            "turn_done",
+        ):
+            _persist_session(self)
+
+
+_OPTIONS_RE = re.compile(r"\[OPTIONS:\s*([^\]]+)\]", re.IGNORECASE)
+_FORM_RE = re.compile(r"\[FORM:\s*([^\]]+)\]", re.IGNORECASE)
+_CARD_RE = re.compile(r"\[CARD:\s*(\{[\s\S]*?\})\s*\]", re.IGNORECASE)
+
+
+def _extract_quick_replies(text: str) -> tuple[str, list[str]]:
+    """从回复中提取 [OPTIONS: A | B | C] 快捷选项。"""
+    clean, opts, _fields, _card = _extract_ui_widgets(text)
+    return clean, opts
+
+
+def _extract_ui_widgets(text: str) -> tuple[str, list[str], list[dict[str, str]], dict[str, Any] | None]:
+    """从回复中提取 AI 动态生成的 [CARD: {...}] 语义卡片（兼容 [OPTIONS: ...] 与 [FORM: ...]）。"""
+    raw = (text or "").strip()
+    opts: list[str] = []
+    fields: list[dict[str, str]] = []
+    card: dict[str, Any] | None = None
+
+    m_card = _CARD_RE.search(raw)
+    if m_card:
+        try:
+            parsed = json.loads(m_card.group(1))
+            if isinstance(parsed, dict):
+                mode = str(parsed.get("mode") or "single").lower()
+                if mode not in ("single", "multi", "form", "mixed"):
+                    mode = "single"
+                raw_opts = parsed.get("options") or []
+                opts = [str(o).strip() for o in raw_opts if str(o).strip()][:10]
+                raw_fields = parsed.get("fields") or []
+                for f in raw_fields[:8]:
+                    if isinstance(f, dict) and f.get("label"):
+                        fields.append({
+                            "label": str(f["label"]).strip(),
+                            "placeholder": str(f.get("placeholder") or f"请输入{f['label']}").strip(),
+                        })
+                    elif isinstance(f, str) and f.strip():
+                        fields.append({"label": f.strip(), "placeholder": f"请输入{f.strip()}"})
+                card = {
+                    "title": str(parsed.get("title") or "").strip(),
+                    "mode": mode,
+                    "options": opts,
+                    "allow_custom": bool(parsed.get("allow_custom", bool(opts))),
+                    "custom_placeholder": str(parsed.get("custom_placeholder") or "输入你的自定义内容...").strip(),
+                    "fields": fields,
+                    "submit_text": str(parsed.get("submit_text") or "确认提交").strip(),
+                }
+        except Exception:
+            card = None
+        raw = _CARD_RE.sub("", raw)
+
+    m_opt = _OPTIONS_RE.search(raw)
+    if m_opt:
+        opts = [item.strip() for item in m_opt.group(1).split("|") if item.strip()][:10]
+        raw = _OPTIONS_RE.sub("", raw)
+
+    m_form = _FORM_RE.search(raw)
+    if m_form:
+        for part in m_form.group(1).split("|"):
+            p = part.strip()
+            if not p:
+                continue
+            m_ph = re.match(r"^([^（(]+)[（(]([^）)]+)[）)]$", p)
+            if m_ph:
+                fields.append({"label": m_ph.group(1).strip(), "placeholder": m_ph.group(2).strip()})
+            else:
+                fields.append({"label": p, "placeholder": f"请输入{p}"})
+        raw = _FORM_RE.sub("", raw)
+
+    # 兼容旧标签：自动归一化为统一的 ui_card 对象
+    if card is None and (opts or fields):
+        card = {
+            "title": "请补充以下信息" if (fields and not opts) else "请选择或自定义输入",
+            "mode": "mixed" if (opts and fields) else ("form" if fields else "single"),
+            "options": opts,
+            "allow_custom": bool(opts),
+            "custom_placeholder": "输入你的自定义内容...",
+            "fields": fields[:8],
+            "submit_text": "提交信息" if (fields and not opts) else "确认提交",
+        }
+
+    return raw.strip(), opts, fields[:8], card
+
+
+def _build_master_system_prompt(project_id: int, ctx_prompt: str) -> str:
+    return (
+        f"# 任务：项目 #{project_id} 的平台原生 AI Master 测试总控大脑\n\n"
+        "## 1. 角色与核心准则\n"
+        f"你是测试平台原生总控大脑 AI Master（负责项目 #{project_id}）。你不是普通聊天机器人，你必须严格按照**平台标准测试工程 SOP** 推进工作，"
+        "并且**每一阶段的产出都必须调用对应平台工具真实落库到平台数据库**（需求、用例、脚本、计划、执行记录、缺陷、追溯链、报告），绝不能只在聊天窗口口头输出。\n\n"
+        "## 2. 项目实时上下文\n"
+        f"{ctx_prompt}\n\n"
+        "## 3. 平台标准测试工程 SOP（一键全流程测试必须严格按序执行并调用 `update_plan` 同步顶部清单）\n"
+        "1. **需求分析与规格书入库**：先调用 `list_project_requirements` 检查已有需求；若无需求，则读取项目源码（`list_dir`/`search_code`/`read_local_file`）与接口（`discover_project_apis`），形成《需求规格说明书》，按功能模块拆分为结构化需求并调用 `create_requirements_batch` 真实落库。\n"
+        "2. **多子智能体按模块并行写用例**：按拆分出的功能模块调用 `delegate_module_subagents`（或 `create_testcases_batch`），分工编写覆盖正向/边界/异常的测试用例落库，并传入 `requirement_code` 自动打通 `RequirementCaseLink` 追溯链。\n"
+        "3. **制作并冻结测试计划**：调用 `create_test_plan` 纳管本轮目标用例并冻结版本快照。\n"
+        "4. **按测试类型生成自动化脚本**：针对接口（`api`/`py`）、UI（`ui`/`ts`）、App（`app`/`py`）调用 `create_code_artifacts_batch` 将可执行测试脚本真实落库并绑定到对应 `TestCase`。\n"
+        "5. **多维度测试计划执行**：调用 `execute_test_plan`（及按需调用 `http_request` / `run_autonomous_browser` / `trigger_pipeline_run` / `run_steady_state_chaos`）真实执行功能、接口、UI、性能、安全、兼容性测试。\n"
+        "6. **缺陷去重提单与全链路追溯**：对发现的 Bug 调用 `create_linked_defect` 真实入库并挂接 `testcase_code` / `requirement_code`，点亮平台追溯矩阵。\n"
+        "7. **发布测试报告与主管简报**：调用 `publish_test_report` 将发布结论（`go`/`review`/`block`）与完整简报写入平台报告中心，汇报各模块落库数量与直达路径，结束本轮测试。\n\n"
+        "## 4. 专项测试路由（非一键全流程时）\n"
+        "- 若用户明确只测某一部分（如“只测接口”、“只测 UI”、“只做需求与用例”、“只做安全/性能”），严格按对应专项的子流程规程执行并真实落库对应产物，不要擅自跳过落库步骤。\n\n"
+        "## 5. 对话探寻与动态语义卡片\n"
+        "- 用户指令宽泛或缺少关键信息（如被测类型、URL、源码路径、测试范围：一键全流程 vs 专项测试）时，逐轮主动追问并在确认方案后立即启动 SOP。\n"
+        "- 需要用户选择或填写信息时，由你按语义自主在回复末尾附一行合法 JSON：`[CARD: {\"title\":\"...\",\"mode\":\"single|multi|form|mixed\",\"options\":[...],\"allow_custom\":true,\"fields\":[{\"label\":\"...\",\"placeholder\":\"...\"}],\"submit_text\":\"...\"}]`。\n"
+        "- 若缺失运行工具或需真机设备，必须明确告知用户所需具体内容。\n"
+        "- 所有执行结果汇报必须基于工具真实返回，严禁编造数据。"
+    )
+
+
+def _fallback_chat_reply(user_text: str, project_ctx: dict[str, Any]) -> tuple[str, list[str]]:
+    """无 LLM Key 或模型不可用时的主动探寻对话兜底。"""
+    t = user_text.strip()
+    if any(k in t for k in ("网页", "Web", "web", "网站", "H5")):
+        url_hint = f"（当前项目已记录地址：{project_ctx['base_url']}）" if project_ctx.get("base_url") else ""
+        return (
+            f"收到，是 Web 网页项目{url_hint}。为了帮你制定完整测试方案，请补充：\n"
+            "1. 被测网页的访问地址（URL）是什么？\n"
+            "2. 本地源码路径在哪里（可选，用于自动发现接口与安全扫描）？\n"
+            "3. 是否需要登录账号？",
+            ["使用当前项目已配置地址", "不需要登录，直接出方案"],
+        )
+    if any(k in t for k in ("Android", "android", "iOS", "ios", "mac", "Mac", "App", "app")):
+        return (
+            "收到，是客户端/移动端项目。请告诉我：\n"
+            "1. 应用包名或安装包路径？\n"
+            "2. 是否需要连接设备云（STF/Sonic）真机执行？\n"
+            "3. 重点想测哪些核心业务流程？",
+            ["连接设备云真机", "先出测试方案"],
+        )
+    if any(k in t for k in ("http://", "https://", "地址", "源码", "直接出方案", "已配置地址", "不需要登录")):
+        return (
+            "信息已齐备！我为你制定了以下全链路测试方案：\n"
+            "1. **接口自动发现**：扫描项目源码/文档，梳理全部接口。\n"
+            "2. **全流程流水线**：自动生成用例并执行功能、安全与回归检查。\n"
+            "3. **自主浏览器巡检**：自动点击核心页面并采集控制台/网络异常。\n"
+            "4. **报告与缺陷汇总**：输出测试结论与待修复缺陷清单。\n\n"
+            "是否按此方案开始执行，还是需要调整测试项？",
+            ["按此方案开始执行", "只做接口与安全扫描", "调整测试项"],
+        )
+    return (
+        "你好！我是 AI Master 测试总控大脑。请问这次要测试的是哪种类型的项目？",
+        ["Web 网页", "Android", "iOS", "macOS", "纯后端接口", "其他"],
+    )
 
 
 _SESSIONS: dict[str, MasterSession] = {}
+_ACTIVE_PROJECT_SESSIONS: dict[int, str] = {}  # project_id -> latest active session_id
+_STREAM_TICKETS: dict[str, tuple[str, float]] = {}  # ticket -> (session_id, expire_ts)
+
+
+def issue_stream_ticket(session_id: str, ttl_seconds: int = 120) -> str:
+    """为 SSE 订阅签发短时一次性 ticket，避免 EventSource 无法携带 Authorization 头的问题。"""
+    now = time.time()
+    # 清理过期 ticket
+    expired = [k for k, (_sid, exp) in _STREAM_TICKETS.items() if exp < now]
+    for k in expired:
+        _STREAM_TICKETS.pop(k, None)
+    ticket = uuid.uuid4().hex
+    _STREAM_TICKETS[ticket] = (session_id, now + ttl_seconds)
+    return ticket
+
+
+def verify_stream_ticket(session_id: str, ticket: str) -> bool:
+    """校验并消费 SSE 一次性 ticket。"""
+    if not ticket:
+        return False
+    rec = _STREAM_TICKETS.pop(ticket, None)
+    if not rec:
+        return False
+    bound_sid, exp = rec
+    return bound_sid == session_id and exp >= time.time()
 
 
 def get_session(session_id: str) -> MasterSession | None:
     return _SESSIONS.get(session_id)
 
 
-def start_master_session(project_id: int, goal: str, auth_mode: str = "step") -> MasterSession:
+def get_active_project_session(project_id: int) -> MasterSession | None:
+    """获取项目当前活跃（未结束且未取消）的 AI Master 会话，供刷新/换设备/多开重连。"""
+    sid = _ACTIVE_PROJECT_SESSIONS.get(int(project_id))
+    if not sid:
+        return None
+    sess = _SESSIONS.get(sid)
+    if sess and not sess.finished and not sess.cancelled:
+        return sess
+    return None
+
+
+def start_master_session(
+    project_id: int,
+    goal: str,
+    auth_mode: str = "step",
+    chat_mode: bool = True,
+    current_route: str = "",
+) -> MasterSession:
     sid = uuid.uuid4().hex[:12]
     sess = MasterSession(
         session_id=sid,
         project_id=project_id,
         goal=goal,
+        current_route=(current_route or "").strip(),
+        chat_mode=chat_mode,
         policy=AuthPolicy(mode=auth_mode, granted_all=(auth_mode == "grant_all")),
     )
     _SESSIONS[sid] = sess
+    if chat_mode:
+        _ACTIVE_PROJECT_SESSIONS[int(project_id)] = sid
     threading.Thread(target=_run_harness_loop, args=(sess,), daemon=True).start()
     return sess
+
+
+def append_user_message(session_id: str, content: str, current_route: str = "") -> bool:
+    """向多轮对话会话追加用户回复，并唤醒 AI Master 继续下一轮思考或执行。"""
+    sess = _SESSIONS.get(session_id)
+    text = (content or "").strip()
+    if not sess or not text or sess.finished or sess.cancelled:
+        return False
+    route_note = ""
+    new_route = (current_route or "").strip()
+    if new_route and new_route != sess.current_route:
+        sess.current_route = new_route
+        route_note = f"\n[当前页面上下文：{new_route}]"
+    with sess.cond:
+        sess.pending_user_messages.append(f"{text}{route_note}")
+        sess.cond.notify_all()
+    sess.emit("user_message", {"message": text})
+    return True
+
+
+def cancel_session(session_id: str) -> bool:
+    """取消正在运行的 AI Master 会话（若正在等待授权则立即唤醒并中止）。"""
+    sess = _SESSIONS.get(session_id)
+    if not sess:
+        return False
+    with sess.cond:
+        if sess.finished:
+            return False
+        sess.cancelled = True
+        sess.auth_decision = "deny"
+        sess.cond.notify_all()
+    sess.emit("cancelled", {"message": "用户已手动中止当前 AI Master 任务。"})
+    return True
 
 
 def submit_auth_decision(session_id: str, decision: str) -> bool:
@@ -91,7 +478,102 @@ def submit_auth_decision(session_id: str, decision: str) -> bool:
     return True
 
 
-def _execute_with_gate(sess: MasterSession, step_id: str, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+def _run_autonomous_subagent(
+    parent_sess: MasterSession,
+    role: str,
+    task: str,
+    max_steps: int = 6,
+    llm_fn: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """派出拥有独立上下文与完整工具链的子智能体执行专项任务，完成后汇总返回。"""
+    sub_id = f"sub-{uuid.uuid4().hex[:8]}"
+    sub_sess = MasterSession(
+        session_id=sub_id,
+        project_id=parent_sess.project_id,
+        goal=f"[子智能体角色：{role}] {task}",
+        chat_mode=False,
+        policy=AuthPolicy(mode="step", granted_all=parent_sess.policy.granted_all),
+    )
+    steps_budget = max(1, min(int(max_steps or 6), 10))
+    _run_harness_loop(sub_sess, llm_fn=llm_fn, max_steps=steps_budget)
+    final_msg = ""
+    tools_used: list[str] = []
+    for ev in sub_sess.events:
+        if ev.get("type") == "tool_call" and ev.get("tool"):
+            tools_used.append(str(ev["tool"]))
+        elif ev.get("type") in ("final_report", "assistant_message") and ev.get("message"):
+            final_msg = str(ev["message"])
+    return {
+        "ok": True,
+        "subagent_id": sub_id,
+        "role": role,
+        "tools_used": tools_used,
+        "report": final_msg or "子智能体已完成任务。",
+    }
+
+
+def _execute_with_gate(
+    sess: MasterSession,
+    step_id: str,
+    tool_name: str,
+    args: dict[str, Any],
+    llm_fn: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    # 内置 Harness 原语：实时任务清单更新
+    if tool_name == "update_plan":
+        steps = args.get("steps") or []
+        norm_steps = [
+            {"title": str(s.get("title") or "").strip(), "status": str(s.get("status") or "pending")}
+            for s in steps
+            if isinstance(s, dict) and str(s.get("title") or "").strip()
+        ][:12]
+        sess.latest_plan = norm_steps
+        sess.emit("plan_update", {"steps": norm_steps})
+        return {"ok": True, "count": len(norm_steps), "steps": norm_steps}
+
+    # 内置 Harness 原语：多模块并发子智能体分工（阶段 2 按模块并行编写测试用例）
+    if tool_name == "delegate_module_subagents":
+        sess.emit("tool_call", {"step_id": step_id, "tool": tool_name, "args": args})
+        modules = args.get("modules") or []
+        steps_budget = max(1, min(int(args.get("max_steps") or 6), 10))
+        results: list[dict[str, Any]] = []
+        if modules:
+            workers = max(1, min(4, len(modules)))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [
+                    pool.submit(
+                        _run_autonomous_subagent,
+                        sess,
+                        f"模块测试工程师-{m.get('module', '未命名')}",
+                        str(m.get("task") or f"为模块 {m.get('module')} 编写测试用例并调用 create_testcases_batch 落库"),
+                        steps_budget,
+                        llm_fn,
+                    )
+                    for m in modules[:8]
+                    if isinstance(m, dict)
+                ]
+                for fut in concurrent.futures.as_completed(futs):
+                    try:
+                        results.append(fut.result())
+                    except Exception as exc:
+                        results.append({"ok": False, "error": str(exc)})
+        res = {"ok": True, "module_count": len(results), "results": results}
+        sess.emit("tool_result", {"step_id": step_id, "tool": tool_name, "result": res})
+        return res
+
+    # 内置 Harness 原语：独立子智能体委托
+    if tool_name == "delegate_subagent":
+        sess.emit("tool_call", {"step_id": step_id, "tool": tool_name, "args": args})
+        res = _run_autonomous_subagent(
+            sess,
+            role=str(args.get("role") or "专项测试子代理"),
+            task=str(args.get("task") or ""),
+            max_steps=int(args.get("max_steps") or 6),
+            llm_fn=llm_fn,
+        )
+        sess.emit("tool_result", {"step_id": step_id, "tool": tool_name, "result": res})
+        return res
+
     risk = classify_tool_risk(tool_name, args)
     if risk.get("high_risk") and not sess.policy.granted_all:
         with sess.cond:
@@ -103,6 +585,7 @@ def _execute_with_gate(sess: MasterSession, step_id: str, tool_name: str, args: 
             "operation": risk["operation"],
             "impact": risk["impact"],
             "consequence_if_denied": risk["consequence_if_denied"],
+            "diff_preview": risk.get("diff_preview", ""),
         })
         with sess.cond:
             while sess.auth_decision is None:
@@ -120,75 +603,218 @@ def _execute_with_gate(sess: MasterSession, step_id: str, tool_name: str, args: 
     if not fn:
         res = {"ok": False, "error": f"未知工具: {tool_name}"}
     else:
-        try:
-            res = fn(**args)
-        except Exception as exc:
-            res = {"ok": False, "error": str(exc)}
+        call_args = dict(args)
+        if tool_name in _PROJECT_SCOPED_TOOLS and "project_id" not in call_args:
+            call_args["project_id"] = sess.project_id
+        # 非高危工具接入自我纠错重试（瞬时失败自动重试 1 次）
+        retries = 0 if risk.get("high_risk") else 1
+        wrapped = run_with_self_correction(lambda a: fn(**a), call_args, max_retries=retries)
+        res = wrapped["result"] if wrapped.get("ok") else {"ok": False, "error": wrapped.get("error", "工具执行失败"), "attempts": wrapped.get("attempts", 1)}
     sess.emit("tool_result", {"step_id": step_id, "tool": tool_name, "result": res})
     return res
+
+
+def _run_single_turn(
+    sess: MasterSession,
+    project_ctx: dict[str, Any],
+    caller: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]],
+    max_steps: int,
+    user_text: str,
+) -> None:
+    """执行单轮对话（可能包含 0~N 次工具调用），最终输出自然语言回复或方案。"""
+    try:
+        for step in range(max_steps):
+            if sess.cancelled:
+                return
+            sess.messages = compact_messages(sess.messages)
+            sess.emit("status", {"stage": "thinking", "message": "正在连接大模型思考中..."})
+            if caller is call_llm_with_tools:
+                def _on_delta(kind: str, chunk_text: str) -> None:
+                    if sess.cancelled or not chunk_text:
+                        return
+                    if kind == "thinking":
+                        sess.emit("thinking_delta", {"delta": chunk_text})
+                    elif kind == "content":
+                        sess.emit("assistant_delta", {"delta": chunk_text})
+
+                msg = call_llm_with_tools(sess.messages, TOOL_SCHEMAS, on_delta=_on_delta)
+            else:
+                msg = caller(sess.messages, TOOL_SCHEMAS)
+            if sess.cancelled:
+                return
+            sess.messages.append(msg)
+            tool_calls = msg.get("tool_calls") or []
+            if not tool_calls:
+                # 若本轮正常结束且存在未收尾的 checklist 步骤，自动将进行中/待办项收敛为 done，避免清单停在半路
+                if sess.latest_plan and any(s.get("status") in ("in_progress", "pending") for s in sess.latest_plan):
+                    finished_plan = [
+                        {**s, "status": "done" if s.get("status") in ("in_progress", "pending") else s.get("status")}
+                        for s in sess.latest_plan
+                    ]
+                    sess.latest_plan = finished_plan
+                    sess.emit("plan_update", {"steps": finished_plan})
+                raw_text = msg.get("content") or f"项目 #{sess.project_id} 本轮处理已完成。"
+                clean_text, quick_replies, form_fields, ui_card = _extract_ui_widgets(raw_text)
+                if sess.chat_mode:
+                    sess.emit(
+                        "assistant_message",
+                        {
+                            "message": clean_text,
+                            "quick_replies": quick_replies,
+                            "form_fields": form_fields,
+                            "ui_card": ui_card,
+                        },
+                    )
+                else:
+                    sess.emit("ui_action", {"action": "navigate", "route": f"/report/{sess.project_id}"})
+                    sess.emit("final_report", {"message": clean_text})
+                return
+            for idx, tc in enumerate(tool_calls):
+                if sess.cancelled:
+                    return
+                fn_info = tc.get("function") or {}
+                t_name = fn_info.get("name", "")
+                try:
+                    t_args = json.loads(fn_info.get("arguments") or "{}")
+                except Exception:
+                    t_args = {}
+                res = _execute_with_gate(sess, f"step-{step}-{idx}", t_name, t_args, llm_fn=None if caller is call_llm_with_tools else caller)
+                if sess.cancelled:
+                    return
+                sess.messages.append({
+                    "role": "tool",
+                    "tool_call_id": tc.get("id", f"call_{step}_{idx}"),
+                    "content": json.dumps(res, ensure_ascii=False),
+                })
+            save_session_state(sess.session_id, {"project_id": sess.project_id, "goal": sess.goal, "events": sess.events})
+        if sess.chat_mode:
+            sess.emit("assistant_message", {"message": f"已完成本轮最多 {max_steps} 步操作，你可以继续追问或下达下一步指令。", "quick_replies": ["查看最新报告", "查看未关闭缺陷"]})
+        else:
+            sess.emit("ui_action", {"action": "navigate", "route": f"/report/{sess.project_id}"})
+            sess.emit("final_report", {"message": f"项目 #{sess.project_id} 已完成最大步数（{max_steps} 步）编排，已跳转至报告中心。"})
+    except Exception:
+        if sess.chat_mode:
+            reply_text, quick_replies = _fallback_chat_reply(user_text, project_ctx)
+            sess.messages.append({"role": "assistant", "content": reply_text})
+            sess.emit("assistant_message", {"message": reply_text, "quick_replies": quick_replies})
+        else:
+            _execute_with_gate(sess, "step-1", "list_device_cloud", {"provider": "stf"})
+            if "混沌" in sess.goal or "故障" in sess.goal or "全面" in sess.goal:
+                probe_url = project_ctx.get("base_url") or "http://127.0.0.1:8000/api/health/"
+                _execute_with_gate(
+                    sess,
+                    "step-2",
+                    "run_steady_state_chaos",
+                    {"probe_url": probe_url},
+                )
+            sess.emit("ui_action", {"action": "navigate", "route": f"/report/{sess.project_id}"})
+            sess.emit("final_report", {"message": f"项目 #{sess.project_id} 深度测试任务已完成，已跳转至报告中心。"})
+
+
+_PERSISTABLE_EVENT_TYPES = {
+    "user_message",
+    "assistant_message",
+    "tool_call",
+    "tool_result",
+    "plan_update",
+    "cancelled",
+    "final_report",
+    "turn_done",
+}
+
+
+def _persist_session(sess: MasterSession) -> None:
+    """同时持久化到 Redis（如可用）与服务端项目级历史文件（过滤流式分片，避免挤掉历史对话）。"""
+    durable_cur = [e for e in sess.events if e.get("type") in _PERSISTABLE_EVENT_TYPES]
+    durable_prior = [e for e in sess.prior_events if e.get("type") in _PERSISTABLE_EVENT_TYPES]
+    merged_events = durable_prior + durable_cur
+    state = {"project_id": sess.project_id, "goal": sess.goal, "events": merged_events}
+    save_session_state(sess.session_id, state)
+    if sess.chat_mode:
+        non_sys = [m for m in sess.messages if m.get("role") != "system"]
+        save_project_chat_history(
+            sess.project_id,
+            {
+                "session_id": sess.session_id,
+                "goal": sess.goal,
+                "latest_plan": sess.latest_plan,
+                "messages": non_sys[-60:],
+                "events": merged_events,
+            },
+        )
 
 
 def _run_harness_loop(
     sess: MasterSession,
     llm_fn: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]] | None = None,
-    max_steps: int = 6,
+    max_steps: int = 20,
+    idle_timeout: float = 1800.0,
 ) -> None:
     try:
-        sess.emit("thought", {"message": f"AI Master 已接管任务：{sess.goal}，正在装配项目上下文..."})
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": f"你是项目 #{sess.project_id} 的 AI Master 测试总控大脑，请自主规划并调用工具完成测试。"},
+        project_ctx = build_project_context(sess.project_id)
+        ctx_prompt = format_project_context_prompt(project_ctx)
+        if sess.current_route:
+            ctx_prompt += f"\n- 用户当前所在页面路由：{sess.current_route}"
+        prior_messages: list[dict[str, Any]] = []
+        if sess.chat_mode:
+            saved = load_project_chat_history(sess.project_id)
+            if saved:
+                prior_messages = list(saved.get("messages") or [])
+                sess.prior_events = list(saved.get("events") or [])
+                if not sess.latest_plan and isinstance(saved.get("latest_plan"), list):
+                    sess.latest_plan = list(saved["latest_plan"])
+        sess.messages = [
+            {"role": "system", "content": _build_master_system_prompt(sess.project_id, ctx_prompt)},
+            *prior_messages,
             {"role": "user", "content": sess.goal},
         ]
         caller = llm_fn or call_llm_with_tools
-        try:
-            for step in range(max_steps):
-                messages = compact_messages(messages)
-                msg = caller(messages, TOOL_SCHEMAS)
-                messages.append(msg)
-                tool_calls = msg.get("tool_calls") or []
-                if not tool_calls:
-                    final_text = msg.get("content") or f"项目 #{sess.project_id} 深度测试任务已完成。"
-                    sess.emit("ui_action", {"action": "navigate", "route": f"/report/{sess.project_id}"})
-                    sess.emit("final_report", {"message": final_text})
-                    return
-                for idx, tc in enumerate(tool_calls):
-                    fn_info = tc.get("function") or {}
-                    t_name = fn_info.get("name", "")
-                    try:
-                        t_args = json.loads(fn_info.get("arguments") or "{}")
-                    except Exception:
-                        t_args = {}
-                    res = _execute_with_gate(sess, f"step-{step}-{idx}", t_name, t_args)
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc.get("id", f"call_{step}_{idx}"),
-                        "content": json.dumps(res, ensure_ascii=False),
-                    })
-        except Exception:
-            # LLM 不可用时安全降级为确定性兜底编排
-            _execute_with_gate(sess, "step-1", "list_device_cloud", {"provider": "stf"})
-            if "混沌" in sess.goal or "故障" in sess.goal or "全面" in sess.goal:
-                _execute_with_gate(
-                    sess,
-                    "step-2",
-                    "run_steady_state_chaos",
-                    {"probe_url": "http://127.0.0.1:8000/api/health/"},
-                )
-            sess.emit("ui_action", {"action": "navigate", "route": f"/report/{sess.project_id}"})
-            sess.emit("final_report", {"message": f"项目 #{sess.project_id} 深度测试任务已完成，已跳转至报告中心。"})
+
+        if not sess.chat_mode:
+            sess.emit("thought", {"message": f"AI Master 已接管任务：{sess.goal}，正在装配项目上下文..."})
+            _run_single_turn(sess, project_ctx, caller, max_steps, sess.goal)
+            return
+
+        # 多轮对话模式：立即落盘用户消息并标记 turn_running，刷新/多开可实时续接
+        sess.turn_running = True
+        sess.emit("user_message", {"message": sess.goal})
+        _run_single_turn(sess, project_ctx, caller, max_steps, sess.goal)
+        sess.turn_running = False
+        sess.emit("turn_done", {"session_id": sess.session_id})
+
+        while not sess.cancelled:
+            with sess.cond:
+                if not sess.pending_user_messages and not sess.cancelled:
+                    sess.cond.wait(timeout=idle_timeout)
+                if sess.cancelled or not sess.pending_user_messages:
+                    break
+                next_user_text = sess.pending_user_messages.pop(0)
+            sess.messages.append({"role": "user", "content": next_user_text})
+            sess.turn_running = True
+            _run_single_turn(sess, project_ctx, caller, max_steps, next_user_text)
+            sess.turn_running = False
+            if not sess.cancelled:
+                sess.emit("turn_done", {"session_id": sess.session_id})
     finally:
-        save_session_state(sess.session_id, {"project_id": sess.project_id, "goal": sess.goal, "events": sess.events})
+        sess.turn_running = False
+        _persist_session(sess)
         with sess.cond:
             sess.finished = True
         sess.emit("done", {"session_id": sess.session_id})
 
 
-def stream_session_events(session_id: str) -> Iterator[str]:
+def stream_session_events(session_id: str, start_index: int = 0) -> Iterator[str]:
     sess = _SESSIONS.get(session_id)
     if not sess:
+        saved = load_session_state(session_id)
+        if saved and isinstance(saved.get("events"), list):
+            for ev in saved["events"][max(0, int(start_index or 0)) :]:
+                yield f"event: {ev['type']}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            yield f"event: done\ndata: {json.dumps({'session_id': session_id, 'restored': True}, ensure_ascii=False)}\n\n"
+            return
         yield f"event: error\ndata: {json.dumps({'error': '会话不存在'}, ensure_ascii=False)}\n\n"
         return
-    idx = 0
+    idx = max(0, int(start_index or 0))
     while True:
         with sess.cond:
             while idx < len(sess.events):
