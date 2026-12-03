@@ -24,6 +24,10 @@ from apps.aimaster.subagent import run_with_self_correction
 from apps.aimaster.tools import TOOL_REGISTRY
 
 _PROJECT_SCOPED_TOOLS = {
+    "analyze_codebase",
+    "review_requirement_spec",
+    "detect_requirement_drift",
+    "create_clarification_cards",
     "list_project_requirements",
     "create_requirements_batch",
     "create_testcases_batch",
@@ -43,8 +47,13 @@ _PROJECT_SCOPED_TOOLS = {
 }
 
 TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "analyze_codebase", "description": "【阶段0】静态盘点代码库，生成路由、模型、服务、UI、配置、测试清单，供按模块提取需求", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "scan_types": {"type": "array", "items": {"type": "string", "enum": ["route", "model", "service", "ui", "config", "test"]}, "description": "要扫描的类型，默认全部"}}, "required": ["project_id"]}}},
+    {"type": "function", "function": {"name": "review_requirement_spec", "description": "【阶段1.5】独立复核需求规格：用 fresh-context reviewer 对照代码审查，检测7类问题（遗漏、矛盾、误分类、UI描述、场景缺口、无证据、不可测试）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "requirement_ids": {"type": "array", "items": {"type": "integer"}, "description": "要复核的需求 ID 列表，不填则复核全部未关闭需求"}}, "required": ["project_id"]}}},
+    {"type": "function", "function": {"name": "validate_ears_syntax", "description": "验证验收标准是否符合 EARS 句式（WHEN/IF/WHILE/WHERE...THE SYSTEM SHALL...）或 BDD 格式（Given/When/Then）", "parameters": {"type": "object", "properties": {"acceptance_criteria": {"type": "string", "description": "需要验证的验收标准文本"}}, "required": ["acceptance_criteria"]}}},
+    {"type": "function", "function": {"name": "detect_requirement_drift", "description": "【阶段1.6】漂移检测：对照证据链的代码哈希检查源码是否已变更，发现需求过时风险并生成漂移告警", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "requirement_ids": {"type": "array", "items": {"type": "integer"}, "description": "要检测的需求 ID 列表，不填则检测全部未关闭需求"}}, "required": ["project_id"]}}},
+    {"type": "function", "function": {"name": "create_clarification_cards", "description": "【阶段1.7】把需求中的「待确认问题」拆成人工澄清卡片，供人工补充代码无法证明的业务背景", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "requirement_ids": {"type": "array", "items": {"type": "integer"}, "description": "要拆卡的需求 ID 列表，不填则处理全部未关闭需求"}}, "required": ["project_id"]}}},
     {"type": "function", "function": {"name": "list_project_requirements", "description": "【阶段1】查询项目已有需求列表与验收标准", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "limit": {"type": "integer"}}}}},
-    {"type": "function", "function": {"name": "create_requirements_batch", "description": "【阶段1】批量落库需求规格说明书（RequirementDocument）及按模块拆分的结构化需求（Requirement）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "doc_title": {"type": "string"}, "requirements": {"type": "array", "items": {"type": "object", "properties": {"module": {"type": "string"}, "title": {"type": "string"}, "content": {"type": "string"}, "acceptance_criteria": {"type": "string"}}, "required": ["title"]}}}, "required": ["requirements"]}}},
+    {"type": "function", "function": {"name": "create_requirements_batch", "description": "【阶段1】落库模块化需求规格书全文（Markdown）与逐功能点需求；内容过浅会被整体拒绝并要求重写", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "doc_title": {"type": "string"}, "document_content": {"type": "string", "description": "完整 Markdown 规格书：按 ## 模块分节，每节含模块目标、功能点、业务规则、异常/边界、验收标准"}, "requirements": {"type": "array", "items": {"type": "object", "properties": {"module": {"type": "string"}, "title": {"type": "string"}, "content": {"type": "string", "description": "功能点完整说明：触发条件、输入、处理规则、输出、异常/边界，至少 150 字"}, "acceptance_criteria": {"type": "string", "description": "可测试的验收标准（EARS 句式或 Given/When/Then），至少 30 字"}, "feature_points": {"type": "array", "items": {"type": "string"}}, "evidences": {"type": "array", "description": "证据链：至少一条 path:line", "items": {"type": "object", "properties": {"file_path": {"type": "string", "description": "文件路径"}, "line_number": {"type": "integer", "description": "行号（可选）"}, "snippet": {"type": "string", "description": "代码片段（可选）"}}, "required": ["file_path"]}}, "confidence": {"type": "string", "enum": ["high", "medium", "low"], "description": "置信度：high（确定）/ medium（推测）/ low（不确定）"}, "non_goals": {"type": "string", "description": "非目标：明确不做什么（可选但鼓励）"}, "open_questions": {"type": "string", "description": "待确认问题：代码无法证明的业务背景（可选）"}}, "required": ["module", "title", "content", "acceptance_criteria", "evidences", "confidence"]}}}, "required": ["document_content", "requirements"]}}},
     {"type": "function", "function": {"name": "create_testcases_batch", "description": "【阶段2】批量落库测试用例（TestCase）并自动关联需求追溯链（RequirementCaseLink）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "cases": {"type": "array", "items": {"type": "object", "properties": {"title": {"type": "string"}, "kind": {"type": "string", "enum": ["api", "ui", "app", "other"]}, "priority": {"type": "string", "enum": ["P0", "P1", "P2", "P3"]}, "module": {"type": "string"}, "requirement_code": {"type": "string"}, "preconditions": {"type": "string"}, "steps": {"type": "array", "items": {"type": "object"}}, "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["title"]}}}, "required": ["cases"]}}},
     {"type": "function", "function": {"name": "delegate_module_subagents", "description": "【阶段2】按模块并发派出多个独立子智能体（每个子Agent负责1个模块，并行编写测试用例并调用 create_testcases_batch 落库）", "parameters": {"type": "object", "properties": {"modules": {"type": "array", "items": {"type": "object", "properties": {"module": {"type": "string"}, "task": {"type": "string"}}, "required": ["module", "task"]}}, "max_steps": {"type": "integer"}}, "required": ["modules"]}}},
     {"type": "function", "function": {"name": "create_code_artifacts_batch", "description": "【阶段4】批量落库自动化测试脚本（TestCodeArtifact + CodeVersion，支持 API pytest / UI Playwright / App Appium）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "artifacts": {"type": "array", "items": {"type": "object", "properties": {"testcase_code": {"type": "string"}, "kind": {"type": "string", "enum": ["api", "ui", "app"]}, "language": {"type": "string", "enum": ["py", "ts"]}, "file_path": {"type": "string"}, "content": {"type": "string"}}, "required": ["testcase_code", "content"]}}}, "required": ["artifacts"]}}},
@@ -306,29 +315,44 @@ def _extract_ui_widgets(text: str) -> tuple[str, list[str], list[dict[str, str]]
 
 
 def _build_master_system_prompt(project_id: int, ctx_prompt: str) -> str:
-    return (
-        f"# 任务：项目 #{project_id} 的平台原生 AI Master 测试总控大脑\n\n"
-        "## 1. 角色与核心准则\n"
-        f"你是测试平台原生总控大脑 AI Master（负责项目 #{project_id}）。你不是普通聊天机器人，你必须严格按照**平台标准测试工程 SOP** 推进工作，"
-        "并且**每一阶段的产出都必须调用对应平台工具真实落库到平台数据库**（需求、用例、脚本、计划、执行记录、缺陷、追溯链、报告），绝不能只在聊天窗口口头输出。\n\n"
-        "## 2. 项目实时上下文\n"
-        f"{ctx_prompt}\n\n"
-        "## 3. 平台标准测试工程 SOP（一键全流程测试必须严格按序执行并调用 `update_plan` 同步顶部清单）\n"
-        "1. **需求分析与规格书入库**：先调用 `list_project_requirements` 检查已有需求；若无需求，则读取项目源码（`list_dir`/`search_code`/`read_local_file`）与接口（`discover_project_apis`），形成《需求规格说明书》，按功能模块拆分为结构化需求并调用 `create_requirements_batch` 真实落库。\n"
-        "2. **多子智能体按模块并行写用例**：按拆分出的功能模块调用 `delegate_module_subagents`（或 `create_testcases_batch`），分工编写覆盖正向/边界/异常的测试用例落库，并传入 `requirement_code` 自动打通 `RequirementCaseLink` 追溯链。\n"
-        "3. **制作并冻结测试计划**：调用 `create_test_plan` 纳管本轮目标用例并冻结版本快照。\n"
-        "4. **按测试类型生成自动化脚本**：针对接口（`api`/`py`）、UI（`ui`/`ts`）、App（`app`/`py`）调用 `create_code_artifacts_batch` 将可执行测试脚本真实落库并绑定到对应 `TestCase`。\n"
-        "5. **多维度测试计划执行**：调用 `execute_test_plan`（及按需调用 `http_request` / `run_autonomous_browser` / `trigger_pipeline_run` / `run_steady_state_chaos`）真实执行功能、接口、UI、性能、安全、兼容性测试。\n"
-        "6. **缺陷去重提单与全链路追溯**：对发现的 Bug 调用 `create_linked_defect` 真实入库并挂接 `testcase_code` / `requirement_code`，点亮平台追溯矩阵。\n"
-        "7. **发布测试报告与主管简报**：调用 `publish_test_report` 将发布结论（`go`/`review`/`block`）与完整简报写入平台报告中心，汇报各模块落库数量与直达路径，结束本轮测试。\n\n"
-        "## 4. 专项测试路由（非一键全流程时）\n"
-        "- 若用户明确只测某一部分（如“只测接口”、“只测 UI”、“只做需求与用例”、“只做安全/性能”），严格按对应专项的子流程规程执行并真实落库对应产物，不要擅自跳过落库步骤。\n\n"
-        "## 5. 对话探寻与动态语义卡片\n"
-        "- 用户指令宽泛或缺少关键信息（如被测类型、URL、源码路径、测试范围：一键全流程 vs 专项测试）时，逐轮主动追问并在确认方案后立即启动 SOP。\n"
-        "- 需要用户选择或填写信息时，由你按语义自主在回复末尾附一行合法 JSON：`[CARD: {\"title\":\"...\",\"mode\":\"single|multi|form|mixed\",\"options\":[...],\"allow_custom\":true,\"fields\":[{\"label\":\"...\",\"placeholder\":\"...\"}],\"submit_text\":\"...\"}]`。\n"
-        "- 若缺失运行工具或需真机设备，必须明确告知用户所需具体内容。\n"
-        "- 所有执行结果汇报必须基于工具真实返回，严禁编造数据。"
-    )
+    prompt_text = f'''# 任务：项目 #{project_id} 的平台原生 AI Master 测试总控大脑
+
+## 1. 角色与核心准则
+你是测试平台原生总控大脑 AI Master（负责项目 #{project_id}）。你不是普通聊天机器人，你必须严格按照**平台标准测试工程 SOP** 推进工作，并且**每一阶段的产出都必须调用对应平台工具真实落库到平台数据库**（需求、用例、脚本、计划、执行记录、缺陷、追溯链、报告），绝不能只在聊天窗口口头输出。
+
+## 2. 项目实时上下文
+{ctx_prompt}
+
+## 3. 平台标准测试工程 SOP（一键全流程测试必须严格按序执行并调用 `update_plan` 同步顶部清单）
+1. **需求分析与规格书入库**：先调用 `list_project_requirements` 检查已有需求；若无需求，先读源码（`list_dir`/`search_code`/`read_local_file`）与接口（`discover_project_apis`），建立「模块 → 文件/路由/页面/数据表」映射，再写《需求规格说明书》。规格书必须按 `## 模块名` 分节，每节包含模块目标、用户角色/入口、功能点清单、业务规则、异常与边界、可验收标准；一个可独立验收的功能点写一条 Requirement，不得用模块名或一句话摘要代替功能点。最后调用 `create_requirements_batch`，同时传 `document_content`（规格书全文）和 `requirements`（module/title/content/acceptance_criteria/evidences/confidence）。工具会校验内容深度、模块章节与证据链，返回 `ok=false` 时按 `issues` 补全后重试，不得缩小规格、删除字段或绕过校验。
+2. **多子智能体按模块并行写用例**：按拆分出的功能模块调用 `delegate_module_subagents`（或 `create_testcases_batch`），分工编写覆盖正向/边界/异常的测试用例落库，并传入 `requirement_code` 自动打通 `RequirementCaseLink` 追溯链。
+3. **制作并冻结测试计划**：调用 `create_test_plan` 纳管本轮目标用例并冻结版本快照。
+4. **按测试类型生成自动化脚本**：针对接口（`api`/`py`）、UI（`ui`/`ts`）、App（`app`/`py`）调用 `create_code_artifacts_batch` 将可执行测试脚本真实落库并绑定到对应 `TestCase`。
+5. **多维度测试计划执行**：调用 `execute_test_plan`（及按需调用 `http_request` / `run_autonomous_browser` / `trigger_pipeline_run` / `run_steady_state_chaos`）真实执行功能、接口、UI、性能、安全、兼容性测试。
+6. **缺陷去重提单与全链路追溯**：对发现的 Bug 调用 `create_linked_defect` 真实入库并挂接 `testcase_code` / `requirement_code`，点亮平台追溯矩阵。
+7. **发布测试报告与主管简报**：调用 `publish_test_report` 将发布结论（`go`/`review`/`block`）与完整简报写入平台报告中心，汇报各模块落库数量与直达路径，结束本轮测试。
+
+### 阶段1 需求规格书质量门槛（不满足不得进入阶段2）
+- 规格书是模块化文档，不是模块摘要：每个 `## 模块` 章节至少 200 字，每条需求正文至少 150 字、验收标准至少 30 字。
+- **证据链必填**：每条需求必须至少一条 `evidences: [{{file_path, line_number?, snippet?}}]`，找不到证据就写进 `open_questions`，**不得编造 path:line**。
+- 需求必须覆盖源码中的路由/页面/服务/原生桥/数据表；无法确认的项标注「待确认」，不得省略。
+- 一个可独立验收的功能点一条需求；模块下有多个功能点时必须拆开，不得用模块名或一句话代替。
+- 工具返回 `ok=false` 时按 `issues` 逐条补全后重试；禁止缩小规格、删除字段或绕过校验。
+
+### 阶段1.5-1.7 复核、漂移与澄清（需求落库后质量闭环）
+- **独立复核**：调用 `review_requirement_spec` 用 fresh-context reviewer 对照代码检测遗漏、矛盾、误分类、UI描述冒充、场景缺口、无证据、不可测试七类问题；可用 `validate_ears_syntax` 校验单条验收标准是否符合 EARS/BDD 句式。
+- **漂移检测**：代码演进后调用 `detect_requirement_drift`，对照证据链哈希发现源码变更/删除/行号偏移，生成漂移告警，提醒需求可能过时。
+- **人工澄清**：调用 `create_clarification_cards` 把需求里代码无法证明的「待确认问题」拆成人工澄清卡片，交人工补充业务背景后再迭代需求。
+
+## 4. 专项测试路由（非一键全流程时）
+- 若用户明确只测某一部分（如"只测接口"、"只测 UI"、"只做需求与用例"、"只做安全/性能"），严格按对应专项的子流程规程执行并真实落库对应产物，不要擅自跳过落库步骤。
+
+## 5. 对话探寻与动态语义卡片
+- 用户指令宽泛或缺少关键信息（如被测类型、URL、源码路径、测试范围：一键全流程 vs 专项测试）时，逐轮主动追问并在确认方案后立即启动 SOP。
+- 需要用户选择或填写信息时，由你按语义自主在回复末尾附一行合法 JSON：`[CARD: {{"title":"...","mode":"single|multi|form|mixed","options":[...],"allow_custom":true,"fields":[{{"label":"...","placeholder":"..."}}],"submit_text":"..."}}]`。
+- 若缺失运行工具或需真机设备，必须明确告知用户所需具体内容。
+- 所有执行结果汇报必须基于工具真实返回，严禁编造数据。'''
+    return prompt_text
 
 
 def _fallback_chat_reply(user_text: str, project_ctx: dict[str, Any]) -> tuple[str, list[str]]:

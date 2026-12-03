@@ -104,6 +104,7 @@
       </div>
 
       <el-table :data="cases" size="small" row-key="id">
+        <template #empty><TableEmpty :sub="t('bench.emptyCases')" /></template>
         <el-table-column type="expand">
           <template #default="s">
             <div class="expandbox">
@@ -183,6 +184,7 @@
           <span class="panel-note">{{ t('bench.runsNote') }}</span></div>
       </div>
       <el-table :data="runs" size="small">
+        <template #empty><TableEmpty :sub="t('bench.emptyRuns')" /></template>
         <el-table-column :label="t('bench.colKind')" width="130">
           <template #default="s">
             <el-tag size="small" effect="light" :type="s.row.kind === 'attribution' ? 'success' : 'warning'">
@@ -226,6 +228,7 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import TableEmpty from '../components/TableEmpty.vue'
 import { Refresh, Warning } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -406,7 +409,13 @@ onMounted(load)
 .importrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
 .importrow .dim { font-size: 12px; }
 .confusion { margin-top: 16px; }
-.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.panel-head { flex-wrap: wrap; row-gap: 8px; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.head-actions .el-input { flex: 1 1 220px; width: auto !important; max-width: 320px; }
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .head-actions { width: 100%; justify-content: flex-start; }
+}
 .expandbox { padding: 6px 16px 14px; }
 .sb-h { font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 8px; }
 .case-name { font-weight: 600; font-size: 13px; color: var(--ink); }

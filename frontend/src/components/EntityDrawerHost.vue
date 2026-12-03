@@ -31,7 +31,7 @@
           <el-button v-if="resolvedId" size="small" type="primary" plain @click="goFullPage">
             打开完整详情页 ↗
           </el-button>
-          <button class="ed-close" title="关闭 (Esc)" @click="closeEntityDrawer">✕</button>
+          <button class="ed-close" title="关闭 (Esc)" @click="closeEntityDrawer"><el-icon><Close /></el-icon></button>
         </div>
       </div>
 
@@ -556,10 +556,16 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   color: var(--ink-3);
   cursor: pointer;
   font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur) var(--ease-spring);
 }
+.ed-close .el-icon { font-size: 14px; }
 .ed-close:hover {
   background: var(--fill);
   color: var(--ink);
+  transform: rotate(90deg);
 }
 .ed-loading,
 .ed-error,
@@ -643,13 +649,26 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 8px 12px;
-  border-bottom: 1px solid var(--line);
+  padding: 9px 13px;
+  margin-bottom: 8px;
+  background: var(--field-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--btn-highlight);
+  transition: background .24s var(--ease), border-color .24s var(--ease), box-shadow .24s var(--ease);
+}
+.cmd-input-row:hover { background: var(--field-bg-hover); border-color: color-mix(in srgb, var(--brand) 26%, var(--line)); }
+.cmd-input-row:focus-within {
+  background: var(--field-bg-focus);
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 4px var(--brand-soft);
 }
 .cmd-ico {
-  font-size: 18px;
+  font-size: 17px;
   color: var(--brand);
+  transition: transform .3s var(--ease-spring);
 }
+.cmd-input-row:focus-within .cmd-ico { transform: scale(1.12); }
 .cmd-input {
   flex: 1;
   border: none;
@@ -658,7 +677,9 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
   color: var(--ink);
   font-size: 15px;
   font-family: inherit;
+  caret-color: var(--brand);
 }
+.cmd-input::placeholder { color: var(--ink-ph); }
 .cmd-esc {
   font-size: 11px;
   padding: 2px 6px;

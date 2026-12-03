@@ -243,4 +243,10 @@ export const api = {
     const q = new URLSearchParams(Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))).toString()
     return req(q ? `/api/audit-logs?${q}` : '/api/audit-logs')
   },
+  requirementEvidences: (rid: number) => req(`/api/requirements/${rid}/evidences`),
+  requirementReviewIssues: (rid: number) => req(`/api/requirements/${rid}/review-issues`),
+  updateReviewIssue: (issueId: number, status: string) => req(`/api/requirements/review-issues/${issueId}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+  requirementDriftAlerts: (rid: number) => req(`/api/requirements/${rid}/drift-alerts`),
+  requirementClarifications: (rid: number) => req(`/api/requirements/${rid}/clarifications`),
+  answerClarification: (cardId: number, answer: string) => req(`/api/requirements/clarifications/${cardId}`, { method: 'PATCH', body: JSON.stringify({ answer }) }),
 }

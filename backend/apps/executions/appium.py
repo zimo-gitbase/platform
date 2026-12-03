@@ -47,6 +47,53 @@ DEFAULT_CAPS = {
     "macos": {"platformName": "Mac", "automationName": "Mac2"},
 }
 
+# UiAutomator2 接受的正向定位策略；element 库产出的 text/class name 等需要转换。
+APPIUM_LOCATORS = {
+    "accessibility id", "id", "class name", "xpath", "-android uiautomator",
+    "-ios predicate string", "-ios class chain", "name",
+}
+
+
+def _java_string(value: str) -> str:
+    """转义成 Java/Android UiSelector 双引号字符串。"""
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def _ios_predicate(value: str) -> str:
+    """iOS predicate 字符串：label/name/value 任一等于目标文本。"""
+    quoted = _java_string(value)
+    return f"label == {quoted} OR name == {quoted} OR value == {quoted}"
+
+
+def adapt_locator(platform: str, using: str, value: str) -> tuple[str, str]:
+    """把元素库/用例里的通用策略转换成 Appium 驱动认识的策略。
+
+    平台生成移动端元素时常用 ``text``（Android 原生 XML 的 text 属性），
+    但 UiAutomator2/XCUITest 没有名为 text 的 locator strategy，直接透传会得到
+    ``invalid selector``。这里统一适配，避免元素库里的候选 locator 不可用。
+    """
+    platform = (platform or "").lower()
+    key = (using or "accessibility id").strip()
+    lowered = key.lower()
+    text = str(value or "")
+    if lowered in ("text", "link text"):
+        if platform == "android":
+            return "-android uiautomator", f"new UiSelector().text({_java_string(text)})"
+        if platform == "ios":
+            return "-ios predicate string", _ios_predicate(text)
+        return "xpath", f'//*[@text={_java_string(text)} or @name={_java_string(text)}]'
+    if lowered in ("text contains", "partial link text", "partial text"):
+        if platform == "android":
+            return "-android uiautomator", f"new UiSelector().textContains({_java_string(text)})"
+        if platform == "ios":
+            quoted = _java_string(text)
+            return "-ios predicate string", (
+                f"label CONTAINS {quoted} OR name CONTAINS {quoted} OR value CONTAINS {quoted}")
+        return "xpath", f"//*[contains(@text, {_java_string(text)}) or contains(@name, {_java_string(text)})]"
+    if platform == "android" and lowered == "class name" and not text.startswith("android."):
+        return key, f"android.widget.{text}"
+    return key, text
+
 
 def _wants_capture(config: dict | None) -> bool:
     """只有显式 capture_elements=true 才采集元素（默认不采集，避免每次执行多一次 /source）。"""
@@ -137,17 +184,32 @@ class AppiumDriver:
                     screenshots.append(str(path))
                     outputs.append({"step": idx, "action": kind, "path": str(path)})
                     continue
-                if kind in ("find_click", "find_send_keys", "find_text_contains", "find"):
+                if kind in ("find_click", "find_send_keys", "find_text_contains", "find", "find_click_optional"):
                     using = step.get("using") or "accessibility id"
                     selector = step.get("value")
                     if not selector:
                         errors.append(f"step{idx}: 缺少 value（选择器）")
                         continue
-                    elem = self._element_id({"value": do("POST", "/element", {"using": using, "value": selector})})
-                    if not elem:
-                        errors.append(f"step{idx}: 未找到元素 {using}={selector}")
+                    raw_using, raw_value = using, selector
+                    using, selector = adapt_locator(platform, using, str(selector))
+                    try:
+                        elem = self._element_id({"value": do("POST", "/element",
+                                                           {"using": using, "value": selector})})
+                    except Exception as exc:
+                        if kind != "find_click_optional":
+                            raise
+                        outputs.append({"step": idx, "action": kind, "using": using,
+                                        "value": selector, "found": False,
+                                        "note": str(exc)[:160]})
                         continue
-                    if kind == "find_click":
+                    if not elem:
+                        if kind == "find_click_optional":
+                            outputs.append({"step": idx, "action": kind, "using": using,
+                                            "value": selector, "found": False})
+                            continue
+                        errors.append(f"step{idx}: 未找到元素 {raw_using}={raw_value}")
+                        continue
+                    if kind in ("find_click", "find_click_optional"):
                         do("POST", f"/element/{elem}/click", {})
                     elif kind == "find_send_keys":
                         text = str(step.get("text") or "")
@@ -159,7 +221,53 @@ class AppiumDriver:
                         if expect and expect not in actual:
                             errors.append(f"step{idx}: 文本不含 {expect!r}（实际 {actual!r}）")
                         continue
-                    outputs.append({"step": idx, "action": kind, "using": using, "value": selector})
+                    outputs.append({"step": idx, "action": kind, "using": using, "value": selector,
+                                    "source_using": raw_using, "source_value": raw_value})
+                    continue
+                if kind == "press_key":
+                    key = step.get("keycode", step.get("key"))
+                    keycodes = {"home": 3, "back": 4, "enter": 66, "menu": 82, "power": 26,
+                                "app_switch": 187, "recents": 187}
+                    code = keycodes.get(str(key).strip().lower(), key)
+                    try:
+                        code = int(code)
+                    except (TypeError, ValueError):
+                        errors.append(f"step{idx}: press_key 需要 keycode 或 home/back 等名称")
+                        continue
+                    do("POST", "/appium/device/press_keycode", {"keycode": code})
+                    outputs.append({"step": idx, "action": kind, "keycode": code})
+                    continue
+                if kind in ("assert_foreground", "assert_current_package", "assert_background"):
+                    actual = str(do("GET", "/appium/device/current_package") or "")
+                    expect = str(step.get("package") or step.get("expect")
+                                 or caps.get("appium:appPackage") or "")
+                    outputs.append({"step": idx, "action": kind, "package": actual, "expect": expect})
+                    if expect:
+                        if kind == "assert_background":
+                            if actual == expect:
+                                errors.append(f"step{idx}: 应用 {expect!r} 仍在前台，期望已退到后台")
+                        elif actual != expect:
+                            errors.append(f"step{idx}: 前台应用是 {actual!r}，期望 {expect!r}")
+                    continue
+                if kind == "activate_app":
+                    app_id = str(step.get("app") or step.get("package") or caps.get("appium:appPackage") or "")
+                    if not app_id:
+                        errors.append(f"step{idx}: activate_app 缺少 app/package")
+                        continue
+                    do("POST", "/appium/device/activate_app", {"appId": app_id, "options": {}})
+                    outputs.append({"step": idx, "action": kind, "app": app_id})
+                    continue
+                if kind in ("clear_app_data", "clear_app"):
+                    if platform != "android":
+                        errors.append(f"step{idx}: clear_app_data 仅支持 Android")
+                        continue
+                    app_id = str(step.get("app") or step.get("package") or caps.get("appium:appPackage") or "")
+                    if not app_id:
+                        errors.append(f"step{idx}: clear_app_data 缺少 app/package")
+                        continue
+                    do("POST", "/execute/sync", {"script": "mobile: clearApp",
+                                                 "args": [{"appId": app_id}]})
+                    outputs.append({"step": idx, "action": kind, "app": app_id})
                     continue
                 if kind in ("tap", "swipe", "long_press"):
                     if kind == "tap":

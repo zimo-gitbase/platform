@@ -18,15 +18,20 @@ from apps.aimaster.bg_tasks import get_bg_task_logs, list_bg_tasks, start_bg_tas
 from apps.aimaster.container_sandbox import run_in_container_sandbox
 from apps.aimaster.context import load_project_memories, save_project_memory
 from apps.aimaster.platform_tools import (
+    analyze_codebase,
+    create_clarification_cards,
     create_code_artifacts_batch,
     create_linked_defect,
     create_requirements_batch,
     create_test_plan,
     create_testcases_batch,
     debug_and_heal_artifact,
+    detect_requirement_drift,
     execute_test_plan,
     list_project_requirements,
     publish_test_report,
+    review_requirement_spec,
+    validate_ears_syntax,
 )
 from apps.aimaster.subagent import run_subagents_parallel
 from apps.chaos.steady_state import SteadyStateHypothesis, run_steady_state_experiment
@@ -526,6 +531,11 @@ TOOL_REGISTRY = {
         cleanup_fn=lambda: None,
         hypothesis=SteadyStateHypothesis(max_error_rate=max_error_rate, max_p99_ms=max_p99_ms),
     ),
+    "analyze_codebase": analyze_codebase,
+    "review_requirement_spec": review_requirement_spec,
+    "validate_ears_syntax": validate_ears_syntax,
+    "detect_requirement_drift": detect_requirement_drift,
+    "create_clarification_cards": create_clarification_cards,
     "list_project_requirements": list_project_requirements,
     "create_requirements_batch": create_requirements_batch,
     "create_testcases_batch": create_testcases_batch,

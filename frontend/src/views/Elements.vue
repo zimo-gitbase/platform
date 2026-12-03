@@ -677,7 +677,7 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
 }
 .jcurrent b { font-weight: 600; }
 .spin {
-  width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(26,115,232,.3);
+  width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--brand-soft);
   border-top-color: var(--brand); animation: spin .8s linear infinite; flex-shrink: 0;
 }
 .crawl-log {
@@ -735,7 +735,7 @@ onUnmounted(() => { stopTimer(); stopWatching(); if (shotUrl.value) URL.revokeOb
 .shot-img { display: block; width: 100%; }
 .marker {
   position: absolute; transform: translate(-50%, -50%); min-width: 19px; height: 19px; padding: 0 3px;
-  border-radius: 10px; background: rgba(26,115,232,.9); color: #fff; font-size: 11px; font-weight: 600;
+  border-radius: 10px; background: var(--brand-grad); color: #04140d; font-size: 11px; font-weight: 700;
   line-height: 19px; text-align: center; cursor: pointer; border: 1.5px solid #fff;
   box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 2; transition: transform .16s var(--ease);
 }

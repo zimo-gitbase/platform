@@ -205,6 +205,14 @@ def run_platform_view(request, case_id: int):
     data = parse_body(request)
     platforms = [t.split(":", 1)[1] for t in (case.tags or []) if t.startswith("platform:")]
     platform = str(data.get("platform") or "").strip() or (platforms[0] if platforms else "")
+    if not platform and case.kind == "app":
+        # App 用例经常由 AI/导入生成为 kind=app，但没有补 platform:* 标签；
+        # 此时按标签里的 android/ios 推断，避免 UI 选了「平台执行」却被 400 拦住。
+        lowered = {str(t).strip().lower() for t in (case.tags or [])}
+        if "ios" in lowered or any("ios" in t for t in lowered):
+            platform = "ios"
+        elif "android" in lowered or any("android" in t for t in lowered):
+            platform = "android"
     if not platform:
         return fail("无法确定平台：请传 platform 或给用例打 platform:* 标签", status=400)
     version = case.versions.filter(version_no=case.current_version).first()

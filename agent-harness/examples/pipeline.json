@@ -1,0 +1,22 @@
+{
+  "base_url": "http://127.0.0.1:8840",
+  "web_url": "http://127.0.0.1:8840",
+  "code_dir": "/path/to/your/app",
+  "env_check": true,
+  "prepare_cases": true,
+  "auto_cases": true,
+  "auto_code": true,
+  "execute_plan": true,
+  "plan_id": null,
+  "fuzz": false,
+  "fuzz_examples": 30,
+  "security_engines": [],
+  "perf_target": "",
+  "chaos_target": "",
+  "chaos_toxic": "latency",
+  "perf_config": {
+    "vus": 10,
+    "duration_s": 30,
+    "p95_ms": 500
+  }
+}

@@ -8,7 +8,12 @@
   - `GET /status` 可用性检测；
   - `POST /session`（caps 合并默认值 + 自定义）；
   - `POST /session/{id}/element`、`click`、`value`、`GET text`、`GET screenshot`、`GET source`、`DELETE /session`。
-- 步骤动作：`find_click` / `find_send_keys` / `find_text_contains` / `find` / `screenshot` / `page_source` / `sleep`。
+- 步骤动作：`find_click` / `find_click_optional` / `find_send_keys` / `find_text_contains` / `find` /
+  `screenshot` / `page_source` / `sleep` / `tap` / `swipe` / `long_press` / `press_key` /
+  `activate_app` / `assert_foreground` / `assert_background`。
+- 定位策略适配：元素库产出的 `text` / `text contains` / 简写 `class name` 会转换成
+  UiAutomator2（Android）或 XCUITest（iOS）支持的策略。Appium 没有名为 `text` 的
+  locator strategy，直接透传会报 `invalid selector`。
 - 平台默认 capabilities：
   - android → UiAutomator2；ios → XCUITest；windows → Windows；macos → Mac2。
 - 路由：`platform_run` 里出现 `appium_url` 或 `driver=appium` → 走 Appium；否则走本地驱动（macOS AppleScript）。
@@ -29,6 +34,30 @@
   ]
 }
 ```
+
+### 2.1 车机/真机首启与系统弹窗
+
+Android 13+ 首次启动会弹通知权限，车机省电引导也可能覆盖界面。用例可以这样写：
+
+```json
+{
+  "capabilities": {"autoGrantPermissions": true, "forceAppLaunch": true},
+  "steps": [
+    {"action": "sleep", "seconds": 4},
+    {"action": "find_click_optional", "using": "id",
+     "value": "com.android.permissioncontroller:id/permission_allow_button"},
+    {"action": "find_click_optional", "using": "text", "value": "以后再说"},
+    {"action": "assert_foreground", "package": "com.example.app"},
+    {"action": "press_key", "key": "home"},
+    {"action": "assert_background"},
+    {"action": "activate_app", "app": "com.example.app"},
+    {"action": "assert_foreground"},
+    {"action": "screenshot"}
+  ]
+}
+```
+
+`find_click_optional` 找不到元素时不判失败，适合系统弹窗、引导层这类“可能出现也可能不出现”的元素。
 
 ## 3. 验证
 

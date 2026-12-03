@@ -65,7 +65,7 @@ def llm_split_document(content: str) -> list[dict] | None:
 
 @transaction.atomic
 def import_document(project, title: str, content: str, user=None) -> list[Requirement]:
-    doc = RequirementDocument.objects.create(project=project, title=title)
+    doc = RequirementDocument.objects.create(project=project, title=title, content=content)
     created = []
     chunks = llm_split_document(content)
     source = "import"

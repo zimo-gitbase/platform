@@ -87,3 +87,127 @@ def generate_cases_view(request, req_id: int):
     created = generate_cases_for_requirement(req, user=current_operator(request),
                                              kinds=data.get("kinds"))
     return ok({"created": [{"id": c.id, "code": c.code, "title": c.title} for c in created]}, status=201)
+
+
+def _current_version(req):
+    return req.versions.filter(version_no=req.current_version).first()
+
+
+def requirement_evidences_view(request, req_id: int):
+    """获取需求当前版本的证据链列表。"""
+    import os
+    from .models import RequirementEvidence
+    from apps.aimaster.platform_tools import _project_base_dir
+    base_dir = _project_base_dir()
+    req = get_object_or_404(Requirement, id=req_id)
+    version = _current_version(req)
+    if not version:
+        return ok({"evidences": []})
+    rows = [{
+        "id": e.id,
+        "file_path": e.file_path,
+        "abs_path": os.path.join(base_dir, e.file_path),
+        "line_number": e.line_number,
+        "snippet": e.snippet,
+        "confidence": e.confidence,
+        "has_hash": bool(e.content_hash),
+        "created_at": e.created_at.isoformat(),
+    } for e in RequirementEvidence.objects.filter(requirement_version=version)]
+    return ok({"evidences": rows})
+
+
+def requirement_review_issues_view(request, req_id: int):
+    """获取需求的复核问题列表。"""
+    from .models import RequirementReviewIssue
+    req = get_object_or_404(Requirement, id=req_id)
+    rows = [{
+        "id": i.id,
+        "category": i.category,
+        "category_display": i.get_category_display(),
+        "description": i.description,
+        "code_location": i.code_location,
+        "fix_suggestion": i.fix_suggestion,
+        "status": i.status,
+        "status_display": i.get_status_display(),
+        "created_at": i.created_at.isoformat(),
+        "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,
+    } for i in RequirementReviewIssue.objects.filter(requirement=req)]
+    return ok({"issues": rows})
+
+
+@csrf_exempt
+def update_review_issue_view(request, issue_id: int):
+    """更新复核问题状态（open/resolved/wontfix）。"""
+    from django.utils import timezone
+    from .models import RequirementReviewIssue
+    issue = get_object_or_404(RequirementReviewIssue, id=issue_id)
+    operator = current_operator(request)
+    if not can_write_project(operator, issue.requirement.project):
+        return fail("无项目写权限", status=403)
+    data = parse_body(request)
+    status = data.get("status")
+    if status not in {"open", "resolved", "wontfix"}:
+        return fail("status 必须是 open/resolved/wontfix")
+    issue.status = status
+    if status == "resolved":
+        issue.resolved_at = timezone.now()
+        issue.resolved_by = operator
+    else:
+        issue.resolved_at = None
+        issue.resolved_by = None
+    issue.save()
+    return ok({"id": issue.id, "status": issue.status})
+
+
+def requirement_drift_alerts_view(request, req_id: int):
+    """获取需求的漂移告警列表。"""
+    from .models import RequirementDriftAlert
+    req = get_object_or_404(Requirement, id=req_id)
+    rows = [{
+        "id": a.id,
+        "drift_type": a.drift_type,
+        "drift_type_display": a.get_drift_type_display(),
+        "description": a.description,
+        "file_path": a.file_path,
+        "status": a.status,
+        "status_display": a.get_status_display(),
+        "detected_at": a.detected_at.isoformat(),
+    } for a in RequirementDriftAlert.objects.filter(requirement=req)]
+    return ok({"alerts": rows})
+
+
+def requirement_clarifications_view(request, req_id: int):
+    """获取需求的澄清卡片列表。"""
+    from .models import RequirementClarification
+    req = get_object_or_404(Requirement, id=req_id)
+    rows = [{
+        "id": c.id,
+        "question": c.question,
+        "answer": c.answer,
+        "status": c.status,
+        "status_display": c.get_status_display(),
+        "created_at": c.created_at.isoformat(),
+        "answered_at": c.answered_at.isoformat() if c.answered_at else None,
+    } for c in RequirementClarification.objects.filter(requirement=req)]
+    return ok({"clarifications": rows})
+
+
+@csrf_exempt
+def answer_clarification_view(request, card_id: int):
+    """回答澄清卡片：写入答案并标记已澄清。"""
+    from django.utils import timezone
+    from .models import RequirementClarification
+    card = get_object_or_404(RequirementClarification, id=card_id)
+    operator = current_operator(request)
+    if not can_write_project(operator, card.requirement.project):
+        return fail("无项目写权限", status=403)
+    data = parse_body(request)
+    answer = (data.get("answer") or "").strip()
+    if not answer:
+        return fail("answer 必填")
+    card.answer = answer
+    card.status = "answered"
+    card.answered_at = timezone.now()
+    card.answered_by = operator
+    card.save()
+    return ok({"id": card.id, "status": card.status})

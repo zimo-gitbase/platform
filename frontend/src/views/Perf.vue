@@ -169,7 +169,7 @@ onMounted(load)
 .segbtn.on .el-icon { color: var(--brand); }
 .segbtn.on::after {
   content: ''; position: absolute; top: 12px; right: 12px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--brand); box-shadow: 0 0 0 3px rgba(26,115,232,.16);
+  background: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft);
 }
 .formgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .threshold {

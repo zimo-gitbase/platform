@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0b0f17" />
+  <meta name="theme-color" content="#070b09" />
   <title>全自动智能测试平台</title>
   <script>
     (function () {
@@ -19,32 +19,39 @@
   </script>
   <style>
     html, body {
-      margin: 0; height: 100%; background: #0b0f17; color: #f8fafc;
+      margin: 0; height: 100%; background: #070b09; color: #eef7f2;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
     }
     html[data-theme="light"], html[data-theme="light"] body {
-      background: #f5f6fb; color: #0e1020;
+      background: #f1f4f0; color: #0b1512;
     }
     #boot-splash {
       position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 18px;
-      background: radial-gradient(600px 360px at 50% 40%, rgba(56, 189, 248, .16), transparent 70%), #0b0f17;
-      transition: opacity .22s ease;
+      background:
+        radial-gradient(640px 380px at 50% 38%, rgba(52, 211, 153, .18), transparent 72%),
+        radial-gradient(420px 280px at 68% 56%, rgba(163, 230, 53, .10), transparent 70%),
+        #070b09;
+      transition: opacity .24s ease;
     }
     html[data-theme="light"] #boot-splash {
-      background: #f5f6fb;
+      background:
+        radial-gradient(640px 380px at 50% 38%, rgba(16, 185, 129, .14), transparent 72%),
+        #f1f4f0;
     }
     #boot-splash .b-logo {
-      width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; color: #fff;
-      background: linear-gradient(135deg, #0ea5e9, #a855f7);
-      box-shadow: 0 6px 24px -4px rgba(56, 189, 248, .55), inset 0 1px 0 rgba(255,255,255,.45);
+      width: 58px; height: 58px; border-radius: 18px; display: grid; place-items: center; color: #04140d;
+      background: linear-gradient(135deg, #34d399, #a3e635);
+      box-shadow: 0 10px 34px -8px rgba(52, 211, 153, .8), inset 0 1px 0 rgba(255,255,255,.55);
+      animation: bfloat 3.4s ease-in-out infinite;
     }
     #boot-splash .b-spin {
       width: 18px; height: 18px; border-radius: 50%;
-      border: 2px solid rgba(56, 189, 248, .20); border-top-color: #38bdf8;
+      border: 2px solid rgba(52, 211, 153, .20); border-top-color: #34d399;
       animation: bspin .7s linear infinite;
     }
-    #boot-splash .b-name { font-size: 12.5px; color: #94a3b8; letter-spacing: .04em; }
+    #boot-splash .b-name { font-size: 12.5px; color: #7e9389; letter-spacing: .08em; }
+    @keyframes bfloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
     @keyframes bspin { to { transform: rotate(360deg); } }
   </style>
 </head>
@@ -52,8 +59,8 @@
   <div id="boot-splash">
     <div class="b-logo">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" fill="rgba(255,255,255,.22)"/>
-        <path d="M7.6 12.4l2.8 2.8 6-6.2" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="12" cy="12" r="9" fill="rgba(4,20,13,.16)"/>
+        <path d="M7.6 12.4l2.8 2.8 6-6.2" stroke="#04140d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
     </div>
     <div class="b-spin"></div>

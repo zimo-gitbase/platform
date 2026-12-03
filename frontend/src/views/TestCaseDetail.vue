@@ -234,10 +234,19 @@ import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Downloa
 const c = ref<any>(null)
 const knowledgeRefs = computed(() => (c.value?.test_data?.knowledge_refs || []) as string[])
 const dataChecks = computed(() => (c.value?.test_data?.data_checks || []) as any[])
-const platformTags = computed(() => ((c.value?.tags || []) as string[])
-  .filter((t: string) => t.startsWith('platform:'))
-  .map((t: string) => t.split(':')[1])
-  .filter((p: string) => p !== 'web' && p !== 'api'))
+const platformTags = computed(() => {
+  const explicit = ((c.value?.tags || []) as string[])
+    .filter((t: string) => t.startsWith('platform:'))
+    .map((t: string) => t.split(':')[1])
+    .filter((p: string) => p !== 'web' && p !== 'api')
+  if (explicit.length) return explicit
+  // App 用例常常只有 kind=app / android 标签，没有 platform:*；不补这一层，
+  // 真正能跑 Appium 的用例在详情页反而看不到「平台执行」面板。
+  if (c.value?.kind !== 'app') return []
+  const lowered = ((c.value?.tags || []) as string[]).map((t: string) => t.toLowerCase())
+  if (lowered.some((t: string) => t.includes('ios'))) return ['ios']
+  return ['android']
+})
 const platformRunJson = ref('')
 const platBusy = ref(false)
 const platformPlaceholder = computed(() => platformTags.value[0] === 'macos'

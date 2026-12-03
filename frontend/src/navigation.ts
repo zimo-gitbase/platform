@@ -56,14 +56,14 @@ export const ROUTE_META: Record<
   { groupKey: string; titleKey: string; parentPath?: (pid: number) => string; isRootDomain?: boolean }
 > = {
   '/': { groupKey: 'nav.group.overview', titleKey: 'page.workbench', isRootDomain: true },
-  '/knowledge': { groupKey: 'nav.group.overview', titleKey: 'page.knowledge', isRootDomain: true },
-  '/environment': { groupKey: 'nav.group.overview', titleKey: 'page.environment', isRootDomain: true },
-  '/members': { groupKey: 'nav.group.overview', titleKey: 'page.members', isRootDomain: true },
+  '/knowledge': { groupKey: 'nav.group.assets', titleKey: 'page.knowledge', isRootDomain: true },
+  '/environment': { groupKey: 'nav.group.governance', titleKey: 'page.environment', isRootDomain: true },
+  '/members': { groupKey: 'nav.group.governance', titleKey: 'page.members', isRootDomain: true },
   '/discovery': { groupKey: 'nav.group.assets', titleKey: 'page.discovery', isRootDomain: true },
-  '/test-mgmt': { groupKey: 'nav.group.assets', titleKey: '测试管理', isRootDomain: true },
+  '/test-mgmt': { groupKey: 'nav.group.assets', titleKey: 'page.testmgmt', isRootDomain: true },
   '/elements': { groupKey: 'nav.group.assets', titleKey: 'page.elements', isRootDomain: true },
   '/testdata': { groupKey: 'nav.group.assets', titleKey: 'page.testdata', isRootDomain: true },
-  '/plans': { groupKey: 'nav.group.assets', titleKey: 'page.plans', isRootDomain: true },
+  '/plans': { groupKey: 'nav.group.execute', titleKey: 'page.plans', isRootDomain: true },
   '/pipeline': { groupKey: 'nav.group.execute', titleKey: 'page.pipeline', isRootDomain: true },
   '/security': { groupKey: 'nav.group.execute', titleKey: 'page.security', isRootDomain: true },
   '/perf': { groupKey: 'nav.group.execute', titleKey: 'page.perf', isRootDomain: true },
@@ -74,34 +74,32 @@ export const ROUTE_META: Record<
   '/effectiveness': {
     groupKey: 'nav.group.conclusion',
     titleKey: 'page.effectiveness',
-    parentPath: (pid) => `/report/${pid}`,
   },
   '/benchmark': {
     groupKey: 'nav.group.conclusion',
-    titleKey: '度量基准',
-    parentPath: (pid) => `/report/${pid}`,
+    titleKey: 'page.benchmark',
   },
-  '/iso': { groupKey: 'nav.group.conclusion', titleKey: 'page.iso', isRootDomain: true },
-  '/maintenance': { groupKey: 'nav.group.conclusion', titleKey: 'page.maintenance', isRootDomain: true },
+  '/iso': { groupKey: 'nav.group.governance', titleKey: 'page.iso', isRootDomain: true },
+  '/maintenance': { groupKey: 'nav.group.governance', titleKey: 'page.maintenance', isRootDomain: true },
   '/requirement': {
     groupKey: 'nav.group.assets',
     titleKey: 'page.requirement',
-    parentPath: (pid) => (pid ? `/matrix/${pid}` : '/'),
+    parentPath: (pid) => (pid ? `/test-mgmt/${pid}` : '/'),
   },
   '/testcase': {
     groupKey: 'nav.group.assets',
     titleKey: 'page.testcase',
-    parentPath: (pid) => (pid ? `/plans/${pid}` : '/'),
+    parentPath: (pid) => (pid ? `/test-mgmt/${pid}` : '/'),
   },
   '/defect': {
-    groupKey: 'nav.group.conclusion',
+    groupKey: 'nav.group.assets',
     titleKey: 'page.defect',
-    parentPath: (pid) => (pid ? `/report/${pid}` : '/'),
+    parentPath: (pid) => (pid ? `/test-mgmt/${pid}` : '/'),
   },
   '/code': {
     groupKey: 'nav.group.assets',
     titleKey: 'page.code',
-    parentPath: (pid) => (pid ? `/plans/${pid}` : '/'),
+    parentPath: (pid) => (pid ? `/test-mgmt/${pid}` : '/'),
   },
 }
 
@@ -238,44 +236,49 @@ export function smartBack(router: Router, fallbackPath?: string, projectId?: num
 }
 
 /** 生成 3~4 级静态层级面包屑 */
+const TEST_MGMT_TABS: Record<string, string> = {
+  requirements: 'testmgmt.tabRequirements',
+  testcases: 'testmgmt.tabTestcases',
+  defects: 'testmgmt.tabDefects',
+}
+
+/** 每个工作域的默认落地页，用于面包屑中的分组链接 */
+function groupLanding(groupKey: string, projectId: number): string {
+  if (!projectId) return '/'
+  const routes: Record<string, string> = {
+    'nav.group.assets': `/test-mgmt/${projectId}`,
+    'nav.group.execute': `/plans/${projectId}`,
+    'nav.group.conclusion': `/report/${projectId}`,
+    'nav.group.governance': `/environment/${projectId}`,
+  }
+  return routes[groupKey] || '/'
+}
+
 export function buildBreadcrumbs(
   path: string,
   projectId: number,
-  projectLabel: string,
+  _projectLabel: string,
   entityTitle?: string
 ): CrumbItem[] {
   const head = routeHead(path)
   const meta = ROUTE_META[head] || ROUTE_META['/']
-  const crumbs: CrumbItem[] = [
-    {
-      label: projectLabel ? `${resolveLabel('page.workbench')} (${projectLabel.split(' · ')[0]})` : resolveLabel('page.workbench'),
-      to: '/',
-    },
-  ]
 
   if (head === '/') {
-    crumbs[0].current = true
-    return crumbs
+    return [{ label: resolveLabel('page.workbench'), current: true }]
   }
 
-  // 一级工作域
+  const crumbs: CrumbItem[] = []
+
+  // 一级工作域（测试资产 / 测试执行 / 质量度量 / 项目治理）
   const domainLabel = resolveLabel(meta.groupKey)
   if (domainLabel) {
-    const domainDefaultRoute =
-      meta.groupKey === 'nav.group.assets'
-        ? `/discovery/${projectId}`
-        : meta.groupKey === 'nav.group.execute'
-          ? `/pipeline/${projectId}`
-          : meta.groupKey === 'nav.group.conclusion'
-            ? `/report/${projectId}`
-            : '/'
     crumbs.push({
       label: domainLabel,
-      to: projectId ? domainDefaultRoute : '/',
+      to: groupLanding(meta.groupKey, projectId),
     })
   }
 
-  // 若有父级模块（如详情页归属在追溯矩阵/测试计划/测试报告下）
+  // 父级模块（如实体详情归属于测试管理）
   if (meta.parentPath && projectId) {
     const parentUrl = meta.parentPath(projectId)
     const parentHead = routeHead(parentUrl)
@@ -285,6 +288,19 @@ export function buildBreadcrumbs(
         label: resolveLabel(parentMeta.titleKey),
         to: parentUrl,
       })
+    }
+  }
+
+  // 测试管理是「入口 + 三个子页面」，面包屑展开到当前子页面
+  if (head === '/test-mgmt') {
+    const tabKey = TEST_MGMT_TABS[path.split('/')[3]]
+    if (tabKey) {
+      crumbs.push({
+        label: resolveLabel(meta.titleKey),
+        to: projectId ? `/test-mgmt/${projectId}` : '/',
+      })
+      crumbs.push({ label: resolveLabel(tabKey), current: true })
+      return crumbs
     }
   }
 

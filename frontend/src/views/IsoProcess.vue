@@ -50,7 +50,8 @@
       <p v-else class="dim">{{ t('iso.risksEmpty') }}</p>
 
       <div class="sb-h" style="margin-top:18px">{{ t('iso.runsHead', { n: runs.length }) }}</div>
-      <el-table :data="runs" size="small" :empty-text="t('iso.emptyRuns')">
+      <el-table :data="runs" size="small">
+        <template #empty><TableEmpty :sub="t('iso.emptyRuns')" /></template>
         <el-table-column prop="level_label" :label="t('iso.colLevel')" width="110" />
         <el-table-column prop="total" :label="t('iso.colCases')" width="80" />
         <el-table-column prop="passed" :label="t('iso.colPassed')" width="80" />
@@ -123,6 +124,7 @@ import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
+import TableEmpty from '../components/TableEmpty.vue'
 import EntityRef from '../components/EntityRef.vue'
 import { Refresh, Download } from '@element-plus/icons-vue'
 
@@ -172,9 +174,19 @@ onMounted(load)
 </script>
 
 <style scoped>
-.sum { display: flex; gap: 30px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
-.sc { display: flex; flex-direction: column; gap: 2px; }
-.sc b { font-size: 24px; } .sc span { font-size: 11.5px; color: var(--ink-3); }
+.sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line-soft); }
+.sc {
+  display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; min-width: 0;
+  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 12px;
+  transition: border-color .2s var(--ease), background .2s var(--ease);
+}
+.sc:hover { border-color: var(--line); background: var(--surface); }
+.sc b { font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sc span { font-size: 11.5px; color: var(--ink-3); }
+@media (max-width: 900px) {
+  .sum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid2 { grid-template-columns: 1fr; }
+}
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .crit { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--ink-2); line-height: 1.9; }
 .riskrow { display: flex; gap: 12px; font-size: 12.5px; padding: 4px 0; border-bottom: 1px dashed var(--line-soft); }

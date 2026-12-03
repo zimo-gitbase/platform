@@ -246,7 +246,7 @@ onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.
 .step-badge {
   width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;
   background: var(--brand); color: #fff; font-size: 11px; font-weight: 700; margin-right: 8px;
-  box-shadow: 0 1px 2px rgba(26,115,232,.35);
+  box-shadow: 0 1px 2px rgba(16,185,129,.35);
 }
 .pick-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
 .pick-tools .el-input { flex: 1; }

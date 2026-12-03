@@ -107,6 +107,10 @@
         </div>
       </div>
     </div>
+
+    <div class="quality-row">
+      <RequirementQualityPanel :requirement-id="r.id" />
+    </div>
   </div>
 </template>
 
@@ -118,6 +122,7 @@ import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
 import PageHeader from '../components/PageHeader.vue'
 import EntityRef from '../components/EntityRef.vue'
+import RequirementQualityPanel from '../components/RequirementQualityPanel.vue'
 import { Tickets, Warning, Right, MagicStick, WarningFilled } from '@element-plus/icons-vue'
 
 const r = ref<any>(null); const content = ref(''); const note = ref('')
@@ -174,6 +179,7 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.quality-row { margin-top: 18px; }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .linklist { display: flex; flex-direction: column; gap: 2px; max-height: 322px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
 .linkrow {
@@ -210,7 +216,7 @@ onMounted(load)
   width: 11px; height: 11px; border-radius: 50%; background: var(--surface); flex-shrink: 0; margin-top: 6px;
   box-shadow: inset 0 0 0 2px var(--line-strong); z-index: 1;
 }
-.titem.current .tdot { background: var(--brand); box-shadow: 0 0 0 3px rgba(26,115,232,.16); }
+.titem.current .tdot { background: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
 .tbody { flex: 1; min-width: 0; }
 .thead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tver { font-size: 13px; font-weight: 650; }

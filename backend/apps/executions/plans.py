@@ -29,7 +29,11 @@ def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None 
         summary["total"] += 1
         if artifact is None:
             summary["skipped"] += 1
-            summary["details"].append({"code": case.code, "status": "skipped", "reason": "未生成代码"})
+            reason = "未生成代码"
+            if case.kind == "app":
+                reason = ("App 用例请到用例详情使用「平台执行」运行（需要 platform_run 配置）；"
+                          "测试计划只执行已生成代码的 API/UI 用例")
+            summary["details"].append({"code": case.code, "status": "skipped", "reason": reason})
             continue
         current = artifact.versions.get(version_no=artifact.current_version)
         outcome = run_artifact_code(artifact, current.content, base_url=base_url, matrix=matrix)

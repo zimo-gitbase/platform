@@ -78,21 +78,34 @@ async function createFirstProject() {
 
 <style scoped>
 .onboarding-page {
+  position: relative;
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 40px 24px;
-  background: var(--bg);
+  background:
+    radial-gradient(760px 460px at 50% 0%, rgba(52, 211, 153, .14), transparent 66%),
+    radial-gradient(640px 420px at 82% 92%, rgba(163, 230, 53, .09), transparent 62%),
+    transparent;
+  overflow: hidden;
 }
 .ob-card {
+  position: relative;
   width: 100%;
-  max-width: 680px;
-  padding: 48px 52px;
-  border-radius: 20px;
+  max-width: 700px;
+  padding: 48px 54px;
+  border-radius: var(--r-xl);
   background: var(--surface);
   border: 1px solid var(--line);
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, .35);
+  animation: fadeUp .5s var(--ease-out) both;
+}
+.ob-card::before {
+  content: ''; position: absolute; top: -1px; left: 36px; right: 36px; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(52, 211, 153, .8), rgba(163, 230, 53, .5), transparent);
 }
 .eyebrow {
   display: inline-flex;
@@ -101,19 +114,26 @@ async function createFirstProject() {
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--brand-soft);
-  color: var(--brand);
+  color: var(--brand-ink);
+  border: 1px solid rgba(52, 211, 153, .18);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 650;
 }
-.eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
-h1 { margin: 18px 0 12px; font-size: 32px; color: var(--ink); font-weight: 700; }
+.eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand); animation: pulseDot 2.4s ease infinite; }
+h1 {
+  margin: 18px 0 12px; font-size: 38px; font-weight: 780; letter-spacing: -.04em;
+  background: linear-gradient(165deg, var(--ink) 30%, color-mix(in srgb, var(--ink) 55%, var(--brand)) 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
 p { margin: 0 0 26px; font-size: 14.5px; line-height: 1.7; color: var(--ink-2); }
 .ob-actions { margin-bottom: 30px; }
 .ob-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; }
 .ob-steps li { display: flex; align-items: flex-start; gap: 12px; }
 .ob-steps .n {
-  width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 700; flex-shrink: 0;
+  width: 25px; height: 25px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--brand-grad-soft); color: var(--brand-ink);
+  border: 1px solid rgba(52, 211, 153, .2);
+  font-size: 12px; font-weight: 750; flex-shrink: 0;
 }
 .ob-steps b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 2px; }
 .ob-steps em { font-style: normal; font-size: 12.5px; color: var(--ink-3); }

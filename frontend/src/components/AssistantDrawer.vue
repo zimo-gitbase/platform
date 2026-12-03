@@ -115,7 +115,7 @@ async function ask(q?: string) {
 .ai-orb {
   width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #fff;
   background: var(--ai);
-  box-shadow: 0 2px 4px rgba(113,80,232,.3), inset 0 1px 0 rgba(255,255,255,.35);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--ai) 60%, transparent), inset 0 1px 0 rgba(255,255,255,.35);
 }
 .ai-name { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .ai-sub { font-size: 11.5px; color: var(--ink-3); }
@@ -127,7 +127,7 @@ async function ask(q?: string) {
 }
 .ctxbar .pin { color: var(--ink-3); }
 .ctxname { font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.ro { font-size: 11px; color: var(--ink-3); background: #fff; padding: 2px 8px; border-radius: 99px; box-shadow: var(--shadow-xs); }
+.ro { font-size: 11px; color: var(--ink-3); background: var(--surface); border: 1px solid var(--line-soft); padding: 2px 8px; border-radius: 99px; box-shadow: var(--shadow-xs); }
 .ai-body { flex: 1; overflow-y: auto; padding: 4px 20px 16px; }
 .intro { font-size: 13px; color: var(--ink-2); line-height: 1.75; margin-bottom: 14px; }
 .intro b { color: var(--ink); }
@@ -158,13 +158,18 @@ async function ask(q?: string) {
 .typing i:nth-child(2) { animation-delay: .15s; }
 .typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
-.composer { padding: 12px 20px 16px; box-shadow: 0 -1px 0 var(--line-soft); background: #fff; }
+.composer { padding: 12px 20px 16px; box-shadow: 0 -1px 0 var(--line-soft); background: var(--bg-glass); backdrop-filter: blur(18px); }
 .inputwrap {
-  display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 12px;
-  border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow .18s var(--ease);
+  display: flex; align-items: flex-end; gap: 8px; padding: 8px 8px 8px 13px;
+  border-radius: 12px; background: var(--field-bg);
+  box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 var(--btn-highlight);
+  transition: box-shadow .24s var(--ease), background .24s var(--ease);
 }
-.inputwrap:focus-within { box-shadow: inset 0 0 0 1px var(--brand), 0 0 0 3px rgba(26,115,232,.12); }
+.inputwrap:hover { background: var(--field-bg-hover); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 26%, var(--line)), inset 0 1px 0 var(--btn-highlight); }
+.inputwrap:focus-within {
+  background: var(--field-bg-focus);
+  box-shadow: inset 0 0 0 1.5px var(--brand), 0 0 0 4px var(--brand-soft), 0 12px 28px -20px rgba(34, 211, 238, .5);
+}
 .inputwrap textarea {
   flex: 1; border: none; background: transparent; resize: none; outline: none;
   font-family: inherit; font-size: 13.5px; line-height: 1.6; color: var(--ink); max-height: 120px;
@@ -172,9 +177,10 @@ async function ask(q?: string) {
 .send {
   width: 34px; height: 34px; border-radius: 10px; border: none; cursor: pointer; flex-shrink: 0;
   background: var(--ai); color: #fff; display: grid; place-items: center;
-  box-shadow: 0 2px 4px rgba(113,80,232,.3); transition: all .18s var(--ease);
+  box-shadow: 0 4px 14px -4px color-mix(in srgb, var(--ai) 60%, transparent); transition: all .18s var(--ease);
 }
-.send:hover:not(:disabled) { transform: translateY(-1px); }
+.send:hover:not(:disabled) { transform: translateY(-1px) scale(1.04); box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--ai) 70%, transparent); }
+.send:active:not(:disabled) { transform: scale(.96); }
 .send:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
 .foot { margin-top: 8px; font-size: 11px; color: var(--ink-3); line-height: 1.6; }
 </style>
