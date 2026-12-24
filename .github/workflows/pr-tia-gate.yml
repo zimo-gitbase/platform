@@ -26,8 +26,10 @@ jobs:
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
 
-      - name: Pull sandbox image
-        run: docker pull -q python:3.12-alpine
+      - name: Warm up sandbox container
+        run: |
+          docker pull -q python:3.12-alpine
+          for i in 1 2; do time docker run --rm --memory=256m --cpus=0.5 --network=none python:3.12-alpine sh -c "echo ready"; done
 
       - name: Run TIA Selection & Unit Gate
         id: tia
