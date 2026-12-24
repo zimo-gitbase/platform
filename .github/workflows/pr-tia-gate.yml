@@ -26,6 +26,9 @@ jobs:
       - name: Install backend dependencies
         run: pip install -r backend/requirements.txt
 
+      - name: Pull sandbox image
+        run: docker pull -q python:3.12-alpine
+
       - name: Run TIA Selection & Unit Gate
         id: tia
         env:
