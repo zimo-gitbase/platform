@@ -230,6 +230,10 @@ export const api = {
   submitExternal: (did: number) => req(`/api/defects/${did}/submit-external`, { method: 'POST', body: '{}' }),
   report: (pid: number) => req(`/api/projects/${pid}/report/`),
   health: () => req('/api/health/'),
+  reverseRequirements: (pid: number) => req(`/api/projects/${pid}/requirements/reverse-jobs`),
+  startReverseRequirements: (pid: number, body: any) => req(`/api/projects/${pid}/requirements/reverse-jobs`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelReverseRequirements: (pid: number, id: number) => req(`/api/projects/${pid}/requirements/reverse-jobs/${id}/cancel`, { method: 'POST', body: '{}' }),
+  reverseRequirementsDocument: (pid: number, id: number) => req(`/api/projects/${pid}/requirements/reverse-jobs/${id}/document`),
   listRequirements: (pid: number) => req(`/api/projects/${pid}/requirements/`),
   createRequirement: (pid: number, body: { title: string; content?: string; acceptance_criteria?: string; module?: string }) =>
     req(`/api/projects/${pid}/requirements/`, { method: 'POST', body: JSON.stringify(body) }),

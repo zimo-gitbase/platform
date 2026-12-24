@@ -49,6 +49,8 @@
     </div>
 
     <!-- 主体：左侧功能模块树 + 右侧模块内容 -->
+    <ReverseRequirements v-if="activeTab === 'requirements'" :project-id="projectId" @done="loadAll" />
+
     <div class="tm-split">
       <aside class="card tm-mod-side" data-testid="tm-module-sidebar">
         <div class="mod-head">
@@ -750,6 +752,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import TableEmpty from '../components/TableEmpty.vue'
+import ReverseRequirements from '../components/ReverseRequirements.vue'
 import { Search, Refresh, ArrowRight, Plus, Folder, MagicStick, Cpu, Document } from '@element-plus/icons-vue'
 import RequirementMiningModal from '../components/RequirementMiningModal.vue'
 import PrdPreviewDrawer from '../components/PrdPreviewDrawer.vue'

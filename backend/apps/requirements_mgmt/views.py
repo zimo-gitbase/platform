@@ -146,7 +146,7 @@ def requirement_evidences_view(request, req_id: int):
     non_file_types = {"runtime_state", "runtime_api", "openapi", "legacy_blackbox"}
     rows = []
     for e in RequirementEvidence.objects.filter(requirement_version=version):
-        is_non_file = e.source_type in non_file_types or str(e.file_path or "").startswith(("blackbox:", "runtime:", "openapi:"))
+        is_non_file = e.source_type in non_file_types or str(e.file_path or "").startswith(("blackbox:", "runtime:", "openapi:", "http://", "https://"))
         resolved = None if is_non_file else resolve_evidence_file(req.project, e.file_path, e.repo_role)
         rows.append({
             "id": e.id,
@@ -155,7 +155,7 @@ def requirement_evidences_view(request, req_id: int):
             "repo_role": e.repo_role,
             "source_ref": e.source_ref or e.file_path,
             "file_path": e.file_path,
-            "abs_path": str(resolved) if resolved else "",
+            "abs_path": str(resolved) if resolved else (e.file_path if is_non_file else ""),
             "exists": True if is_non_file else bool(resolved),
             "line_number": e.line_number,
             "snippet": e.snippet,
@@ -261,6 +261,64 @@ def answer_clarification_view(request, card_id: int):
     card.answered_by = operator
     card.save()
     return ok({"id": card.id, "status": card.status})
+
+
+@csrf_exempt
+def reverse_jobs_view(request, project_id: int):
+    """GET：默认地址与最近一次任务；POST：启动「从被测对象生成需求」。"""
+    from . import reverse, reverse_scan
+    from .models import RequirementReverseJob
+
+    project = get_object_or_404(Project, id=project_id)
+    if request.method == "GET":
+        reverse.active_job(project)
+        job = RequirementReverseJob.objects.filter(project=project).first()
+        return ok({"defaults": reverse_scan.project_source(project), "job": reverse.serialize(job) if job else None})
+    if request.method != "POST":
+        return fail("仅支持 GET / POST", status=405)
+    operator = current_operator(request)
+    if not can_write_project(operator, project):
+        return fail("无项目写权限", status=403)
+    if reverse.active_job(project):
+        return fail("已有生成任务在运行，请等待完成或先取消", status=409)
+    data = parse_body(request)
+    code_path, base_url = str(data.get("code_path") or "").strip(), str(data.get("base_url") or "").strip()
+    error = reverse.validate_target(project, code_path, base_url)
+    if error:
+        return fail(error)
+    job = reverse.start_job(project, code_path=code_path, base_url=base_url, user=operator,
+                            username=str(data.get("username") or ""), password=str(data.get("password") or ""),
+                            upgrade_existing=bool(data.get("upgrade_existing", False)))
+    from apps.core.audit import log_audit
+    log_audit(operator, "requirement.reverse_generate", "requirement_reverse_job", job.id,
+              {"project_id": project.id, "code_path": code_path, "base_url": base_url})
+    return ok(reverse.serialize(job), status=201)
+
+
+@csrf_exempt
+def reverse_job_cancel(request, project_id: int, reverse_id: int):
+    from django.utils import timezone
+    from . import reverse
+    from .models import RequirementReverseJob
+
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    job = get_object_or_404(RequirementReverseJob, id=reverse_id, project_id=project_id)
+    if not can_write_project(current_operator(request), job.project):
+        return fail("无项目写权限", status=403)
+    RequirementReverseJob.objects.filter(id=job.id, status="running").update(
+        status="cancelled", stage="已取消", finished_at=timezone.now())
+    job.refresh_from_db()
+    return ok(reverse.serialize(job))
+
+
+def reverse_job_document(request, project_id: int, reverse_id: int):
+    from .models import RequirementReverseJob
+
+    job = get_object_or_404(RequirementReverseJob, id=reverse_id, project_id=project_id)
+    if not job.document:
+        return fail("该任务没有生成规格书", status=404)
+    return ok({"title": job.document.title, "content": job.document.content})
 
 
 # ==================== 多栈仓库源配置 & 双源深度挖掘 PRD ====================

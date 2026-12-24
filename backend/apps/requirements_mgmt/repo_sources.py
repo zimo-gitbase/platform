@@ -443,10 +443,11 @@ def resolve_evidence_file(project, file_path: str, repo_role: str = "") -> Path 
             continue
         if target.exists() and target.is_file():
             return target
-    # 兼容老项目未配置 ProjectCodeSource 的场景：仅在无任何 code_source 时回退平台根目录
-    if not sources:
-        from apps.aimaster.platform_tools import _project_base_dir
-        base = Path(_project_base_dir()).resolve()
+    # 仓库源里没有时，再查项目自己的被测源码目录（如「从被测对象生成需求」填写的目录）；绝不回退平台自身目录
+    from apps.aimaster.platform_tools import _project_base_dir
+    base_dir = _project_base_dir(project)
+    if base_dir:
+        base = Path(base_dir).resolve()
         target = (base / rel).resolve()
         try:
             target.relative_to(base)
