@@ -10,7 +10,7 @@ class Migration(migrations.Migration):
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
         ('projects', '0022_alter_taskcheck_kind'),
-        ('requirements_mgmt', '0004_requirementevidence_content_hash_and_more'),
+        ('requirements_mgmt', '0006_requirement_confidence_requirement_origin_key_and_more'),
     ]
 
     operations = [

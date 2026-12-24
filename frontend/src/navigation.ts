@@ -30,16 +30,48 @@ export interface DrawerEntity {
 const STORAGE_KEY = 'platform_nav_stack_v1'
 const MAX_STACK = 20
 
+const FOOTPRINT_STORAGE_KEY = 'platform_footprint_tabs_v1'
+export const MAX_FOOTPRINTS = 10
+
 function loadInitialStack(): NavStackItem[] {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY)
-    return raw ? JSON.parse(raw) : []
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+/** 足迹去重键：测试管理子页签（requirements/testcases/defects）归并到同一「测试管理」足迹，避免出现重复同名标签 */
+export function canonicalFootprintKey(path: string): string {
+  const m = path.match(/^\/test-mgmt\/([^/]+)(?:\/.*)?$/)
+  if (m) return `/test-mgmt/${m[1]}`
+  return path
+}
+
+function loadInitialFootprints(): NavStackItem[] {
+  try {
+    const raw = sessionStorage.getItem(FOOTPRINT_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    const seen = new Set<string>()
+    const deduped: NavStackItem[] = []
+    for (const x of parsed) {
+      if (!x || typeof x.path !== 'string') continue
+      const key = canonicalFootprintKey(x.path)
+      if (seen.has(key)) continue
+      seen.add(key)
+      deduped.push({ ...x, key })
+    }
+    return deduped.slice(-MAX_FOOTPRINTS)
   } catch {
     return []
   }
 }
 
 export const navStack = ref<NavStackItem[]>(loadInitialStack())
+export const footprintTabs = ref<NavStackItem[]>(loadInitialFootprints())
 export const activePageEntityTitle = ref<string>('')
 
 function persistStack() {
@@ -48,6 +80,45 @@ function persistStack() {
   } catch {
     // ignore storage quota errors
   }
+}
+
+function persistFootprints() {
+  try {
+    sessionStorage.setItem(FOOTPRINT_STORAGE_KEY, JSON.stringify(footprintTabs.value))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/** 维护独立足迹队列：按打开顺序从左往右排列，最多保留 10 个，第 11 个加入时自动移除第 1 个。 */
+function recordFootprint(to: RouteLocationNormalizedLoaded) {
+  if (to.path === '/login' || to.path === '/onboarding') return
+  const key = canonicalFootprintKey(to.path)
+  const existingIdx = footprintTabs.value.findIndex((item) => item.key === key)
+  if (existingIdx !== -1) {
+    const target = footprintTabs.value[existingIdx]
+    target.fullPath = to.fullPath
+    target.path = to.path
+    target.timestamp = Date.now()
+    persistFootprints()
+    return
+  }
+  const next: NavStackItem[] = [
+    ...footprintTabs.value,
+    {
+      key,
+      fullPath: to.fullPath,
+      path: to.path,
+      title: getRouteReadableTitle(to.path),
+      scrollY: 0,
+      timestamp: Date.now(),
+    },
+  ]
+  if (next.length > MAX_FOOTPRINTS) {
+    next.splice(0, next.length - MAX_FOOTPRINTS)
+  }
+  footprintTabs.value = next
+  persistFootprints()
 }
 
 /** 路由元数据映射：定义每个模块的所属工作域、标题与父级路径 */
@@ -130,9 +201,11 @@ export function getRouteReadableTitle(path: string, customEntityTitle?: string):
   return base
 }
 
-/** 记录路由跳转栈（带防环截断与滚动条位置保存） */
+/** 记录路由跳转栈（带防环截断与滚动条位置保存）+ 独立足迹标签队列 */
 export function recordRouteTransition(to: RouteLocationNormalizedLoaded, from?: RouteLocationNormalizedLoaded) {
   if (to.path === '/login') return
+
+  recordFootprint(to)
 
   // 更新上一条栈顶的滚动位置
   if (from && from.path && from.path !== '/login' && navStack.value.length > 0) {
@@ -195,10 +268,19 @@ export function recordRouteTransition(to: RouteLocationNormalizedLoaded, from?: 
 
 export function setCurrentEntityTitle(title: string) {
   activePageEntityTitle.value = title
+  let activePath = ''
   if (navStack.value.length > 0) {
     const top = navStack.value[navStack.value.length - 1]
     top.title = title
+    activePath = top.path
     persistStack()
+  }
+  if (activePath) {
+    const fp = footprintTabs.value.find((item) => item.path === activePath)
+    if (fp) {
+      fp.title = title
+      persistFootprints()
+    }
   }
 }
 

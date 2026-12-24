@@ -11,7 +11,8 @@ from django.test import TestCase
 from apps.aimaster.platform_tools import _project_base_dir, analyze_codebase
 from apps.projects.models import Project
 from apps.requirements_mgmt import reverse, reverse_scan
-from apps.requirements_mgmt.models import Requirement, RequirementDocument, RequirementReverseJob
+from apps.requirements_mgmt.models import ProjectCodeSource, Requirement, RequirementDocument, RequirementReverseJob
+from apps.requirements_mgmt.repo_sources import resolve_evidence_file
 
 SERVER = """import http from 'node:http';
 http.createServer((req, res) => {
@@ -148,6 +149,16 @@ class ReverseRequirementsTests(TestCase):
         RequirementReverseJob.objects.create(project=self.project, code_path=self.root, status="done")
         scans = {s["scan_type"]: s["inventory"] for s in analyze_codebase(self.project.id)["scans"]}
         self.assertTrue(re.search("/api/orders", str(scans["route"])))
+
+    def test_shares_source_config_with_repo_sources(self):
+        with patch.dict(os.environ):
+            os.environ.pop("PROJECT_BASE_DIR", None)
+            self.assertIsNone(resolve_evidence_file(self.project, "manage.py"))
+            job = RequirementReverseJob.objects.create(project=self.project, code_path=self.root, status="done")
+            self.assertEqual(resolve_evidence_file(self.project, "server.mjs").name, "server.mjs")
+            job.delete()
+            ProjectCodeSource.objects.create(project=self.project, source_type="local", local_path=self.root)
+            self.assertEqual(os.path.realpath(_project_base_dir(self.project)), os.path.realpath(self.root))
 
     def test_api_requires_write_permission(self):
         url = f"/api/projects/{self.project.id}/requirements/reverse-jobs"

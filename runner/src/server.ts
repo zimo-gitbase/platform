@@ -11,6 +11,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { spawn, spawnSync, ChildProcess } from 'child_process';
 import { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE, deviceForPlatform, renderProject } from './devices';
+import { getPinnedPlaywrightVersion, getPlaywrightChromiumUseOptions } from './browser';
 
 const RUNNER_ROOT = path.resolve(__dirname, '..');
 const WORK_ROOT = path.join(RUNNER_ROOT, 'work');
@@ -20,17 +21,7 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_OUTPUT_KEPT = 200_000;
 const OUTPUT_TAIL = 8_000;
 
-function playwrightVersion(): string {
-  try {
-    const pkg = JSON.parse(
-      fs.readFileSync(path.join(RUNNER_ROOT, 'node_modules', '@playwright', 'test', 'package.json'), 'utf8'),
-    );
-    return String(pkg.version || 'unknown');
-  } catch {
-    return 'unknown';
-  }
-}
-const PW_VERSION = playwrightVersion();
+const PW_VERSION = getPinnedPlaywrightVersion();
 const PW_CLI = path.join(RUNNER_ROOT, 'node_modules', '@playwright', 'test', 'cli.js');
 
 type JobStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error';
@@ -103,6 +94,8 @@ export { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE };
 
 function defaultConfig(timeoutSeconds: number, matrix?: MatrixSpec): string {
   const hasMatrix = !!matrix && matrix.browsers.length + matrix.devices.length > 0;
+  const chromiumUse = getPlaywrightChromiumUseOptions();
+  const launchOptsLiteral = JSON.stringify(chromiumUse.launchOptions);
   const lines: string[] = [
     `import { defineConfig, devices } from '@playwright/test';`,
     ``,
@@ -114,21 +107,22 @@ function defaultConfig(timeoutSeconds: number, matrix?: MatrixSpec): string {
     `  outputDir: 'test-results',`,
     `  reporter: [['json', { outputFile: 'results.json' }], ['list']],`,
     `  use: {`,
+    `    headless: ${chromiumUse.headless},`,
+    `    viewport: ${JSON.stringify(chromiumUse.viewport)},`,
     `    trace: 'on',`,
     `    screenshot: 'only-on-failure',`,
     `    video: 'retain-on-failure',`,
   ];
-  const chromiumPath = process.env.PW_CHROMIUM_PATH;
-  if (chromiumPath && !hasMatrix) {
-    lines.push(`    launchOptions: { executablePath: ${JSON.stringify(chromiumPath)} },`);
+  if (!hasMatrix) {
+    lines.push(`    launchOptions: ${launchOptsLiteral},`);
   }
   lines.push(`  },`);
   if (hasMatrix && matrix) {
     lines.push(`  projects: [`);
     for (const b of matrix.browsers) {
       const useParts = [`browserName: '${b}'`];
-      if (b === 'chromium' && chromiumPath) {
-        useParts.push(`launchOptions: { executablePath: ${JSON.stringify(chromiumPath)} }`);
+      if (b === 'chromium') {
+        useParts.push(`launchOptions: ${launchOptsLiteral}`);
       }
       lines.push(`    { name: '${b}', use: { ${useParts.join(', ')} } },`);
     }
@@ -765,3 +759,23 @@ fs.mkdirSync(WORK_ROOT, { recursive: true });
 server.listen(PORT, () => {
   console.log(`platform-runner listening on http://127.0.0.1:${PORT} (playwright ${PW_VERSION})`);
 });
+
+function shutdownRunner(signal: NodeJS.Signals): void {
+  for (const job of jobs.values()) {
+    if (job.proc?.pid) {
+      try {
+        process.kill(-job.proc.pid, 'SIGKILL');
+      } catch {
+        try {
+          job.proc.kill('SIGKILL');
+        } catch {
+          /* 已退出 */
+        }
+      }
+    }
+  }
+  server.close(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+  setTimeout(() => process.exit(signal === 'SIGINT' ? 130 : 143), 500).unref();
+}
+process.once('SIGINT', () => shutdownRunner('SIGINT'));
+process.once('SIGTERM', () => shutdownRunner('SIGTERM'));

@@ -16,12 +16,42 @@ def create_testcase_view(request, project_id: int):
         # select_related/prefetch_related 消除序列化时的关联查询 N+1。
         qs = (project.testcases
               .select_related("maintainer", "iteration")
-              .prefetch_related("requirement_links")
+              .prefetch_related("requirement_links__requirement", "code_artifacts")
               .order_by("code"))
         page = paginate(qs, request)
-        rows = [{"id": c.id, "code": c.code, "title": c.title, "kind": c.kind,
-                 "current_version": c.current_version, "status": c.status}
-                for c in page["rows"]]
+        page_rows = page["rows"]
+        case_ids = [c.id for c in page_rows]
+        last_results = {}
+        if case_ids:
+            from apps.executions.models import ExecutionResult
+            for res in (ExecutionResult.objects
+                        .filter(testcase_id__in=case_ids)
+                        .order_by("testcase_id", "-id")
+                        .values("testcase_id", "status", "created_at")):
+                last_results.setdefault(res["testcase_id"], res)
+        rows = []
+        for c in page_rows:
+            req_codes = sorted({lnk.requirement.code for lnk in c.requirement_links.all() if lnk.requirement_id})
+            lr = last_results.get(c.id)
+            rows.append({
+                "id": c.id,
+                "code": c.code,
+                "title": c.title,
+                "kind": c.kind,
+                "module": c.module or "",
+                "priority": c.priority,
+                "origin": c.origin,
+                "tags": c.tags or [],
+                "current_version": c.current_version,
+                "status": c.status,
+                "maintainer": c.maintainer.username if c.maintainer else "",
+                "iteration": c.iteration.name if c.iteration else "",
+                "requirement_codes": req_codes,
+                "has_code": len(c.code_artifacts.all()) > 0,
+                "last_status": lr["status"] if lr else "",
+                "last_run_at": lr["created_at"].isoformat() if lr and lr.get("created_at") else "",
+                "updated_at": c.updated_at.isoformat() if c.updated_at else "",
+            })
         return ok({"testcases": rows, "total": page["total"], "limit": page["limit"],
                    "offset": page["offset"], "has_more": page["has_more"]})
     operator = current_operator(request)
@@ -33,8 +63,8 @@ def create_testcase_view(request, project_id: int):
         requirement = get_object_or_404(Requirement, id=data["requirement_id"], project=project)
     case = services.create_testcase(project, data["title"], kind=data.get("kind", "api"), user=operator,
                                     steps=data.get("steps", []), preconditions=data.get("preconditions", ""),
-                                    requirement=requirement)
-    return ok({"id": case.id, "code": case.code, "version": case.current_version}, status=201)
+                                    requirement=requirement, module=data.get("module", ""))
+    return ok({"id": case.id, "code": case.code, "module": case.module, "version": case.current_version}, status=201)
 
 def testcase_detail(request, case_id: int):
     case = get_object_or_404(TestCase, id=case_id)

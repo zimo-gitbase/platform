@@ -9,44 +9,54 @@
       <i class="amb amb-c"></i>
     </div>
     <!-- ================= 侧边栏 ================= -->
-    <aside class="side" :class="{ rail: collapsed }">
+    <aside
+      class="side"
+      :class="{ rail: collapsed }"
+      @mouseenter="onSideEnter"
+      @mouseleave="onSideLeave"
+    >
       <div class="brandrow">
         <div class="logo"><el-icon :size="19"><CircleCheckFilled /></el-icon></div>
-        <div v-if="!collapsed" class="brandtext">
+        <div class="brandtext side-fade">
           <div class="brand">{{ t('app.brand') }}</div>
           <div class="brandsub"><span class="brand-live"></span>{{ t('app.brandsub') }}</div>
         </div>
-        <button class="collapse-btn" :title="collapsed ? t('app.expand') : t('app.collapse')" @click="toggleCollapse">
-          <el-icon><component :is="collapsed ? Expand : Fold" /></el-icon>
-        </button>
       </div>
 
-      <!-- 项目切换：这是全局作用域，必须一眼看到 -->
-      <div class="projectbox" v-if="!collapsed">
-        <div class="plabel">{{ t('app.currentProject') }}</div>
-        <el-select v-model="currentIdModel" :placeholder="t('app.selectProject')" class="pswitch" @change="onSwitch"
-                   :disabled="!store.projects.length">
-          <el-option v-for="p in store.projects" :key="p.id" :label="p.key + ' · ' + p.name" :value="p.id">
-            <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
-          </el-option>
-        </el-select>
-        <button class="quick-find-btn" @click="commandPaletteOpen = true">
-          <el-icon><Search /></el-icon>
-          <span>查找功能 / 编号…</span>
-          <kbd>⌘K</kbd>
-        </button>
-        <button class="quick-find-btn" @click="aiMasterOpen = true" style="margin-top: 6px;">
-          <el-icon><Promotion /></el-icon>
-          <span>AI Master 指挥官</span>
-        </button>
-        <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
+      <!-- 项目切换：这是全局作用域，收拢态平滑切换为圆点徽章 -->
+      <div class="project-slot">
+        <div class="projectbox side-collapse-y">
+          <div class="plabel">{{ t('app.currentProject') }}</div>
+          <el-select
+            v-model="currentIdModel"
+            :placeholder="t('app.selectProject')"
+            class="pswitch"
+            @change="onSwitch"
+            @visible-change="onProjectSelectVisibleChange"
+            :disabled="!store.projects.length"
+          >
+            <el-option v-for="p in store.projects" :key="p.id" :label="p.key + ' · ' + p.name" :value="p.id">
+              <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
+            </el-option>
+          </el-select>
+          <button class="quick-find-btn" @click="commandPaletteOpen = true">
+            <el-icon><Search /></el-icon>
+            <span>查找功能 / 编号…</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <button class="quick-find-btn" @click="aiMasterOpen = true" style="margin-top: 6px;">
+            <el-icon><Promotion /></el-icon>
+            <span>AI Master 指挥官</span>
+          </button>
+          <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
+        </div>
+        <el-tooltip :content="projectLabel || t('app.noProject')" placement="right" :disabled="!collapsed">
+          <div class="raildot" :class="{ on: !!store.currentId }">{{ (store.currentProject?.key || '·').slice(0, 1) }}</div>
+        </el-tooltip>
       </div>
-      <el-tooltip v-else :content="projectLabel || t('app.noProject')" placement="right">
-        <div class="raildot" :class="{ on: !!store.currentId }">{{ (store.currentProject?.key || '·').slice(0, 1) }}</div>
-      </el-tooltip>
 
       <!-- 导航：按「你在流程的哪一步」分组 -->
-      <div v-if="!collapsed" class="nav-head-bar">
+      <div class="nav-head-bar side-collapse-y">
         <span class="nav-head-label">导航菜单</span>
         <button class="nav-toggle-all-btn" @click="toggleAllNavGroups">
           <el-icon><Expand v-if="allGroupsCollapsed" /><Fold v-else /></el-icon>
@@ -57,36 +67,35 @@
         <el-tooltip :content="t('page.workbench')" placement="right" :disabled="!collapsed">
           <router-link to="/" class="navitem nav-home" :class="{ active: route.path === '/' }">
             <span class="tile"><el-icon class="ni"><Monitor /></el-icon></span>
-            <span v-if="!collapsed" class="nl">{{ t('page.workbench') }}</span>
+            <span class="nl side-fade">{{ t('page.workbench') }}</span>
           </router-link>
         </el-tooltip>
-        <div v-if="!collapsed" class="nav-divider"></div>
+        <div class="nav-divider"></div>
         <template v-for="g in navGroups" :key="g.step">
           <div
-            class="navgroup navgroup-toggle"
+            class="navgroup navgroup-toggle side-collapse-y"
             :class="['ng-c-' + g.step, { 'is-open': !isGroupCollapsed(g.step) }]"
-            v-if="!collapsed"
             @click="toggleNavGroup(g.step)"
           >
             <span class="gstep">{{ g.step }}</span>
-            <span class="gtitle">{{ g.title }}</span>
-            <el-icon class="gchev" :class="{ 'is-open': !isGroupCollapsed(g.step) }"><ArrowRight /></el-icon>
+            <span class="gtitle side-fade">{{ g.title }}</span>
+            <el-icon class="gchev side-fade" :class="{ 'is-open': !isGroupCollapsed(g.step) }"><ArrowRight /></el-icon>
           </div>
-          <div v-else class="navgroup-rail"></div>
+          <div class="navgroup-rail"></div>
           <template v-if="collapsed || !isGroupCollapsed(g.step)">
             <el-tooltip v-for="it in g.items" :key="it.path" :content="it.label" placement="right" :disabled="!collapsed">
               <router-link :to="it.path" class="navitem" :class="{ active: isActive(it.path) }">
                 <span class="tile" :class="'t-' + it.tint"><el-icon class="ni"><component :is="it.icon" /></el-icon></span>
-                <span v-if="!collapsed" class="nl">{{ it.label }}</span>
-                <span v-if="!collapsed && it.badge" class="nbadge">{{ it.badge }}</span>
+                <span class="nl side-fade">{{ it.label }}</span>
+                <span v-if="it.badge" class="nbadge side-fade">{{ it.badge }}</span>
               </router-link>
             </el-tooltip>
           </template>
         </template>
-        <p v-if="!cid && !collapsed" class="navhint">{{ t('app.navHint') }}</p>
+        <p v-if="!cid" class="navhint side-collapse-y">{{ t('app.navHint') }}</p>
       </nav>
 
-      <div class="flowcard" v-if="!collapsed">
+      <div class="flowcard side-collapse-y">
         <button class="quick-find-btn" @click="openLlmSettings" style="width: 100%; justify-content: center;">
           <el-icon><Setting /></el-icon>
           <span>全局模型设置</span>
@@ -213,7 +222,7 @@
             :key="item.key"
             :to="item.fullPath"
             class="td-pill"
-            :class="{ current: item.path === route.path }"
+            :class="{ current: item.key === canonicalFootprintKey(route.path) }"
           >
             <span class="td-dot"></span>
             <span class="td-text">{{ item.title }}</span>
@@ -238,7 +247,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlatformStore } from './store'
 import { api, clearSession, getToken } from './api'
@@ -252,7 +261,9 @@ import EntityDrawerHost from './components/EntityDrawerHost.vue'
 import {
   activePageEntityTitle,
   buildBreadcrumbs,
+  canonicalFootprintKey,
   commandPaletteOpen,
+  footprintTabs,
   navStack,
 } from './navigation'
 import { Fold, Expand, HomeFilled, ArrowDown, Search, Sunny, Moon, MagicStick, SwitchButton, Monitor, Connection, Tickets, Grid, Coin, Promotion, Lock, TrendCharts, Warning, Share, DataAnalysis, Notebook, Tools, Odometer, DataLine, Aim, User, Document, Setting } from '@element-plus/icons-vue'
@@ -343,7 +354,46 @@ async function saveLlmSettings() {
     ElMessage.error('保存失败：' + (e?.message || '网络异常'))
   }
 }
-const collapsed = ref(localStorage.getItem('platform_nav_rail') === '1')
+// 悬停自动展开、移出平滑收拢（项目下拉弹层打开期间保持展开，避免误收拢）
+const pointerInsideSide = ref(false)
+const navExpanded = ref(false)
+const projectSelectOpen = ref(false)
+let navLeaveTimer: number | undefined
+const collapsed = computed(() => !navExpanded.value && !projectSelectOpen.value)
+
+function clearNavLeaveTimer() {
+  if (navLeaveTimer !== undefined) {
+    window.clearTimeout(navLeaveTimer)
+    navLeaveTimer = undefined
+  }
+}
+function scheduleNavCollapse(delay = 140) {
+  clearNavLeaveTimer()
+  navLeaveTimer = window.setTimeout(() => {
+    if (!pointerInsideSide.value && !projectSelectOpen.value) {
+      navExpanded.value = false
+    }
+  }, delay)
+}
+function onSideEnter() {
+  pointerInsideSide.value = true
+  clearNavLeaveTimer()
+  navExpanded.value = true
+}
+function onSideLeave() {
+  pointerInsideSide.value = false
+  if (!projectSelectOpen.value) scheduleNavCollapse(140)
+}
+function onProjectSelectVisibleChange(visible: boolean) {
+  projectSelectOpen.value = visible
+  if (visible) {
+    clearNavLeaveTimer()
+    navExpanded.value = true
+  } else if (!pointerInsideSide.value) {
+    scheduleNavCollapse(120)
+  }
+}
+
 const username = ref(localStorage.getItem('platform_username') || '')
 const currentProjectLabel = computed(() => {
   const p = store.projects.find((x: any) => x.id === store.currentId)
@@ -354,10 +404,6 @@ const currentIdModel = computed({
   get: () => store.currentId,
   set: (v: number) => store.select(v),
 })
-function toggleCollapse() {
-  collapsed.value = !collapsed.value
-  localStorage.setItem('platform_nav_rail', collapsed.value ? '1' : '0')
-}
 
 const PID = computed(() => store.currentId || 0)
 // 导航项 label 全部走 t()：navGroups 是 computed，切换语言后自动重算（无需刷新）
@@ -482,7 +528,7 @@ const pageName = computed(() => {
   return mapped.startsWith('page.') ? t(mapped) : mapped  // 允许直接写中文（未覆盖 i18n 的新页面）
 })
 
-const recentTrail = computed(() => navStack.value.slice(-6))
+const recentTrail = computed(() => footprintTabs.value)
 const breadcrumbs = computed(() =>
   buildBreadcrumbs(route.path, PID.value, currentProjectLabel.value, activePageEntityTitle.value || pageName.value)
 )
@@ -558,6 +604,9 @@ onMounted(async () => {
     sessionStorage.setItem('platform_hint_seen', '1')
   }
 })
+onBeforeUnmount(() => {
+  clearNavLeaveTimer()
+})
 </script>
 
 <style scoped>
@@ -588,8 +637,9 @@ onMounted(async () => {
 }
 [data-theme="light"] .amb { opacity: .38; }
 
-/* ---------------- 侧边栏：悬浮玻璃舱 ---------------- */
+/* ---------------- 侧边栏：悬浮玻璃舱（悬停自动展开 / 移出平滑收拢） ---------------- */
 .side {
+  --ease-side: cubic-bezier(.22, 1, .36, 1);
   position: relative; z-index: 30; flex-shrink: 0;
   width: 264px;
   background:
@@ -603,7 +653,15 @@ onMounted(async () => {
   box-shadow: var(--shadow-sm);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  transition: width .34s var(--ease), padding .34s var(--ease), background .2s var(--ease);
+  will-change: width;
+  transition:
+    width .32s var(--ease-side),
+    padding .32s var(--ease-side),
+    box-shadow .28s var(--ease-side),
+    background .2s var(--ease);
+}
+.side:not(.rail) {
+  box-shadow: var(--shadow-md);
 }
 .side::after {
   content: ''; position: absolute; top: -1px; left: 22px; right: 22px; height: 1px; pointer-events: none;
@@ -611,7 +669,12 @@ onMounted(async () => {
   opacity: .8;
 }
 .side.rail { width: 76px; padding: 18px 10px; }
-.brandrow { display: flex; align-items: center; gap: 9px; padding: 0 6px; min-height: 32px; }
+.brandrow {
+  display: flex; align-items: center; gap: 9px; padding: 0 6px; min-height: 32px;
+  overflow: hidden;
+  transition: padding .32s var(--ease-side), gap .32s var(--ease-side);
+}
+.side.rail .brandrow { padding: 0 12px; gap: 0; }
 .logo {
   position: relative; width: 30px; height: 30px; border-radius: 10px; flex-shrink: 0;
   background: var(--brand-grad);
@@ -627,24 +690,75 @@ onMounted(async () => {
 }
 .brandrow:hover .logo { transform: rotate(-6deg) scale(1.06); box-shadow: 0 8px 24px -6px rgba(52, 211, 153, .95); }
 .brandrow:hover .logo::after { opacity: 1; transform: scale(1); }
-.brandtext { min-width: 0; flex: 1; }
+.brandtext { min-width: 0; flex: 1; overflow: hidden; }
 .brand { font-size: 14.5px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; white-space: nowrap; }
 .brandsub { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; }
 .brand-live {
   width: 5px; height: 5px; border-radius: 50%; background: var(--brand); flex-shrink: 0;
   box-shadow: 0 0 0 0 rgba(52, 211, 153, .5); animation: pulseDot 2.4s ease infinite;
 }
-.collapse-btn {
-  margin-left: auto; width: 24px; height: 24px; border-radius: 6px; border: none; cursor: pointer;
-  background: transparent; color: var(--ink-3); display: grid; place-items: center;
-  transition: background .15s var(--ease), color .15s var(--ease);
-}
-.collapse-btn:hover { background: var(--fill); color: var(--ink); transform: scale(1.06); }
-.collapse-btn { transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease-spring); }
-.side.rail .collapse-btn { margin: 10px auto 0; }
 
-.projectbox { margin: 16px 4px 2px; }
-.plabel { font-size: 10.5px; color: var(--ink-3); font-weight: 600; letter-spacing: .01em; margin: 0 4px 6px; }
+/* 渐变显隐动画：文字与次级控件随侧栏宽度同步淡入/淡出滑动，无突兀闪现 */
+.side-fade {
+  opacity: 1;
+  max-width: 220px;
+  transform: translateX(0);
+  overflow: hidden;
+  white-space: nowrap;
+  transition:
+    opacity .22s ease .05s,
+    transform .28s var(--ease-side) .03s,
+    max-width .32s var(--ease-side);
+}
+.side.rail .side-fade {
+  opacity: 0;
+  max-width: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
+  transition:
+    opacity .14s ease,
+    transform .2s var(--ease-side),
+    max-width .28s var(--ease-side);
+}
+.side-collapse-y {
+  flex-shrink: 0;
+  overflow: hidden;
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity .22s ease .04s,
+    transform .28s var(--ease-side),
+    max-height .32s var(--ease-side),
+    min-height .32s var(--ease-side),
+    margin .32s var(--ease-side),
+    padding .32s var(--ease-side),
+    border-color .22s ease;
+}
+.side.rail .side-collapse-y {
+  opacity: 0;
+  max-height: 0 !important;
+  min-height: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  border-width: 0 !important;
+  border-color: transparent !important;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition:
+    opacity .14s ease,
+    transform .2s var(--ease-side),
+    max-height .28s var(--ease-side),
+    min-height .28s var(--ease-side),
+    margin .28s var(--ease-side),
+    padding .28s var(--ease-side),
+    border-color .14s ease;
+}
+
+.project-slot { position: relative; flex-shrink: 0; }
+.projectbox { margin: 16px 4px 2px; max-height: 220px; }
+.plabel { font-size: 10.5px; color: var(--ink-3); font-weight: 600; letter-spacing: .01em; margin: 0 4px 6px; white-space: nowrap; }
 .pswitch { width: 100%; }
 .pswitch :deep(.el-select__wrapper) {
   box-shadow: 0 0 0 1px var(--line) !important;
@@ -659,33 +773,68 @@ onMounted(async () => {
 }
 .newproj.hint { cursor: default; text-align: center; font-size: 11.5px; color: var(--ink-3); background: var(--fill-2); }
 .raildot {
-  margin: 16px auto 4px; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+  margin: 0 auto; max-height: 0; height: 34px; width: 34px; border-radius: 10px; display: grid; place-items: center;
   background: var(--surface); color: var(--ink-3); font-weight: 700;
-  border: 1px solid var(--line-soft); box-shadow: var(--shadow-xs);
+  border: 1px solid transparent; box-shadow: none;
+  opacity: 0; transform: scale(.86); overflow: hidden; pointer-events: none;
+  transition:
+    opacity .14s ease,
+    transform .24s var(--ease-side),
+    max-height .28s var(--ease-side),
+    margin .28s var(--ease-side),
+    border-color .2s ease;
 }
-.raildot.on { color: var(--brand-ink); border-color: rgba(52, 211, 153, .28); box-shadow: var(--glow-brand); }
+.side.rail .raildot {
+  margin: 14px auto 4px; max-height: 34px; opacity: 1; transform: scale(1); pointer-events: auto;
+  border-color: var(--line-soft); box-shadow: var(--shadow-xs);
+  transition:
+    opacity .22s ease .08s,
+    transform .28s var(--ease-side) .06s,
+    max-height .32s var(--ease-side),
+    margin .32s var(--ease-side),
+    border-color .2s ease;
+}
+.side.rail .raildot.on { color: var(--brand-ink); border-color: rgba(52, 211, 153, .28); box-shadow: var(--glow-brand); }
 
 .nav { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
 .navgroup {
+  flex-shrink: 0;
   display: flex; align-items: center; gap: 6px;
   font-size: 10.5px; color: var(--ink-3); font-weight: 700; letter-spacing: .10em; text-transform: uppercase;
-  margin: 18px 8px 6px;
+  margin: 18px 8px 6px; max-height: 44px; white-space: nowrap;
 }
 .gstep {
   min-width: 17px; height: 17px; padding: 0 4px; border-radius: 5px; display: grid; place-items: center;
   background: var(--fill-2); color: var(--ink-3); font-size: 9.5px; font-weight: 750;
   border: 1px solid var(--line-soft);
 }
-.navgroup-rail { height: 1px; background: var(--line-soft); margin: 10px 8px; }
+.navgroup-rail {
+  flex-shrink: 0;
+  height: 0; opacity: 0; margin: 0 8px; background: var(--line-soft);
+  transition: height .24s var(--ease-side), margin .28s var(--ease-side), opacity .18s ease;
+}
+.side.rail .navgroup-rail { height: 1px; opacity: 1; margin: 9px 8px; }
 .nav-home { margin-bottom: 2px; }
-.nav-divider { height: 1px; background: var(--line-soft); margin: 8px 8px 10px; }
+.nav-divider {
+  flex-shrink: 0;
+  height: 1px; background: var(--line-soft); margin: 8px 8px 10px; opacity: 1;
+  transition: margin .28s var(--ease-side), opacity .22s ease;
+}
+.side.rail .nav-divider { margin: 6px 8px; opacity: .75; }
 .navitem {
-  position: relative; display: flex; align-items: center; gap: 10px;
+  flex-shrink: 0;
+  position: relative; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
   padding: 5px 9px; border-radius: 11px; color: var(--ink-2); min-height: 36px;
   font-size: 13.5px; font-weight: 500; text-decoration: none;
-  border: 1px solid transparent;
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease), box-shadow var(--dur) var(--ease);
+  border: 1px solid transparent; overflow: hidden;
+  transition:
+    padding .32s var(--ease-side),
+    gap .32s var(--ease-side),
+    background var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur) var(--ease);
 }
 .tile {
   width: 27px; height: 27px; border-radius: 9px; flex-shrink: 0;
@@ -725,12 +874,12 @@ onMounted(async () => {
   border-radius: 99px; padding: 1px 7px; font-weight: 700;
   border: 1px solid rgba(52, 211, 153, .16);
 }
-.side.rail .navitem { justify-content: center; padding: 7px 0; }
-.side.rail .navitem .ni { font-size: 17px; }
-.navhint { font-size: 12px; color: var(--ink-3); line-height: 1.55; padding: 8px 10px; }
+.side.rail .navitem { padding: 5px 12px; gap: 0; }
+.side.rail .navitem .ni { font-size: 16px; }
+.navhint { font-size: 12px; color: var(--ink-3); line-height: 1.55; padding: 8px 10px; max-height: 80px; }
 
 .flowcard {
-  margin-top: 14px; padding: 10px; border-radius: var(--r-md);
+  margin-top: 14px; padding: 10px; border-radius: var(--r-md); max-height: 76px;
   background: var(--brand-grad-soft);
   border: 1px solid rgba(52, 211, 153, .16);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
@@ -926,6 +1075,7 @@ onMounted(async () => {
   min-width: 0;
 }
 .td-pill {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1031,7 +1181,7 @@ onMounted(async () => {
   scroll-behavior: smooth;
 }
 .main > * { width: 100%; }
-.nav-head-bar { display: flex; align-items: center; justify-content: space-between; margin: 4px 4px 8px; padding: 0; }
+.nav-head-bar { display: flex; align-items: center; justify-content: space-between; margin: 4px 4px 8px; padding: 0; max-height: 36px; white-space: nowrap; }
 .nav-head-label {
   display: inline-flex; align-items: center; gap: 6px;
   font-size: 10.5px; font-weight: 750; color: var(--ink-3); letter-spacing: .10em; text-transform: uppercase;
@@ -1048,12 +1198,22 @@ onMounted(async () => {
 .nav-toggle-all-btn:hover { border-color: rgba(52, 211, 153, .4); color: var(--brand-ink); background: var(--brand-soft); transform: translateY(-1px); }
 
 .navgroup-toggle {
+  flex-shrink: 0; min-height: 38px; box-sizing: border-box;
   cursor: pointer; user-select: none; display: flex; align-items: center; gap: 9px;
   margin: 6px 0 3px !important; padding: 7px 10px !important; border-radius: 12px;
   font-size: 12.5px !important; font-weight: 700 !important; color: var(--ink) !important;
   border: 1px solid transparent;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .32);
-  transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur) var(--ease), filter var(--dur-fast) var(--ease);
+  transition:
+    opacity .22s ease .04s,
+    max-height .32s var(--ease-side),
+    min-height .32s var(--ease-side),
+    margin .32s var(--ease-side),
+    padding .32s var(--ease-side),
+    transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur) var(--ease),
+    filter var(--dur-fast) var(--ease),
+    border-color .22s ease;
 }
 .navgroup-toggle:hover {
   transform: translateY(-1px); filter: saturate(1.15);
@@ -1097,4 +1257,10 @@ onMounted(async () => {
   flex-shrink: 0 !important;
 }
 /* 保持全局等比例缩放，不在窄窗口破坏原有桌面布局 */
+@media (prefers-reduced-motion: reduce) {
+  .side, .brandrow, .side-fade, .side-collapse-y, .raildot, .navitem, .navgroup-toggle, .navgroup-rail, .nav-divider {
+    transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
 </style>

@@ -97,17 +97,71 @@ def change_status_view(request, defect_id: int):
     return ok({"id": defect.id, "status": defect.status, "version": defect.current_version})
 
 
+@csrf_exempt
 def list_project_defects(request, project_id: int):
     from apps.projects.models import Project
     project = get_object_or_404(Project, id=project_id)
+    if request.method == "POST":
+        from .services import _next_code
+        from apps.core.module_views import normalize_module
+        data = parse_body(request)
+        title = (data.get("title") or "").strip()
+        if not title:
+            return fail("title 必填")
+        severity = str(data.get("severity") or "major").lower()
+        if severity not in ("blocker", "critical", "major", "minor"):
+            severity = "major"
+        operator = current_operator(request)
+        defect = Defect.objects.create(
+            project=project,
+            code=_next_code(project),
+            title=title,
+            module=normalize_module(data.get("module", "")),
+            severity=severity,
+            source="manual",
+            status="new",
+            reporter=operator,
+            current_version=1,
+        )
+        steps = data.get("reproduce_steps") or []
+        if isinstance(steps, str):
+            steps = [line.strip() for line in steps.splitlines() if line.strip()]
+        DefectVersion.objects.create(
+            defect=defect,
+            version_no=1,
+            description=(data.get("description") or title).strip(),
+            reproduce_steps=steps,
+            status_snapshot="new",
+            change_note="手工提交缺陷",
+            created_by=operator,
+        )
+        log_audit(operator, "defect.create", "defect", defect.id,
+                  {"project_id": project.id, "code": defect.code, "severity": severity})
+        return ok({"id": defect.id, "code": defect.code, "status": defect.status}, status=201)
+
     # 分页：?limit=&offset=（默认 50 条），select_related 消掉关联用户/迭代的 N+1
     qs = (project.defects
           .select_related("assignee", "reporter", "iteration_found", "iteration_fixed")
           .order_by("code"))
     page = paginate(qs, request)
-    rows = [{"id": d.id, "code": d.code, "title": d.title, "status": d.status,
-             "severity": d.severity, "assignee_id": d.assignee_id}
-            for d in page["rows"]]
+    rows = [{
+        "id": d.id,
+        "code": d.code,
+        "title": d.title,
+        "module": d.module or "",
+        "status": d.status,
+        "severity": d.severity,
+        "source": d.source,
+        "current_version": d.current_version,
+        "assignee_id": d.assignee_id,
+        "assignee": d.assignee.username if d.assignee else "",
+        "reporter": d.reporter.username if d.reporter else "",
+        "iteration_found": d.iteration_found.name if d.iteration_found else "",
+        "external_system": d.external_system or "",
+        "external_id": d.external_id or "",
+        "has_ai_triage": bool(d.ai_triage),
+        "updated_at": d.updated_at.isoformat() if d.updated_at else "",
+    } for d in page["rows"]]
     return ok({"defects": rows, "total": page["total"], "limit": page["limit"],
                "offset": page["offset"], "has_more": page["has_more"]})
 

@@ -26,14 +26,19 @@ API_LITERAL = re.compile(r"[\x60'\"](/(?:api|v\d+)/[^\x60'\"\s]+)[\x60'\"]")
 
 
 def project_source(project) -> dict:
-    """项目当前的被测源码目录与运行地址：最近一次逆向任务 > 项目知识库 > 最近流水线。"""
+    """项目当前的被测源码目录与运行地址：最近一次逆向任务 > 本地仓库源 > 项目知识库 > 最近流水线。"""
     from apps.pipeline.models import PipelineRun
     from .models import RequirementReverseJob
+    from .repo_sources import validate_local_path
 
     code_path = base_url = ""
     job = RequirementReverseJob.objects.filter(project=project).order_by("-id").first()
     if job:
         code_path, base_url = job.code_path, job.base_url
+    if not code_path:
+        source = project.code_sources.filter(enabled=True, source_type="local").first()
+        root = validate_local_path(source.local_path, source.subpath)[0] if source else None
+        code_path = str(root or "")
     if not code_path:
         snap = knowledge.latest(project)
         code_path = str(((snap.sources if snap else None) or {}).get("code_path") or "")

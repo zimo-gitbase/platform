@@ -260,6 +260,7 @@ def create_requirements_batch(
     document=None,
 ) -> dict[str, Any]:
     """落库模块化需求规格书全文与逐功能点需求；内容过浅会整体拒绝，要求重写后重试。"""
+    from apps.core.module_views import normalize_module
     from apps.projects.models import Project
     from apps.requirements_mgmt.models import Requirement, RequirementDocument, RequirementVersion, RequirementEvidence
 
@@ -289,7 +290,7 @@ def create_requirements_batch(
     )
     created: list[dict[str, Any]] = []
     for item in requirements:
-        module = str(item.get("module") or "").strip()
+        module = normalize_module(item.get("module"))
         title = str(item.get("title") or "").strip()
         full_title = f"[{module}] {title}" if module and not title.startswith("[") else title
         content = str(item.get("content") or "").strip()
@@ -317,6 +318,7 @@ def create_requirements_batch(
             project=project,
             code=code,
             title=full_title[:300],
+            module=module,
             current_version=1,
             status="active",
         )
@@ -379,13 +381,18 @@ def create_testcases_batch(project_id: int, cases: list[dict[str, Any]]) -> dict
         prio = str(item.get("priority") or "P1").upper()
         if prio not in valid_prios:
             prio = "P2"
+        from apps.core.module_views import normalize_module
         tags = item.get("tags") if isinstance(item.get("tags"), list) else []
-        module = str(item.get("module") or "").strip()
+        module = normalize_module(item.get("module"))
         if module and module not in tags:
             tags = [module, *tags]
         steps = item.get("steps") if isinstance(item.get("steps"), list) else []
         preconditions = str(item.get("preconditions") or "").strip()
         test_data = item.get("test_data") if isinstance(item.get("test_data"), dict) else {}
+
+        req_code = str(item.get("requirement_code") or "").strip()
+        req = Requirement.objects.filter(project=project, code=req_code).first() if req_code else None
+        resolved_module = module or (req.module if req else "")
 
         code = _next_code(TestCase.objects.filter(project=project), "TC")
         tc = TestCase.objects.create(
@@ -393,6 +400,7 @@ def create_testcases_batch(project_id: int, cases: list[dict[str, Any]]) -> dict
             code=code,
             title=title[:300],
             kind=kind,
+            module=resolved_module,
             current_version=1,
             status="active",
             priority=prio,
@@ -409,20 +417,17 @@ def create_testcases_batch(project_id: int, cases: list[dict[str, Any]]) -> dict
             source="ai_generated",
         )
 
-        req_code = str(item.get("requirement_code") or "").strip()
-        if req_code:
-            req = Requirement.objects.filter(project=project, code=req_code).first()
-            if req:
-                RequirementCaseLink.objects.get_or_create(
-                    requirement=req,
-                    requirement_version=req.current_version,
-                    testcase=tc,
-                    testcase_version=tc.current_version,
-                    defaults={"link_type": "verify"},
-                )
-                linked_count += 1
+        if req:
+            RequirementCaseLink.objects.get_or_create(
+                requirement=req,
+                requirement_version=req.current_version,
+                testcase=tc,
+                testcase_version=tc.current_version,
+                defaults={"link_type": "verify"},
+            )
+            linked_count += 1
 
-        created.append({"id": tc.id, "code": tc.code, "title": tc.title, "kind": tc.kind, "requirement_code": req_code})
+        created.append({"id": tc.id, "code": tc.code, "title": tc.title, "kind": tc.kind, "module": resolved_module, "requirement_code": req_code})
 
     return {
         "ok": True,
@@ -936,9 +941,6 @@ def review_requirement_spec(project_id: int, requirement_ids: list[int] | None =
     if not requirements.exists():
         return {"ok": True, "issues": [], "message": "没有待复核的需求"}
 
-    # 获取项目代码库路径（统一入口）
-    base_dir = _project_base_dir(project)
-
     all_issues = []
 
     for requirement in requirements:
@@ -962,17 +964,19 @@ def review_requirement_spec(project_id: int, requirement_ids: list[int] | None =
             )
             all_issues.append(_issue_to_dict(issue))
         else:
-            # 验证证据链文件是否存在
+            from apps.requirements_mgmt.repo_sources import resolve_evidence_file
+            non_file_types = {"runtime_state", "runtime_api", "openapi", "legacy_blackbox"}
+            # 验证证据链有效性（运行时/黑盒证据跳过本地文件检查，避免误报）
             for evidence in evidences:
-                if _is_url(evidence.file_path):
+                ev_type = getattr(evidence, "source_type", "code_ast")
+                if ev_type in non_file_types or str(evidence.file_path or "").startswith(("blackbox:", "runtime:", "openapi:", "http://", "https://")):
                     continue
-                file_path = Path(base_dir) / evidence.file_path
-                if not base_dir or not file_path.exists():
+                file_path = resolve_evidence_file(project, evidence.file_path, getattr(evidence, "repo_role", ""))
+                if file_path is None:
                     issue = RequirementReviewIssue.objects.create(
                         requirement=requirement,
                         category="no_evidence",
-                        description=(f"证据文件不存在：{evidence.file_path}" if base_dir
-                                     else f"证据文件不存在或无法核对（未配置被测源码目录）：{evidence.file_path}"),
+                        description=f"证据文件不存在：{evidence.file_path}（请确认已配置被测源码目录）",
                         code_location=evidence.file_path,
                         fix_suggestion="更新证据链为有效的文件路径",
                     )
@@ -980,7 +984,7 @@ def review_requirement_spec(project_id: int, requirement_ids: list[int] | None =
                 elif evidence.line_number:
                     # 验证行号是否有效
                     try:
-                        content = file_path.read_text(encoding="utf-8")
+                        content = file_path.read_text(encoding="utf-8", errors="replace")
                         lines = content.splitlines()
                         if evidence.line_number > len(lines):
                             issue = RequirementReviewIssue.objects.create(
@@ -1152,6 +1156,7 @@ def store_evidences(version, evidences: list, confidence: str) -> int:
             RequirementEvidence.objects.create(
                 requirement_version=version,
                 file_path=file_path,
+                source_type="runtime_state" if _is_url(file_path) else "code_ast",
                 line_number=evidence.get("line_number"),
                 snippet=str(evidence.get("snippet", ""))[:1000],
                 confidence=confidence,
@@ -1207,9 +1212,8 @@ def detect_requirement_drift(project_id: int, requirement_ids: list[int] | None 
         return {"ok": True, "alerts": [], "message": "没有可检测的需求"}
 
     base_dir = _project_base_dir(project)
-    if not base_dir:
+    if not base_dir and not project.code_sources.filter(enabled=True).exists():
         return {"ok": False, "error": NO_SOURCE_ERROR}
-    base = Path(base_dir)
     alerts: list[dict[str, Any]] = []
     checked = 0
 
@@ -1217,28 +1221,40 @@ def detect_requirement_drift(project_id: int, requirement_ids: list[int] | None 
         version = requirement.versions.filter(version_no=requirement.current_version).first()
         if not version:
             continue
+        from apps.requirements_mgmt.repo_sources import resolve_evidence_file
+        non_file_types = {"runtime_state", "runtime_api", "openapi", "legacy_blackbox"}
         for evidence in RequirementEvidence.objects.filter(requirement_version=version):
-            if not evidence.content_hash or _is_url(evidence.file_path):
+            if not evidence.content_hash:
                 continue  # 老证据没有基线哈希，跳过
+            ev_type = getattr(evidence, "source_type", "code_ast")
+            if ev_type in non_file_types or str(evidence.file_path or "").startswith(("blackbox:", "runtime:", "openapi:", "http://", "https://")):
+                continue
             checked += 1
-            target = (base / evidence.file_path).resolve()
+            target = resolve_evidence_file(project, evidence.file_path, getattr(evidence, "repo_role", ""))
             drift_type = ""
             new_hash = ""
             description = ""
 
-            if not target.exists() or not target.is_file():
+            if target is None or not target.exists() or not target.is_file():
                 drift_type = "file_missing"
                 description = f"证据文件已删除：{evidence.file_path}，需求可能已过时"
             else:
-                new_hash = _file_content_hash(evidence.file_path, evidence.line_number, base_dir)
+                try:
+                    file_text = target.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    file_text = ""
+                if evidence.line_number:
+                    lines = file_text.splitlines()
+                    if 1 <= int(evidence.line_number) <= len(lines):
+                        payload = lines[int(evidence.line_number) - 1].strip()
+                    else:
+                        payload = file_text
+                else:
+                    payload = file_text
+                new_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest() if file_text else ""
                 if new_hash and new_hash != evidence.content_hash:
                     # 判断是否只是行号偏移：片段仍在文件中其它行
                     snippet = (evidence.snippet or "").strip()
-                    try:
-                        file_text = target.read_text(encoding="utf-8", errors="replace")
-                    except OSError:
-                        # 文件存在但不可读（权限/占用）：按内容已变更处理，不中断整批检测
-                        file_text = ""
                     if snippet and snippet in file_text:
                         drift_type = "line_shifted"
                         description = f"证据代码行号已偏移（{evidence.file_path}:{evidence.line_number}），内容仍在文件中"

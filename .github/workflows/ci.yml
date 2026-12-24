@@ -110,11 +110,60 @@ jobs:
       - name: Build
         run: npm run build
 
+  runner-browser:
+    name: runner (Chromium browser invariants & E2E)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: runner
+    env:
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: runner/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install pinned Chromium binary
+        run: npx playwright install --with-deps chromium
+
+      - name: Build runner
+        run: npm run build
+
+      - name: Run 6 browser invariants suite
+        run: npm run test:browser
+
+      - name: Run crash process cleanup verification
+        run: npm run test:crash
+
+      - name: Run failure injection & trace/screenshot/video check
+        run: npm run test:failure-injection
+
+      - name: Run runner HTTP service selftest
+        run: npm run selftest
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: runner/test-results/
+          retention-days: 7
+
   ci-status:
     name: ci-status
-    # 单一汇总检查：三条流水线全绿才算通过，任何一条失败整体失败
+    # 单一汇总检查：四条流水线全绿才算通过，任何一条失败整体失败
     runs-on: ubuntu-latest
-    needs: [backend, frontend, api]
+    needs: [backend, frontend, api, runner-browser]
     if: always()
     steps:
       - name: Fail unless every job succeeded
@@ -122,9 +171,11 @@ jobs:
           echo "backend=${{ needs.backend.result }}"
           echo "frontend=${{ needs.frontend.result }}"
           echo "api=${{ needs.api.result }}"
+          echo "runner-browser=${{ needs.runner-browser.result }}"
           if [ "${{ needs.backend.result }}" != "success" ] \
             || [ "${{ needs.frontend.result }}" != "success" ] \
-            || [ "${{ needs.api.result }}" != "success" ]; then
+            || [ "${{ needs.api.result }}" != "success" ] \
+            || [ "${{ needs.runner-browser.result }}" != "success" ]; then
             echo "::error::CI failed: at least one job did not succeed"
             exit 1
           fi

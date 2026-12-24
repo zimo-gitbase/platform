@@ -15,6 +15,7 @@ from django.db import close_old_connections, transaction
 from django.utils import timezone
 
 from apps.core import llm
+from apps.core.module_views import normalize_module
 
 from . import reverse_scan as scan
 from .models import Requirement, RequirementReverseJob
@@ -332,7 +333,7 @@ def _persist(job: RequirementReverseJob, requirements: list[dict], document: str
             project=job.project, title=f"逆向需求规格说明书 {timezone.localtime():%Y-%m-%d %H:%M}",
             content=document, version_label="v1-reverse")
         for r in requirements:
-            old = existing.get(_norm_title(f"[{r['module']}] {r['title']}")) or existing.get(_norm_title(r["title"]))
+            old = existing.get(_norm_title(f"[{normalize_module(r['module'])}] {r['title']}")) or existing.get(_norm_title(r["title"]))
             if not old:
                 fresh.append(r)
             elif not job.upgrade_existing:

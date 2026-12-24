@@ -1,1 +1,26 @@
-{"dependencies":{"@axe-core/playwright":"^4.14.0","@playwright/test":"^1.57.0"},"description":"全自动智能测试平台的 TypeScript 执行服务：通过 HTTP 接收 Playwright Test 用例并执行，返回结果、trace 与报告。","devDependencies":{"@types/node":"^24.0.0","typescript":"^5.9.0"},"main":"dist/server.js","name":"platform-runner","private":true,"scripts":{"build":"tsc && tsc -p tsconfig.templates.json","selftest":"node scripts/selftest.mjs","start":"node dist/server.js"},"version":"0.1.0"}
+{
+  "name": "platform-runner",
+  "version": "0.2.0",
+  "private": true,
+  "description": "全自动智能测试平台的 TypeScript 执行服务与真实 Chromium 测试浏览器核心层。",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc && tsc -p tsconfig.templates.json",
+    "start": "node dist/server.js",
+    "selftest": "node scripts/selftest.mjs",
+    "test:browser": "npx playwright test --config=playwright.browser.config.ts",
+    "test:crash": "node tests/crash-cleanup.mjs",
+    "test:failure-injection": "node scripts/verify-failure-injection.mjs",
+    "test:platform": "npx playwright test --config=playwright.platform.config.ts",
+    "demo": "node scripts/run-demo.mjs",
+    "verify:10x": "node scripts/verify-stability.mjs"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

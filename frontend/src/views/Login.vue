@@ -35,20 +35,25 @@
           <button class="langbtn" :class="{ on: lang === 'en' }" @click="setLang('en')">EN</button>
         </div>
         <div class="fc-head">
-          <h2>{{ setupMode ? t('login.setupTitle') : t('login.loginTitle') }}</h2>
-          <p class="fc-sub">{{ setupMode ? t('login.setupSub') : t('login.loginSub') }}</p>
+          <h2>{{ setupMode ? t('login.setupTitle') : (resetMode ? t('login.resetTitle') : t('login.loginTitle')) }}</h2>
+          <p class="fc-sub">{{ setupMode ? t('login.setupSub') : (resetMode ? t('login.resetSub') : t('login.loginSub')) }}</p>
         </div>
 
         <el-form label-position="top" @submit.prevent>
           <el-form-item :label="t('login.username')">
             <el-input v-model="username" size="large" :placeholder="t('login.usernamePh')" autocomplete="username" @keyup.enter="submit" />
           </el-form-item>
-          <el-form-item :label="t('login.password')">
+          <el-form-item :label="resetMode ? t('login.newPassword') : t('login.password')">
             <el-input v-model="password" size="large" type="password" show-password :placeholder="t('login.passwordPh')"
-                      autocomplete="current-password" @keyup.enter="submit" />
+                      :autocomplete="resetMode ? 'new-password' : 'current-password'" @keyup.enter="submit" />
           </el-form-item>
-          <button class="submit" :class="{ busy }" :disabled="busy" @click="submit">
-            <span v-if="!busy">{{ setupMode ? t('login.submitSetup') : t('login.submitLogin') }}</span>
+          <div v-if="!setupMode" class="fc-aux">
+            <button type="button" class="linkbtn" @click="toggleResetMode">
+              {{ resetMode ? t('login.backToLogin') : t('login.forgot') }}
+            </button>
+          </div>
+          <button type="button" class="submit" :class="{ busy }" :disabled="busy" @click="submit">
+            <span v-if="!busy">{{ setupMode ? t('login.submitSetup') : (resetMode ? t('login.submitReset') : t('login.submitLogin')) }}</span>
             <span v-else class="spin"></span>
           </button>
         </el-form>
@@ -63,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, saveSession } from '../api'
 import { t, lang, setLang } from '../i18n'
@@ -71,22 +76,40 @@ import { CircleCheckFilled, WarningFilled, Check } from '@element-plus/icons-vue
 
 const router = useRouter()
 const username = ref(''); const password = ref('')
-const setupMode = ref(false); const busy = ref(false); const err = ref('')
+const setupMode = ref(false); const resetMode = ref(false); const busy = ref(false); const err = ref('')
 // 三条卖点跟着语言走：computed 里调 t()，切换语言即时生效
 const features = computed(() => [t('login.f1'), t('login.f2'), t('login.f3')])
+let prevHtmlOverflow = ''
+let prevBodyOverflow = ''
 onMounted(async () => {
+  prevHtmlOverflow = document.documentElement.style.overflow
+  prevBodyOverflow = document.body.style.overflow
+  document.documentElement.style.overflow = 'hidden'
+  document.body.style.overflow = 'hidden'
   try {
     const me = await api.authMe()
     setupMode.value = !!me.setup_needed
     if (!me.auth_required && !me.setup_needed) router.replace('/')
   } catch { /* 后端未连接时留在登录页显示错误 */ }
 })
+onBeforeUnmount(() => {
+  document.documentElement.style.overflow = prevHtmlOverflow
+  document.body.style.overflow = prevBodyOverflow
+})
+function toggleResetMode() {
+  resetMode.value = !resetMode.value
+  password.value = ''
+  err.value = ''
+}
 async function submit() {
+  if (busy.value) return
   err.value = ''; busy.value = true
   try {
     const r = setupMode.value
       ? await api.authSetup(username.value || 'steven', password.value)
-      : await api.authLogin(username.value, password.value)
+      : resetMode.value
+        ? await api.authResetPassword(username.value, password.value)
+        : await api.authLogin(username.value, password.value)
     saveSession(r.token, r.username)
     router.replace('/')
   } catch (e: any) { err.value = e.message } finally { busy.value = false }
@@ -95,12 +118,15 @@ async function submit() {
 
 <style scoped>
 .loginwrap {
-  position: relative; min-height: 100vh; display: flex; align-items: stretch;
-  background: transparent; overflow: hidden;
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  display: flex; align-items: stretch;
+  background: transparent; overflow: hidden; box-sizing: border-box;
+  overscroll-behavior: none;
 }
 .hero-side {
-  flex: 1 1 60%; position: relative; overflow: hidden;
-  display: flex; align-items: center; padding: 64px 76px;
+  flex: 1 1 58%; position: relative; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  padding: 32px 60px; box-sizing: border-box;
 }
 .hero-grid {
   position: absolute; inset: 0; pointer-events: none;
@@ -182,8 +208,8 @@ async function submit() {
 
 .form-side {
   position: relative;
-  flex: 1 1 40%; display: flex; align-items: center; justify-content: center;
-  padding: 48px 44px;
+  flex: 1 1 42%; display: flex; align-items: center; justify-content: center;
+  padding: 32px 44px; box-sizing: border-box; overflow: hidden;
   background: linear-gradient(160deg, color-mix(in srgb, var(--surface) 72%, transparent), transparent 85%);
   border-left: 1px solid var(--line-soft);
 }
@@ -223,6 +249,13 @@ async function submit() {
 .fc-head { margin-bottom: 24px; }
 .fc-head h2 { font-size: 29px; font-weight: 760; letter-spacing: -.035em; margin: 0; }
 .fc-sub { font-size: 13.5px; color: var(--ink-2); margin: 7px 0 0; line-height: 1.55; }
+.fc-aux { display: flex; justify-content: flex-end; margin: -6px 0 10px; }
+.linkbtn {
+  border: none; background: transparent; padding: 2px 4px; cursor: pointer;
+  font-size: 12.5px; font-weight: 600; color: var(--brand-ink); font-family: inherit;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.linkbtn:hover { opacity: .8; text-decoration: underline; }
 .submit {
   position: relative; overflow: hidden;
   width: 100%; height: 48px; margin-top: 6px; border: none; border-radius: 14px; cursor: pointer;
@@ -247,11 +280,5 @@ async function submit() {
 }
 .fc-foot { margin-top: 22px; font-size: 11.5px; color: var(--ink-3); line-height: 1.55; }
 
-@media (max-width: 980px) {
-  .loginwrap { flex-direction: column; }
-  .hero-side { flex: 1 1 auto; padding: 48px 40px 36px; }
-  .hero-title { font-size: 40px; }
-  .hero-rings { opacity: .4; }
-  .form-side { flex: 1 1 auto; border-left: none; border-top: 1px solid var(--line-soft); padding: 36px 24px 48px; }
-}
+/* main.ts 已按 1440px 基准做全局等比例缩放，窄视口无需上下堆叠，保持双栏居中不溢出 */
 </style>

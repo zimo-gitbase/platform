@@ -1,0 +1,722 @@
+"""双源需求深度挖掘任务编排服务：仓库物化 → 白盒图谱 → 可选运行时 Playwright 双源抓取 → 交叉映证 → Louvain 聚类 → 原子需求/PRD → 幂等落库。
+
+安全与稳定性不变量：
+- 登录密码仅在当前内存调用子进程期间传递，绝不写入 RequirementMiningRun.options 或事件日志；
+- SQLite 并发写入全部走退避重试，避免后台任务与前端轮询互相锁死；
+- 幂等落库基于 (project, origin_key)，重复执行 N 次不会堆积重复需求，也不会覆盖人工编辑过的 v2+ 需求；
+- 取消标志每次关键节点回读数据库，避免内存旧值覆盖取消指令。
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from django.conf import settings
+from django.db import OperationalError, close_old_connections, connection, transaction
+from django.utils import timezone
+
+from apps.core.module_views import normalize_module
+from .cross_verify import build_cross_verification, cluster_modules
+from .models import (
+    CodebaseScanResult,
+    ProjectCodeSource,
+    Requirement,
+    RequirementClarification,
+    RequirementDocument,
+    RequirementEvidence,
+    RequirementMiningRun,
+    RequirementReviewIssue,
+    RequirementVersion,
+)
+from .prd_engine import (
+    VERIFIED_STATUSES,
+    apply_code_map_to_prd,
+    assemble_prd_markdown,
+    synthesize_requirements,
+    verify_and_review_drafts,
+)
+from .repo_sources import extract_git_insights, materialize_source
+from .static_scanner import scan_repository
+
+RUNNER_DIST_CRAWL = Path(settings.BASE_DIR).parent / "runner" / "dist" / "crawl.js"
+ELEMENTS_DIR = Path(settings.BASE_DIR) / "apps" / "elements"
+
+
+def _save_run(run: RequirementMiningRun, update_fields: list[str] | None = None) -> None:
+    for attempt in range(6):
+        try:
+            if update_fields:
+                run.save(update_fields=[*update_fields, "updated_at"])
+            else:
+                run.save()
+            return
+        except OperationalError as exc:
+            if "locked" not in str(exc) or attempt == 5:
+                raise
+            time.sleep(0.25 * (attempt + 1))
+
+
+def _record_stage(run: RequirementMiningRun, stage: str, progress: int) -> None:
+    run.refresh_from_db(fields=["cancel_requested"])
+    events = list(run.events or [])
+    events.append({"ts": timezone.now().isoformat(), "stage": stage, "progress": progress})
+    run.stage = stage[:200]
+    run.progress = max(0, min(100, int(progress)))
+    run.events = events[-120:]
+    _save_run(run, ["stage", "progress", "events"])
+
+
+def _is_cancelled(run: RequirementMiningRun) -> bool:
+    try:
+        run.refresh_from_db(fields=["cancel_requested"])
+    except Exception:
+        return False
+    return bool(run.cancel_requested)
+
+
+def _run_runtime_crawl_inline(
+    project,
+    runtime_url: str,
+    *,
+    max_pages: int = 12,
+    max_depth: int = 2,
+    username: str = "",
+    password: str = "",
+    probe_auth: bool = True,
+    timeout_seconds: int = 120,
+    cancel_check=None,
+) -> dict[str, Any]:
+    """直接调用 runner/dist/crawl.js 进行一次受控、无残留的运行时双源探索。"""
+    from apps.projects.security_scan import host_allowed
+    from apps.elements.services import upsert_page_elements, set_page_shot
+    from apps.elements.crawler import _ingest_runtime_api
+
+    out: dict[str, Any] = {
+        "ok": False,
+        "pages_done": 0,
+        "network": [],
+        "transitions": [],
+        "ax": [],
+        "runtime_errors": [],
+        "probes": [],
+        "error": "",
+    }
+    if not runtime_url:
+        return out
+    if not host_allowed(project, runtime_url):
+        out["error"] = "运行地址不在授权白名单内（本机/内网可直接抓，公网域名请先加入项目 allowed_hosts）"
+        return out
+    if not RUNNER_DIST_CRAWL.exists():
+        out["error"] = "runner/dist/crawl.js 尚未构建，请先在 runner/ 执行 npm run build"
+        return out
+
+    cfg = {
+        "start_url": runtime_url,
+        "max_pages": max(1, min(int(max_pages or 12), 40)),
+        "max_depth": max(0, min(int(max_depth or 2), 4)),
+        "probe_auth": bool(probe_auth),
+        "username": username,
+        "password": password,
+        "extract_js_source": (ELEMENTS_DIR / "extract.js").read_text(encoding="utf-8"),
+        "clickables_js_source": (ELEMENTS_DIR / "clickables.js").read_text(encoding="utf-8"),
+    }
+    cfg_path = None
+    proc = None
+    pending_shot = None
+    try:
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+            json.dump(cfg, fh, ensure_ascii=False)
+            cfg_path = fh.name
+        proc = subprocess.Popen(
+            ["node", str(RUNNER_DIST_CRAWL), cfg_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            cwd=str(RUNNER_DIST_CRAWL.parent.parent),
+        )
+        deadline = time.monotonic() + max(15, min(int(timeout_seconds or 120), 300))
+        while True:
+            if cancel_check and cancel_check():
+                proc.terminate()
+                out["error"] = "任务已取消"
+                break
+            if time.monotonic() > deadline:
+                proc.terminate()
+                out["error"] = f"运行时探索超时（{timeout_seconds}s），保留已采集数据"
+                break
+            raw = proc.stdout.readline() if proc.stdout else ""
+            if not raw:
+                if proc.poll() is not None:
+                    break
+                time.sleep(0.1)
+                continue
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            if "__network__" in ev:
+                rec = {k: v for k, v in ev.items() if k != "__network__"}
+                out["network"].append(rec)
+                try:
+                    _ingest_runtime_api(project, ev)
+                except Exception:
+                    pass
+            elif "__transition__" in ev:
+                out["transitions"].append({k: v for k, v in ev.items() if k != "__transition__"})
+            elif "__ax__" in ev:
+                out["ax"].append({k: v for k, v in ev.items() if k != "__ax__"})
+            elif "__runtime_error__" in ev:
+                out["runtime_errors"].append({k: v for k, v in ev.items() if k != "__runtime_error__"})
+            elif "__probe__" in ev:
+                out["probes"].append({k: v for k, v in ev.items() if k != "__probe__"})
+            elif "__shot__" in ev:
+                pending_shot = ev
+            elif "__visiting__" in ev:
+                pending_shot = None
+            elif "__summary__" in ev:
+                out["summary"] = ev["__summary__"]
+            elif "error" in ev:
+                out["error"] = str(ev["error"])[:240]
+            elif "url" in ev and "elements" in ev:
+                structural_key = ev.get("url", "") + "|" + json.dumps(ev.get("click_path") or [], ensure_ascii=False, sort_keys=True)
+                try:
+                    upsert_page_elements(
+                        project, ev.get("url", ""), ev.get("title", ""), ev.get("elements", []),
+                        name=ev.get("view_name", ""), page_key=structural_key,
+                        click_path=ev.get("click_path"), source="crawl",
+                    )
+                    if pending_shot:
+                        set_page_shot(project, structural_key, pending_shot.get("image", ""), pending_shot.get("vp") or [])
+                        pending_shot = None
+                except Exception:
+                    pass
+                out["pages_done"] += 1
+        try:
+            proc.wait(timeout=8)
+        except Exception:
+            proc.kill()
+        out["ok"] = out["pages_done"] > 0 or bool(out["network"])
+    except Exception as exc:
+        out["error"] = str(exc)[:240]
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    finally:
+        if cfg_path:
+            try:
+                Path(cfg_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+    return out
+
+
+def execute_mining_pipeline(
+    project,
+    run: RequirementMiningRun,
+    *,
+    runtime_url: str = "",
+    crawl_opts: dict[str, Any] | None = None,
+    use_llm: bool = False,
+    include_unconfirmed: bool = False,
+    force_refresh_repos: bool = False,
+    login_username: str = "",
+    login_password: str = "",
+) -> RequirementMiningRun:
+    """同步执行整条双源挖掘流水线（供后台线程或单元测试直接调用）。"""
+    c_opts = crawl_opts or {}
+    run.status = "running"
+    _save_run(run, ["status"])
+
+    try:
+        sources = list(ProjectCodeSource.objects.filter(project=project, enabled=True).order_by("id"))
+        if not sources and not runtime_url:
+            raise ValueError("请至少配置一个代码仓库（本地目录或 GitHub）或填写运行界面地址")
+
+        sources_meta: list[dict[str, Any]] = []
+        repo_graphs: list[dict[str, Any]] = []
+        git_insights: list[dict[str, Any]] = []
+        root_map: dict[str, Path] = {}
+
+        if sources:
+            _record_stage(run, f"阶段 1/5：正在同步并校验 {len(sources)} 个代码仓库…", 10)
+        for idx, src in enumerate(sources):
+            if _is_cancelled(run):
+                run.status = "cancelled"
+                run.finished_at = timezone.now()
+                _save_run(run, ["status", "finished_at"])
+                return run
+            root, meta = materialize_source(src, force_refresh=force_refresh_repos)
+            sources_meta.append(meta)
+            if root is None:
+                continue
+            root_map[src.role] = root
+            root_map.setdefault("fullstack", root)
+            _record_stage(
+                run,
+                f"阶段 1/5：正在用 Tree-sitter 解析 {src.name or src.role}（{src.role}）…",
+                15 + int(20 * (idx + 1) / max(1, len(sources))),
+            )
+            graph = scan_repository(root, role=src.role, source_name=src.name or src.role)
+            repo_graphs.append(graph)
+            git_root = Path(meta["git_root"]) if meta.get("git_root") else root
+            git_insights.append(extract_git_insights(root, git_root=git_root))
+
+            CodebaseScanResult.objects.create(
+                project=project,
+                scan_type="route",
+                inventory={r["file_path"]: [f"{r['method']} {r['path']}"] for r in graph["backend_routes"][:200]},
+                summary=(
+                    f"[{src.role}] 多栈静态图谱：{graph['scanned_files']} 文件，"
+                    f"{len(graph['backend_routes'])} 后端路由，{len(graph['frontend_calls'])} 前端调用，"
+                    f"{len(graph['db_models'])} 数据模型"
+                ),
+            )
+
+        if sources and not repo_graphs and not runtime_url:
+            errs = "; ".join(m.get("error", "") for m in sources_meta if m.get("error"))
+            raise ValueError(f"所有配置的代码仓库均不可访问：{errs}")
+
+        runtime_data: dict[str, Any] = {
+            "ok": False, "pages_done": 0, "network": [], "transitions": [], "ax": [],
+            "runtime_errors": [], "probes": [], "error": "",
+        }
+        if runtime_url:
+            if _is_cancelled(run):
+                run.status = "cancelled"
+                run.finished_at = timezone.now()
+                _save_run(run, ["status", "finished_at"])
+                return run
+            _record_stage(run, f"阶段 2/5：正在用受管 Chromium 双源探索 {runtime_url}…", 42)
+            runtime_data = _run_runtime_crawl_inline(
+                project,
+                runtime_url,
+                max_pages=int(c_opts.get("max_pages") or 12),
+                max_depth=int(c_opts.get("max_depth") or 2),
+                username=login_username,
+                password=login_password,
+                probe_auth=bool(c_opts.get("probe_auth", True)),
+                timeout_seconds=int(c_opts.get("timeout_seconds") or 120),
+                cancel_check=lambda: _is_cancelled(run),
+            )
+        else:
+            from apps.projects.models import DiscoveredApi
+            existing_rt = list(DiscoveredApi.objects.filter(project=project, source="runtime")[:120])
+            for a in existing_rt:
+                rp = a.request_params or {}
+                runtime_data["network"].append({
+                    "method": a.method,
+                    "path": a.path,
+                    "status": rp.get("status") or 200,
+                    "query_keys": rp.get("query_keys") or [],
+                    "body_keys": rp.get("body_keys") or [],
+                    "response_keys": list((a.response_fields or {}).keys()),
+                    "action_label": rp.get("action_label") or "",
+                })
+
+        if _is_cancelled(run):
+            run.status = "cancelled"
+            run.finished_at = timezone.now()
+            _save_run(run, ["status", "finished_at"])
+            return run
+
+        _record_stage(run, "阶段 3/5：正在执行前后端与运行时交叉映证…", 62)
+        cross_report = build_cross_verification(repo_graphs, runtime_data)
+
+        _record_stage(run, "阶段 3/5：正在执行 NetworkX Louvain 功能模块聚类…", 72)
+        modules = cluster_modules(repo_graphs, cross_report, runtime_data, git_insights)
+
+        _record_stage(run, "阶段 4/5：正在按业务模块生成标准产品需求并执行接地核验…", 82)
+        drafts, mode = synthesize_requirements(
+            modules, repo_graphs, root_map, use_llm=use_llm, include_unconfirmed=include_unconfirmed,
+        )
+        review_summary = verify_and_review_drafts(drafts, cross_report, root_map)
+
+        _record_stage(run, "阶段 5/5：正在组装标准产品 PRD 文档…", 92)
+        prd_md = assemble_prd_markdown(
+            project.name,
+            sources_meta,
+            runtime_url,
+            repo_graphs,
+            cross_report,
+            modules,
+            drafts,
+            review_summary,
+            git_insights,
+            runtime_data=runtime_data,
+            mode=mode,
+            include_unconfirmed=include_unconfirmed,
+        )
+
+        langs: dict[str, int] = {}
+        fws: set[str] = set()
+        plats: set[str] = set()
+        for g in repo_graphs:
+            for k, v in (g.get("languages") or {}).items():
+                langs[k] = langs.get(k, 0) + v
+            fws.update(g.get("frameworks") or [])
+            plats.update(g.get("platforms") or [])
+
+        run.source_snapshot = sources_meta
+        run.stack_profile = {
+            "languages": dict(sorted(langs.items(), key=lambda x: -x[1])[:12]),
+            "frameworks": sorted(fws),
+            "platforms": sorted(plats),
+            "mode": mode,
+        }
+        run.stats = {
+            "scanned_files": sum(int(g.get("scanned_files") or 0) for g in repo_graphs),
+            "backend_routes": sum(len(g.get("backend_routes") or []) for g in repo_graphs),
+            "frontend_calls": sum(len(g.get("frontend_calls") or []) for g in repo_graphs),
+            "db_models": sum(len(g.get("db_models") or []) for g in repo_graphs),
+            "tests": sum(len(g.get("tests") or []) for g in repo_graphs),
+            "runtime_pages": runtime_data.get("pages_done", 0),
+            "runtime_network": len(runtime_data.get("network") or []),
+            "runtime_transitions": len(runtime_data.get("transitions") or []),
+            "runtime_errors": len(runtime_data.get("runtime_errors") or []),
+            "runtime_note": runtime_data.get("error") or "",
+            "modules_count": len(modules),
+            "draft_requirements_count": len(drafts),
+            "review_issues_count": review_summary.get("total_issues", 0),
+            "alignment_rate": (cross_report.get("summary") or {}).get("alignment_rate", 0.0),
+            "prd_chars": len(prd_md),
+        }
+        run.cross_verify_report = cross_report
+        run.module_tree = [
+            {
+                "module": m["module"],
+                "file_count": m["file_count"],
+                "endpoint_count": m["endpoint_count"],
+                "table_count": m["table_count"],
+                "ui_labels": m.get("ui_labels") or [],
+            }
+            for m in modules
+        ]
+        run.draft_requirements = drafts
+        run.review_summary = review_summary
+        run.prd_markdown = prd_md
+        run.status = "done"
+        run.stage = "挖掘完成，可预览交叉映证矩阵、下载 PRD 或一键幂等入库"
+        run.progress = 100
+        run.finished_at = timezone.now()
+        _save_run(run)
+        return run
+    except Exception as exc:
+        run.status = "error"
+        run.error = str(exc)[:600]
+        run.stage = f"挖掘失败：{str(exc)[:120]}"
+        run.finished_at = timezone.now()
+        _save_run(run, ["status", "error", "stage", "finished_at"])
+        return run
+
+
+def start_mining_run_async(
+    project,
+    *,
+    user=None,
+    runtime_url: str = "",
+    crawl_opts: dict[str, Any] | None = None,
+    use_llm: bool = False,
+    include_unconfirmed: bool = False,
+    force_refresh_repos: bool = False,
+    login_username: str = "",
+    login_password: str = "",
+) -> RequirementMiningRun:
+    """创建挖掘任务并在后台线程执行（密码绝不落库）。"""
+    safe_opts = {
+        "runtime_url": (runtime_url or "").strip(),
+        "use_llm": bool(use_llm),
+        "include_unconfirmed": bool(include_unconfirmed),
+        "force_refresh_repos": bool(force_refresh_repos),
+        "max_pages": int((crawl_opts or {}).get("max_pages") or 12),
+        "max_depth": int((crawl_opts or {}).get("max_depth") or 2),
+        "probe_auth": bool((crawl_opts or {}).get("probe_auth", True)),
+        "timeout_seconds": int((crawl_opts or {}).get("timeout_seconds") or 120),
+        "has_login": bool(login_username),
+    }
+    run = RequirementMiningRun.objects.create(
+        project=project,
+        status="pending",
+        stage="任务已创建，准备启动…",
+        progress=2,
+        options=safe_opts,
+        created_by=user,
+    )
+
+    def _worker() -> None:
+        close_old_connections()
+        try:
+            fresh = RequirementMiningRun.objects.get(id=run.id)
+            execute_mining_pipeline(
+                fresh.project,
+                fresh,
+                runtime_url=safe_opts["runtime_url"],
+                crawl_opts=safe_opts,
+                use_llm=safe_opts["use_llm"],
+                include_unconfirmed=safe_opts["include_unconfirmed"],
+                force_refresh_repos=safe_opts["force_refresh_repos"],
+                login_username=login_username,
+                login_password=login_password,
+            )
+        finally:
+            connection.close()
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return run
+
+
+@transaction.atomic
+def apply_mining_run(
+    run: RequirementMiningRun,
+    *,
+    user=None,
+    selected_origin_keys: list[str] | None = None,
+    only_confirmed: bool = False,
+    archive_previous: bool = False,
+) -> dict[str, Any]:
+    """将一次挖掘产出的需求、证据、复核问题、澄清卡片与 PRD 文档幂等写入平台业务表。
+
+    不变量：
+    - 写入/匹配到的真实 Requirement.code 会通过 apply_code_map_to_prd 回填至 run.prd_markdown 与 RequirementDocument；
+    - 重复执行 N 次不会堆积重复需求或文档，也不会覆盖人工编辑过的 v2+ 需求；
+    - 若 archive_previous=True，仅将未入选的旧 active 需求标记为 archived，绝不删除记录或破坏用例/缺陷关联。
+    """
+    from .services import _next_code
+
+    if run.status != "done":
+        return {"ok": False, "error": f"任务当前状态为 {run.status}，仅已完成任务可入库"}
+
+    project = run.project
+    all_drafts = list(run.draft_requirements or [])
+    drafts = list(all_drafts)
+    if only_confirmed:
+        drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES]
+    if selected_origin_keys:
+        allow = set(selected_origin_keys)
+        drafts = [d for d in drafts if d.get("origin_key") in allow]
+
+    filtered_subset = bool(selected_origin_keys or only_confirmed)
+
+    if not drafts and not run.prd_markdown:
+        return {"ok": False, "error": "该任务无可入库需求"}
+
+    created: list[dict[str, Any]] = []
+    updated: list[dict[str, Any]] = []
+    skipped_manual: list[dict[str, Any]] = []
+    skipped_unchanged: list[dict[str, Any]] = []
+    clarifications_created = 0
+    issues_created = 0
+
+    existing_by_key = {
+        r.origin_key: r
+        for r in Requirement.objects.filter(project=project).exclude(origin_key="")
+    }
+    existing_by_mod_title = {
+        (r.module, r.title): r
+        for r in Requirement.objects.filter(project=project, status="active")
+    }
+
+    req_by_origin: dict[str, Requirement] = {}
+    code_map: dict[str, str] = {}
+    applied_req_ids: set[int] = set()
+    for d in drafts:
+        okey = str(d.get("origin_key") or "")
+        module = normalize_module(d.get("module"))
+        title = str(d.get("title") or "").strip()[:300]
+        content = str(d.get("content") or title).strip()
+        ac = str(d.get("acceptance_criteria") or "").strip()
+        conf = d.get("confidence") if d.get("confidence") in ("high", "medium", "low") else "medium"
+        if not title:
+            continue
+
+        req = existing_by_key.get(okey) if okey else None
+        if req is None:
+            req = existing_by_mod_title.get((module, title))
+
+        if req is not None:
+            latest_ver = req.versions.filter(version_no=req.current_version).first()
+            if latest_ver and latest_ver.source not in ("mined",):
+                skipped_manual.append({"code": req.code, "title": req.title})
+                req_by_origin[okey] = req
+                if okey:
+                    code_map[okey] = req.code
+                applied_req_ids.add(req.id)
+                continue
+            if latest_ver and latest_ver.content == content and latest_ver.acceptance_criteria == ac:
+                skipped_unchanged.append({"code": req.code, "title": req.title})
+                req_by_origin[okey] = req
+                if okey:
+                    code_map[okey] = req.code
+                applied_req_ids.add(req.id)
+                continue
+            new_no = req.current_version + 1
+            ver = RequirementVersion.objects.create(
+                requirement=req,
+                version_no=new_no,
+                content=content,
+                acceptance_criteria=ac,
+                change_note=f"由双源挖掘任务 #{run.id} 增量更新",
+                source="mined",
+                created_by=user,
+            )
+            req.current_version = new_no
+            req.confidence = conf
+            if not req.origin_key and okey:
+                req.origin_key = okey
+            if req.status != "active" and archive_previous:
+                req.status = "active"
+            req.save(update_fields=["current_version", "confidence", "origin_key", "status", "updated_at"])
+            updated.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
+        else:
+            code = _next_code(project)
+            req = Requirement.objects.create(
+                project=project,
+                code=code,
+                title=title,
+                module=module,
+                origin_key=okey,
+                confidence=conf,
+                owner=user,
+                current_version=1,
+                status="active",
+            )
+            ver = RequirementVersion.objects.create(
+                requirement=req,
+                version_no=1,
+                content=content,
+                acceptance_criteria=ac,
+                change_note=f"由双源需求挖掘任务 #{run.id} 生成",
+                source="mined",
+                created_by=user,
+            )
+            existing_by_key[okey] = req
+            existing_by_mod_title[(module, title)] = req
+            created.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
+
+        req_by_origin[okey] = req
+        if okey:
+            code_map[okey] = req.code
+        applied_req_ids.add(req.id)
+        for ev in (d.get("evidences") or [])[:12]:
+            RequirementEvidence.objects.create(
+                requirement_version=ver,
+                source_type=ev.get("source_type") or "code_ast",
+                repo_role=str(ev.get("repo_role") or "")[:20],
+                source_ref=str(ev.get("source_ref") or ev.get("file_path") or "")[:500],
+                file_path=str(ev.get("file_path") or "")[:500],
+                line_number=ev.get("line_number"),
+                snippet=str(ev.get("snippet") or "")[:1000],
+                confidence=ev.get("confidence") if ev.get("confidence") in ("high", "medium", "low") else conf,
+                content_hash=str(ev.get("content_hash") or "")[:64],
+            )
+        for q in (d.get("open_questions") or [])[:6]:
+            q_text = str(q).strip()[:500]
+            if q_text and not RequirementClarification.objects.filter(requirement=req, question=q_text, status="pending").exists():
+                RequirementClarification.objects.create(
+                    requirement=req,
+                    question=q_text,
+                    status="pending",
+                    asked_by=user,
+                )
+                clarifications_created += 1
+
+    archived_count = 0
+    if archive_previous and applied_req_ids:
+        archived_count = (
+            Requirement.objects
+            .filter(project=project, status="active")
+            .exclude(id__in=applied_req_ids)
+            .update(status="archived", updated_at=timezone.now())
+        )
+
+    for iss in ((run.review_summary or {}).get("issues") or []):
+        ok_key = iss.get("origin_key") or ""
+        target_req = req_by_origin.get(ok_key)
+        if not target_req:
+            continue
+        desc = str(iss.get("description") or "")[:500]
+        cat = iss.get("category") if iss.get("category") in {c[0] for c in RequirementReviewIssue.CATEGORY_CHOICES} else "scenario_gap"
+        if not RequirementReviewIssue.objects.filter(requirement=target_req, category=cat, description=desc, status="open").exists():
+            RequirementReviewIssue.objects.create(
+                requirement=target_req,
+                category=cat,
+                description=desc,
+                fix_suggestion="请结合代码/运行时交叉映证详情复核并完善验收标准",
+            )
+            issues_created += 1
+
+    effective_archived = archived_count or int((run.stats or {}).get("archived_previous_count") or 0)
+    sync_label = (
+        f"已与需求列表同步（启用 {len(applied_req_ids)} 条"
+        + (f"，归档旧需求 {effective_archived} 条" if effective_archived else "")
+        + "）"
+    )
+    synced_prd = apply_code_map_to_prd(
+        run.prd_markdown or "",
+        all_drafts,
+        code_map,
+        keep_origin_keys=set(code_map.keys()) if filtered_subset else None,
+        sync_label=sync_label,
+    )
+    run_updates: list[str] = []
+    if synced_prd and synced_prd != run.prd_markdown:
+        run.prd_markdown = synced_prd
+        run_updates.append("prd_markdown")
+
+    new_stats = dict(run.stats or {})
+    new_stats["code_map"] = code_map
+    new_stats["synced_req_count"] = len(applied_req_ids)
+    new_stats["prd_chars"] = len(synced_prd or run.prd_markdown or "")
+    if archived_count:
+        new_stats["archived_previous_count"] = archived_count
+    if new_stats != (run.stats or {}):
+        run.stats = new_stats
+        run_updates.append("stats")
+
+    doc = run.prd_document
+    if not doc and (synced_prd or run.prd_markdown):
+        doc_count = RequirementDocument.objects.filter(project=project).count() + 1
+        doc = RequirementDocument.objects.create(
+            project=project,
+            title=f"{project.name} · 双源逆向 PRD（挖掘 #{run.id}）"[:300],
+            content=synced_prd or run.prd_markdown,
+            file_ref=f"mining:{run.id}",
+            version_label=f"v{doc_count}-mined",
+        )
+        run.prd_document = doc
+        run_updates.append("prd_document")
+    elif doc and synced_prd and doc.content != synced_prd:
+        doc.content = synced_prd
+        doc.save(update_fields=["content", "updated_at"])
+
+    if run_updates:
+        run.save(update_fields=[*run_updates, "updated_at"])
+
+    return {
+        "ok": True,
+        "run_id": run.id,
+        "created_count": len(created),
+        "updated_count": len(updated),
+        "skipped_manual_count": len(skipped_manual),
+        "skipped_unchanged_count": len(skipped_unchanged),
+        "archived_count": archived_count,
+        "synced_req_count": len(applied_req_ids),
+        "code_map": code_map,
+        "clarifications_created": clarifications_created,
+        "review_issues_created": issues_created,
+        "document_id": doc.id if doc else None,
+        "document_version": doc.version_label if doc else "",
+        "created": created[:50],
+    }

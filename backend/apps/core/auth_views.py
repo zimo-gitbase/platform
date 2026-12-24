@@ -58,6 +58,43 @@ def login_view(request):
     return ok({"token": _issue_token(user), "username": user.username})
 
 @csrf_exempt
+def reset_password_view(request):
+    """忘记密码直接重置并签发新 Token（本地开发默认开启；生产可设 PLATFORM_ALLOW_PASSWORD_RESET=0 关闭）。"""
+    import os
+    from .models import AuditLog
+
+    if request.method != "POST":
+        return fail("Method not allowed", status=405)
+    if os.environ.get("PLATFORM_ALLOW_PASSWORD_RESET", "1").strip().lower() in ("0", "false", "no", "off"):
+        return fail("当前环境已关闭自助重置密码，请联系管理员", status=403)
+    data = parse_body(request)
+    username = (data.get("username") or "").strip()
+    password = data.get("password") or data.get("new_password") or ""
+    if not username:
+        return fail("请输入用户名")
+    if len(password) < 6:
+        return fail("新密码至少 6 位")
+    user = User.objects.filter(username=username).first()
+    if user is None:
+        return fail("账号不存在", status=404)
+    if not user.is_active:
+        return fail("该账号已被禁用", status=403)
+    user.set_password(password)
+    user.save(update_fields=["password"])
+    ApiToken.objects.filter(user=user).delete()
+    try:
+        AuditLog.objects.create(
+            actor=user,
+            action="password_reset",
+            object_type="user",
+            object_id=str(user.id),
+            detail={"username": user.username},
+        )
+    except Exception:
+        pass
+    return ok({"token": _issue_token(user), "username": user.username})
+
+@csrf_exempt
 def logout_view(request):
     header = request.headers.get("Authorization", "")
     if header.startswith("Bearer "):

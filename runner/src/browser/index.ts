@@ -1,0 +1,32 @@
+export {
+  CLEAN_CHROME_ARGS,
+  SESSION_FLAG_PREFIX,
+  ManagedBrowser,
+  ManagedContext,
+  browserManager,
+  buildChromiumLaunchOptions,
+  findChromiumPidsBySession,
+  forceKillSessionProcesses,
+  getPinnedPlaywrightVersion,
+  getPlaywrightChromiumUseOptions,
+  resolveChromiumExecutable,
+  resolveHeadlessMode,
+  type BrowserLaunchRequest,
+  type ContextCreateOptions,
+  type FailureArtifacts,
+  type ResolvedChromiumInfo,
+  type RouteMockRule,
+} from './lifecycle';
+
+export {
+  AmbiguousElementError,
+  ElementNotFoundError,
+  SmartPage,
+  describeTarget,
+  smartPage,
+  type ElementSummary,
+  type LocateOptions,
+  type LocatorStrategy,
+  type StructuredTarget,
+  type TargetSelector,
+} from './locator';
