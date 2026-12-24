@@ -38,8 +38,10 @@ def _next_code(project) -> str:
 
 @transaction.atomic
 def create_requirement(project, title: str, content: str, user=None, source: str = "manual",
-                       acceptance: str = "", iteration=None) -> Requirement:
+                       acceptance: str = "", iteration=None, module: str = "") -> Requirement:
+    from apps.core.module_views import normalize_module
     req = Requirement.objects.create(project=project, code=_next_code(project), title=title,
+                                     module=normalize_module(module),
                                      owner=user, iteration=iteration, current_version=1)
     RequirementVersion.objects.create(requirement=req, version_no=1, content=content,
                                       acceptance_criteria=acceptance, source=source, created_by=user)

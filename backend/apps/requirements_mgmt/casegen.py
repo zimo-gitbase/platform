@@ -68,7 +68,9 @@ def generate_cases_for_requirement(req, user=None, kinds: list[str] | None = Non
         if plan_info["unsupported"]:
             tags.append("平台未适配")
         case = TestCase.objects.create(project=req.project, code=_next_code(req.project),
-                                       title=norm["title"], kind=kind, maintainer=user,
+                                       title=norm["title"], kind=kind,
+                                       module=req.module or "",
+                                       maintainer=user,
                                        iteration=req.iteration, current_version=1,
                                        status="needs_review" if plan_info["unsupported"] else "draft",
                                        priority=norm["priority"], tags=tags,

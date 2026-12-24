@@ -212,6 +212,7 @@ export const api = {
   authMe: () => req('/api/auth/me'),
   authSetup: (username: string, pwd: string) => req('/api/auth/setup', { method: 'POST', body: JSON.stringify({ username, password: pwd }) }),
   authLogin: (username: string, pwd: string) => req('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password: pwd }) }),
+  authResetPassword: (username: string, pwd: string) => req('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ username, password: pwd }) }),
   authLogout: () => req('/api/auth/logout', { method: 'POST', body: '{}' }),
   authUsers: () => req('/api/auth/users'),
   createUser: (body: any) => req('/api/auth/users', { method: 'POST', body: JSON.stringify(body) }),
@@ -230,10 +231,20 @@ export const api = {
   report: (pid: number) => req(`/api/projects/${pid}/report/`),
   health: () => req('/api/health/'),
   listRequirements: (pid: number) => req(`/api/projects/${pid}/requirements/`),
+  createRequirement: (pid: number, body: { title: string; content?: string; acceptance_criteria?: string; module?: string }) =>
+    req(`/api/projects/${pid}/requirements/`, { method: 'POST', body: JSON.stringify(body) }),
+  discoverBlackboxRequirements: (pid: number, body: { dry_run?: boolean; use_llm?: boolean; sources?: string[] } = {}) =>
+    req(`/api/projects/${pid}/requirements/discover-blackbox`, { method: 'POST', body: JSON.stringify(body) }),
   listTestcases: (pid: number, params: Record<string, any> = {}) =>
     req(`/api/projects/${pid}/testcases/${toQuery(params)}`),
   listDefects: (pid: number, params: Record<string, any> = {}) =>
     req(`/api/projects/${pid}/defects/${toQuery(params)}`),
+  createDefect: (pid: number, body: { title: string; severity?: string; description?: string; reproduce_steps?: string[] | string; module?: string }) =>
+    req(`/api/projects/${pid}/defects/`, { method: 'POST', body: JSON.stringify(body) }),
+  setAssetModule: (pid: number, kind: 'requirement' | 'testcase' | 'defect', id: number, module: string) =>
+    req(`/api/projects/${pid}/set-module`, { method: 'POST', body: JSON.stringify({ kind, id, module }) }),
+  updateDefectStatus: (defectId: number, status: string, note = '') =>
+    req(`/api/defects/${defectId}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   listPipelineRuns: (pid: number) => req(`/api/projects/${pid}/pipeline-runs`),
   createPipelineRun: (pid: number, body: any) => req(`/api/projects/${pid}/pipeline-runs`, { method: 'POST', body: JSON.stringify(body) }),
   pipelineRun: (id: number) => req(`/api/pipeline-runs/${id}`),
@@ -249,4 +260,54 @@ export const api = {
   requirementDriftAlerts: (rid: number) => req(`/api/requirements/${rid}/drift-alerts`),
   requirementClarifications: (rid: number) => req(`/api/requirements/${rid}/clarifications`),
   answerClarification: (cardId: number, answer: string) => req(`/api/requirements/clarifications/${cardId}`, { method: 'PATCH', body: JSON.stringify({ answer }) }),
+  listRepoSources: (pid: number) => req(`/api/projects/${pid}/repo-sources`),
+  createRepoSource: (pid: number, body: any) => req(`/api/projects/${pid}/repo-sources`, { method: 'POST', body: JSON.stringify(body) }),
+  updateRepoSource: (pid: number, sid: number, body: any) => req(`/api/projects/${pid}/repo-sources/${sid}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteRepoSource: (pid: number, sid: number) => req(`/api/projects/${pid}/repo-sources/${sid}`, { method: 'DELETE' }),
+  testRepoSource: (pid: number, sid: number) => req(`/api/projects/${pid}/repo-sources/${sid}/test`, { method: 'POST', body: '{}' }),
+  startRequirementMining: (pid: number, body: any) => req(`/api/projects/${pid}/requirements/mine`, { method: 'POST', body: JSON.stringify(body) }),
+  listMiningRuns: (pid: number) => req(`/api/projects/${pid}/requirements/mining-runs`),
+  miningRunDetail: (runId: number) => req(`/api/requirements/mining-runs/${runId}`),
+  cancelMiningRun: (runId: number) => req(`/api/requirements/mining-runs/${runId}/cancel`, { method: 'POST', body: '{}' }),
+  applyMiningRun: (
+    runId: number,
+    opts?: string[] | { selected_origin_keys?: string[]; only_confirmed?: boolean; archive_previous?: boolean },
+  ) => {
+    const payload = Array.isArray(opts)
+      ? { selected_origin_keys: opts }
+      : (opts || {})
+    return req(`/api/requirements/mining-runs/${runId}/apply`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  },
+  listRequirementDocuments: (pid: number) => req(`/api/projects/${pid}/requirements/documents`),
+  requirementDocumentDetail: (docId: number) => req(`/api/requirements/documents/${docId}`),
+  miningRunPrd: (runId: number) => req(`/api/requirements/mining-runs/${runId}/prd`),
+}
+
+export async function downloadMiningPrd(runId: number): Promise<void> {
+  const resp = await fetch(`/api/requirements/mining-runs/${runId}/prd?download=1`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+  })
+  if (!resp.ok) throw new Error('PRD 下载失败')
+  const url = URL.createObjectURL(await resp.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `prd-run-${runId}.md`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export async function downloadRequirementDocument(docId: number): Promise<void> {
+  const resp = await fetch(`/api/requirements/documents/${docId}?download=1`, {
+    headers: { Authorization: `Bearer ${getToken()}` },
+  })
+  if (!resp.ok) throw new Error('PRD 文档下载失败')
+  const url = URL.createObjectURL(await resp.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `prd-doc-${docId}.md`
+  a.click()
+  URL.revokeObjectURL(url)
 }

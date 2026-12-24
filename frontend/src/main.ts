@@ -6,20 +6,10 @@ import 'element-plus/dist/index.css'
 import App from './App.vue'
 import './styles.css'
 import router from './router'
+import { initViewportScale } from './scale'
 
-// 全局等比例视口缩放：以 1440px 为设计基准，随窗口大小自动同比例缩小/扩大，保持原有样式与布局不变
-const DESIGN_WIDTH = 1440
-function applyGlobalViewportScale() {
-  const vw = window.innerWidth || DESIGN_WIDTH
-  const vh = window.innerHeight || 900
-  const scale = Math.max(0.35, Math.min(vw / DESIGN_WIDTH, 1.6))
-  const root = document.documentElement
-  root.style.zoom = String(scale)
-  root.style.setProperty('--ui-scale', String(scale))
-  root.style.setProperty('--app-vh', `${Math.ceil(vh / scale)}px`)
-}
-applyGlobalViewportScale()
-window.addEventListener('resize', applyGlobalViewportScale)
+// 全局等比例视口缩放：以 1440px 为基准，并与用户在「运维」页面设置的缩放倍率叠加
+initViewportScale()
 
 const app = createApp(App)
 for (const [key, component] of Object.entries(ElementPlusIconsVue)) {

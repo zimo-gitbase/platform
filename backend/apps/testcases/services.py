@@ -12,12 +12,16 @@ def _next_code(project) -> str:
 def create_testcase(project, title: str, kind: str = "api", user=None, steps=None,
                     preconditions: str = "", requirement=None, iteration=None,
                     priority: str | None = None, tags: list | None = None,
-                    subject: str = "", origin: str = "manual", status: str = "active") -> TestCase:
+                    subject: str = "", origin: str = "manual", status: str = "active",
+                    module: str = "") -> TestCase:
+    from apps.core.module_views import normalize_module
     from .standard import normalize_case
     norm = normalize_case(title, kind, steps=steps, preconditions=preconditions,
                           priority=priority, subject=subject)
+    resolved_module = normalize_module(module) or (getattr(requirement, "module", "") if requirement is not None else "")
     case = TestCase.objects.create(project=project, code=_next_code(project),
                                    title=norm["title"], kind=kind,
+                                   module=resolved_module,
                                    maintainer=user, iteration=iteration, current_version=1,
                                    status=status if status in ("draft", "active", "needs_review", "disabled") else "active",
                                    priority=norm["priority"], tags=tags or [],

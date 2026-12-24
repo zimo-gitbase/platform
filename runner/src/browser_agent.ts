@@ -1,4 +1,4 @@
-import { chromium } from "playwright";
+import { browserManager, smartPage, type TargetSelector } from "./browser";
 
 export interface BrowserAgentOptions {
   startUrl: string;
@@ -14,89 +14,104 @@ export interface BrowserStepLog {
   urlAfter: string;
   latencyMs: number;
   jsExceptions: string[];
+  error?: string;
 }
 
 export async function runAutonomousBrowserAgent(opts: BrowserAgentOptions) {
   const maxSteps = opts.maxSteps ?? 10;
   const timeoutMs = opts.timeoutMs ?? 15000;
-  const browser = await chromium.launch({ headless: true });
   const steps: BrowserStepLog[] = [];
   const visited = new Set<string>();
 
   try {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const cdp = await context.newCDPSession(page);
-    await cdp.send("Runtime.enable");
+    return await browserManager.withPage(
+      async ({ page, context }) => {
+        const sp = smartPage(page, 3000);
+        const cdp = await context.context.newCDPSession(page);
+        await cdp.send("Runtime.enable");
 
-    let stepExceptions: string[] = [];
-    cdp.on("Runtime.exceptionThrown", (ev: any) => {
-      const desc = ev?.exceptionDetails?.exception?.description || ev?.exceptionDetails?.text || "JS Exception";
-      stepExceptions.push(String(desc));
-    });
+        let stepExceptions: string[] = [];
+        cdp.on("Runtime.exceptionThrown", (ev: any) => {
+          const desc = ev?.exceptionDetails?.exception?.description || ev?.exceptionDetails?.text || "JS Exception";
+          stepExceptions.push(String(desc));
+        });
 
-    await page.goto(opts.startUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+        await page.goto(opts.startUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
 
-    for (let step = 1; step <= maxSteps; step++) {
-      stepExceptions = [];
-      const t0 = Date.now();
+        for (let step = 1; step <= maxSteps; step++) {
+          stepExceptions = [];
+          const t0 = Date.now();
 
-      // Observe: 毫秒级提取当前页面可见可交互元素
-      const candidates = await page.evaluate(() => {
-        const els = Array.from(document.querySelectorAll("button, a, input, [role='button']"));
-        return els
-          .filter((el) => {
-            const rect = el.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-          })
-          .slice(0, 30)
-          .map((el, idx) => ({
-            idx,
-            tag: el.tagName.toLowerCase(),
-            type: (el as HTMLInputElement).type || "",
-            text: (el.textContent || "").trim().slice(0, 40),
-            id: el.id || "",
-          }));
-      });
+          const candidates = await page.evaluate(() => {
+            const els = Array.from(document.querySelectorAll("button, a, input, [role='button']"));
+            return els
+              .filter((el) => {
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+              })
+              .slice(0, 30)
+              .map((el) => ({
+                tag: el.tagName.toLowerCase(),
+                type: (el as HTMLInputElement).type || "",
+                text: (el.textContent || "").trim().slice(0, 40),
+                id: el.id || "",
+                testId: el.getAttribute("data-testid") || "",
+                ariaLabel: el.getAttribute("aria-label") || "",
+              }));
+          });
 
-      const nextTarget = candidates.find((c) => !visited.has(`${c.tag}:${c.id}:${c.text}`));
-      if (!nextTarget) break;
+          const nextTarget = candidates.find(
+            (c) => (c.testId || c.id || c.ariaLabel || c.text) && !visited.has(`${c.tag}:${c.testId}:${c.id}:${c.text}`),
+          );
+          if (!nextTarget) break;
 
-      const key = `${nextTarget.tag}:${nextTarget.id}:${nextTarget.text}`;
-      visited.add(key);
+          const key = `${nextTarget.tag}:${nextTarget.testId}:${nextTarget.id}:${nextTarget.text}`;
+          visited.add(key);
 
-      let action = "click";
-      try {
-        const locator = nextTarget.id
-          ? page.locator(`#${nextTarget.id}`).first()
-          : nextTarget.text
-            ? page.getByText(nextTarget.text, { exact: false }).first()
-            : page.locator(nextTarget.tag).nth(nextTarget.idx);
+          // 严格唯一选择器构造：严禁 .first() / .nth() 静默取值，歧义时记录清晰诊断
+          const selector: TargetSelector = nextTarget.testId
+            ? { strategy: "testid", value: nextTarget.testId }
+            : nextTarget.id
+              ? { strategy: "css", value: `#${nextTarget.id}` }
+              : nextTarget.ariaLabel
+                ? { strategy: "label", value: nextTarget.ariaLabel, exact: true }
+                : { strategy: "text", value: nextTarget.text, exact: true };
 
-        if (nextTarget.tag === "input" && !["submit", "button"].includes(nextTarget.type)) {
-          action = "fill";
-          await locator.fill("test_value", { timeout: 3000 });
-        } else {
-          await locator.click({ timeout: 3000 });
+          let action = "click";
+          let stepError: string | undefined;
+          try {
+            if (nextTarget.tag === "input" && !["submit", "button"].includes(nextTarget.type)) {
+              action = "fill";
+              await sp.fill(selector, "test_value", { timeout: 3000 });
+            } else {
+              await sp.click(selector, { timeout: 3000 });
+            }
+          } catch (err: any) {
+            stepError = String(err?.message || err);
+          }
+
+          steps.push({
+            step,
+            action,
+            target: nextTarget.testId || nextTarget.id || nextTarget.ariaLabel || nextTarget.text,
+            urlAfter: page.url(),
+            latencyMs: Date.now() - t0,
+            jsExceptions: [...stepExceptions],
+            ...(stepError ? { error: stepError } : {}),
+          });
         }
-      } catch {
-        // 元素不可交互时跳过继续下一步
-      }
 
-      steps.push({
-        step,
-        action,
-        target: nextTarget.text || nextTarget.id || nextTarget.tag,
-        urlAfter: page.url(),
-        latencyMs: Date.now() - t0,
-        jsExceptions: [...stepExceptions],
-      });
-    }
-
-    return { ok: true, startUrl: opts.startUrl, totalSteps: steps.length, steps };
+        return { ok: true, startUrl: opts.startUrl, totalSteps: steps.length, steps };
+      },
+      { label: "browser-agent" },
+    );
   } catch (err: any) {
-    return { ok: false, startUrl: opts.startUrl, totalSteps: steps.length, steps, error: String(err?.message || err) };
-  } finally {
-    await browser.close();
+    return {
+      ok: false,
+      startUrl: opts.startUrl,
+      totalSteps: steps.length,
+      steps,
+      error: String(err?.message || err),
+    };
   }
 }

@@ -1,6 +1,91 @@
+# Automated Testing Platform
+
+**Give it your code, UI, requirements and environment — it runs the whole
+testing loop by itself: parse → discover → generate → execute → defects →
+report.**
+
+An open-source, full-stack platform that turns requirements into
+executable tests, runs them, files the bugs it finds, and tells you whether
+the build is shippable. Built by a solo developer (ex-software-tester) as a
+working tool for real projects, not a demo.
+
+## What it does
+
+- **Requirements → test cases → bugs, fully traceable.** Import Word / PDF /
+  text requirements; the platform splits them into items, and every
+  requirement, test case, bug and generated script is versioned. Change a
+  requirement and it runs impact analysis and regenerates the affected cases.
+- **One-click test-code generation.** Cases become runnable pytest or
+  Playwright code (Python and TypeScript), editable and debuggable online,
+  with static gates before anything is saved (must compile, must contain
+  assertions, no hard-coded waits).
+- **One-click full pipeline.** A single "🚀 Full Test" run chains eight
+  stages — environment check, case prep, codegen, execution, API fuzz,
+  security scan, performance check, chaos drills — then auto-verdicts
+  pass / conditional pass / fail and writes a full report, with an
+  **AI test-supervisor brief** (verdict, key numbers, main risks, next steps).
+- **API discovery & contract safety.** Discovers APIs from OpenAPI, source
+  or Postman; snapshots contracts and flags breaking changes by name;
+  Schemathesis fuzzing turns 5xx responses into bugs automatically.
+- **Security, five engines.** ZAP (dynamic), Semgrep (source audit),
+  OSV-Scanner (dependencies), Gitleaks (secrets), Nuclei (exposure /
+  misconfig) — deduplicated, baselined, only *new* high-severity findings
+  auto-file defects.
+- **Performance & reliability.** k6 load tests (p95 + error-rate thresholds),
+  Lighthouse budgets, Toxiproxy fault injection, flaky-test detection.
+- **Exploratory & data-driven.** Mutation / boundary / pairwise API probing,
+  schema-derived data assertions, Appium drivers (Android / iOS / Windows /
+  macOS), and a capability audit that honestly reports what the platform
+  can and cannot do for each project.
+- **Evidence-first AI assistant.** A read-only assistant answers from a
+  per-project evidence pack (open defects, recent runs, coverage gaps) and
+  refuses to answer when there is no evidence.
+
+## Architecture
+
+```
+Vue 3 + Vite frontend (:5173)
+        │ REST (token auth)
+Django 4 backend (:8000) ── SQLite (dev) / MySQL (prod)
+        ├── TypeScript Playwright runner (:8931)
+        ├── External engines: ZAP, Semgrep, OSV, Gitleaks, Nuclei, k6, Lighthouse, Toxiproxy
+        └── Local LLM via magpie proxy (optional, falls back to rules)
+```
+
+The backend is being migrated to full TypeScript (NestJS + Prisma +
+PostgreSQL) via the strangler pattern: the TS runner and crawler are done,
+the NestJS backend mirrors the Django API contract, and switching back is a
+one-line change.
+
+## Quickstart
+
+```bash
+# Production shape (MySQL + Redis + MinIO)
+docker-compose up -d
+
+# Development
+cd backend && python manage.py runserver   # :8000
+cd frontend && npm run dev                 # :5173
+cd runner && npm run dev                   # :8931
+```
+
+See `docs/` for environment setup, Appium drivers, assertion generation,
+exploratory testing, capability audit and production hardening.
+
+## Status
+
+Actively developed. The Django backend and TS runner are at parity; the
+effectiveness benchmark was measured on a real project (bili-music, 112
+historical defects). App real-device verification and external defect-system
+integrations are still in progress.
+
+---
+
+*（以下为原有中文详细手册，保持不变）*
+
 # 全自动智能测试平台 platform
 
-> 本地路径（Steven 本机 Mac）：`/Users/mac/项目/platform`（本地仓库，不建 GitHub）
+> 本地路径（Steven 本机 Mac）：`/Users/mac/projects/platform` · GitHub：https://github.com/zimo-gitbase/platform
 > 本机环境（2026-11-14 实测）：MacBook Pro（M1 Pro / arm64）· macOS 15.7.7 · Homebrew 已装（`/opt/homebrew/bin/brew`）· Docker Desktop 与 Google Chrome 已装 · Node 在 `/usr/local/bin/node`
 > 最后更新：2026-11-14
 

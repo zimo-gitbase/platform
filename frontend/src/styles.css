@@ -543,6 +543,8 @@ pre.out .bad, .out-block .bad { color: #fb7185; }
 .el-button--danger.is-plain:hover { background: color-mix(in srgb, var(--danger) 17%, transparent) !important; color: var(--danger-ink); transform: translateY(-1px); }
 .el-button--primary.is-plain { background: var(--brand-soft) !important; color: var(--brand-ink); border: 1px solid color-mix(in srgb, var(--brand) 24%, transparent) !important; box-shadow: none; }
 .el-button--primary.is-plain:hover { background: color-mix(in srgb, var(--brand) 17%, transparent) !important; transform: translateY(-1px); }
+.el-button--success.is-plain { background: var(--ok-soft, rgba(16, 185, 129, .14)) !important; color: var(--ok-ink, #6ee7b7) !important; border: 1px solid color-mix(in srgb, var(--brand) 34%, transparent) !important; box-shadow: none !important; }
+.el-button--success.is-plain:hover { background: color-mix(in srgb, var(--brand) 22%, transparent) !important; color: var(--ok-ink, #a7f3d0) !important; transform: translateY(-1px); }
 .el-button.is-text { padding: 0 9px; height: 30px; background: transparent !important; border-color: transparent !important; box-shadow: none !important; color: var(--brand-ink); }
 .el-button.is-text:hover { background: var(--brand-soft) !important; }
 .el-button.is-text.el-button--primary { color: var(--brand-ink); background: transparent !important; }

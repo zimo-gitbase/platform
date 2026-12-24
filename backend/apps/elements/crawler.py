@@ -137,6 +137,36 @@ def _finish(job: CrawlJob, status: str, message: str) -> None:
     _save_with_retry(job)
 
 
+def _ingest_runtime_api(project, payload: dict) -> None:
+    """将爬虫运行时抓包事件幂等写入 DiscoveredApi(source='runtime')，供前后端交叉映证。"""
+    import hashlib
+    from apps.projects.models import DiscoveredApi
+    method = str(payload.get("method") or "GET").upper()[:10]
+    path = str(payload.get("path") or "").strip()[:500]
+    if not path or not path.startswith("/"):
+        return
+    fp = hashlib.sha256(f"runtime|{method}|{path}".encode("utf-8")).hexdigest()[:32]
+    req_params = {
+        "query_keys": payload.get("query_keys") or [],
+        "body_keys": payload.get("body_keys") or [],
+        "action_label": str(payload.get("action_label") or "")[:120],
+        "status": payload.get("status"),
+    }
+    resp_fields = {k: "observed" for k in (payload.get("response_keys") or [])[:20] if isinstance(k, str)}
+    DiscoveredApi.objects.update_or_create(
+        project=project,
+        fingerprint=fp,
+        defaults={
+            "method": method,
+            "path": path,
+            "summary": f"运行时触发（{payload.get('action_label') or 'page'} -> HTTP {payload.get('status')}）"[:300],
+            "request_params": req_params,
+            "response_fields": resp_fields,
+            "source": "runtime",
+        },
+    )
+
+
 def _handle_payload(job: CrawlJob, project, payload: dict, state: dict) -> None:
     """处理一条爬虫事件（本地子进程与 TS 服务共用同一套入库逻辑）。
     state: {pending_shot, summary, final_error}，由调用方持有。"""
@@ -148,6 +178,25 @@ def _handle_payload(job: CrawlJob, project, payload: dict, state: dict) -> None:
         _save(job)
     elif "__shot__" in payload:
         state["pending_shot"] = payload  # 挂到紧随其后的视图 payload 上
+    elif "__network__" in payload:
+        try:
+            _db_call(lambda: _ingest_runtime_api(project, payload))
+        except Exception:
+            pass
+        _append_event(job, {"type": "network", **{k: v for k, v in payload.items() if k != "__network__"}})
+        _save(job)
+    elif "__transition__" in payload:
+        _append_event(job, {"type": "transition", **{k: v for k, v in payload.items() if k != "__transition__"}})
+        _save(job)
+    elif "__ax__" in payload:
+        _append_event(job, {"type": "ax", **{k: v for k, v in payload.items() if k != "__ax__"}})
+        _save(job)
+    elif "__runtime_error__" in payload:
+        _append_event(job, {"type": "runtime_error", **{k: v for k, v in payload.items() if k != "__runtime_error__"}})
+        _save(job)
+    elif "__probe__" in payload:
+        _append_event(job, {"type": "probe", **{k: v for k, v in payload.items() if k != "__probe__"}})
+        _save(job)
     elif "__stage__" in payload:
         _stage(job, payload["__stage__"])
     elif "__summary__" in payload:

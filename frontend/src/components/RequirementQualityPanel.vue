@@ -12,8 +12,10 @@
       <div v-else class="evlist">
         <div v-for="e in evidences" :key="e.id" class="evrow">
           <el-tag :type="confType(e.confidence)" size="small">{{ confLabel(e.confidence) }}</el-tag>
-          <code class="evloc">{{ e.file_path }}<span v-if="e.line_number">:{{ e.line_number }}</span></code>
-          <el-button link type="primary" size="small" @click="openSource(e)">
+          <el-tag v-if="e.source_type_display" size="small" effect="plain">{{ e.source_type_display }}</el-tag>
+          <el-tag v-if="e.repo_role" size="small" type="info" effect="plain">{{ e.repo_role }}</el-tag>
+          <code class="evloc">{{ e.source_ref || e.file_path }}<span v-if="!e.source_ref && e.line_number">:{{ e.line_number }}</span></code>
+          <el-button v-if="e.abs_path" link type="primary" size="small" @click="openSource(e)">
             <el-icon><Document /></el-icon>源码
           </el-button>
           <pre v-if="e.snippet" class="evsnippet">{{ e.snippet }}</pre>
@@ -108,7 +110,8 @@ function catType(c: string) {
   return ({ omission: 'warning', contradiction: 'danger', misclassification: 'warning', ui_description: 'info', scenario_gap: 'warning', no_evidence: 'danger', untestable: 'danger' } as Record<string, string>)[c] || 'info'
 }
 function openSource(e: any) {
-  const abs = e.abs_path || e.file_path
+  if (!e.abs_path) return
+  const abs = e.abs_path
   const url = e.line_number ? `vscode://file/${abs}:${e.line_number}` : `vscode://file/${abs}`
   window.open(url, '_blank')
 }

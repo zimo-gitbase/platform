@@ -1,30 +1,29 @@
 /**
- * 自动爬取执行体（独立进程运行）：Playwright 打开被测系统，自动登录后做
- * **点击驱动探索**——像真人一样逐个点击菜单、页签、按钮切换视图，每到达一个
- * 新视图就把该视图的元素单独抓成一页（视图 = 网址 + 点击路径 + 内容签名）。
+ * 自动爬取与双源运行时采集执行体（独立进程运行）：
+ * Playwright 通过唯一 browserManager 启动受管 Chromium，自动登录后执行
+ * **点击驱动探索**，同时输出：
+ * 1. 兼容元素库的既有 JSONL 事件（__visiting__ / __shot__ / __stage__ / __summary__ / 逐视图 payload）；
+ * 2. 双源需求挖掘新事件：
+ *    - __network__：UI 动作与真实后端 XHR/fetch 请求的因果关联（方法/模板路径/参数键/状态码/响应结构键，脱敏零凭据）；
+ *    - __transition__：SPA 状态流转图边（from_sig -> action -> to_sig + 触发的 API + DOM 是否变化）；
+ *    - __ax__：视图 Accessibility / ariaSnapshot 语义摘要；
+ *    - __runtime_error__：控制台错误 / 未捕获异常 / HTTP >= 400 响应；
+ *    - __probe__：可选无副作用未登录鉴权探针（仅 GET 非破坏性端点，探测 401/403）。
  *
- * 由 Django 的 Python 版 crawl_runner.py 忠实移植（迁移第二步：爬虫 TS 化），
- * 行为契约与事件协议与 Python 版完全一致，后端编排层可无感切换。
- *
- * 配置来自 argv[2] 的 JSON 文件：
- * {start_url, max_pages, max_depth(点击层数), extract_js_source, clickables_js_source,
- *  extract_js, clickables_js, username, password}
- * 源码字段（*_source）优先；否则读路径字段指向的文件。
- * 安全边界：只在同源内活动；危险动作（删除/退出/保存/提交/支付/确认等）与表单内
- * 按钮一律不点；原生弹窗自动取消；新开的标签页随手关闭。
- * 进度通过 stdout 的 JSONL 输出：__visiting__/__stage__/__summary__ 与逐视图 payload。
- *
- * 用法：node dist/crawl.js <cfg.json 路径>
+ * 严格遵守 runner/ 不变量：
+ * - 唯一浏览器启动入口：browserManager；
+ * - 禁止 .first() / .nth() 静默取值，禁止 waitForTimeout / sleep；
+ * - 仅同源活动，危险动作（删除/退出/保存/提交/支付/确认等）一律不点。
  */
 import * as fs from 'fs';
 import * as crypto from 'crypto';
-import { chromium, Page } from '@playwright/test';
+import type { Locator, Page, Request, Response } from '@playwright/test';
+import { browserManager } from './browser';
 
 const SKIP_PATH = /(logout|signout|sign-out|log-out|delete|remove|destroy|exit)/i;
 const SKIP_EXT = ['.pdf', '.zip', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico',
-  '.css', '.js', '.mp4', '.xlsx', '.docx', '.pptx'];
+  '.css', '.js', '.mp4', '.xlsx', '.docx', '.pptx', '.woff', '.woff2', '.webp', '.map'];
 const LOGIN_TEXT = /(登录|登陆|log\s*in|sign\s*in)/i;
-// 危险/无意义点击：精确匹配直接拦；短文本含这些词也拦（长菜单名如「订单管理」不受影响）
 const DANGER_EXACT = new Set(['删除', '删', '退出', '退出登录', '登出', '注销', '保存', '提交',
   '支付', '付款', '下单', '发布', '发送', '清空', '重置', '确认',
   '确定', '确认删除', '确定删除', '关闭', '取消', '返回',
@@ -32,6 +31,9 @@ const DANGER_EXACT = new Set(['删除', '删', '退出', '退出登录', '登出
   'save', 'pay', 'publish', 'send', 'reset', 'clear', 'confirm',
   'ok', 'close', 'cancel', 'back']);
 const DANGER_SUBSTR = ['删除', '退出', '注销', '登出', '支付', '清空'];
+const SKIP_PROBE_RE = /(logout|signout|delete|remove|destroy|reset|clear|warm|import|upload|pay|checkout|webhook)/i;
+const SECRET_KEY_RE = /(pass|pwd|token|secret|auth|cookie|key|session|credential|sign)/i;
+const STATIC_ASSET_RE = /\.(js|mjs|css|png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|map|mp3|mp4|webm|wav|m4a)(\?|$)/i;
 
 function isDanger(text: string): boolean {
   const t = (text || '').trim().toLowerCase();
@@ -62,12 +64,59 @@ function norm(url: string): string {
   return stripped || noFrag;
 }
 
-/** 取 href 的路径部分（等价于 Python urlparse(href).path，兼容相对地址）。 */
 function pathOf(href: string): string {
   try {
     return new URL(href).pathname;
   } catch {
     return href.split(/[?#]/)[0];
+  }
+}
+
+function normalizeApiPath(rawUrl: string): string {
+  try {
+    const u = new URL(rawUrl);
+    const segs = u.pathname.split('/').map((seg) => {
+      if (!seg) return '';
+      if (/^\d+$/.test(seg)) return '{id}';
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return '{uuid}';
+      if (/^[0-9a-f]{24,}$/i.test(seg)) return '{id}';
+      if (/^BV[0-9A-Za-z]{8,}$/.test(seg)) return '{bvid}';
+      return seg;
+    });
+    return segs.join('/').replace(/\/{2,}/g, '/') || '/';
+  } catch {
+    return rawUrl.split(/[?#]/)[0] || '/';
+  }
+}
+
+function safeKeys(obj: unknown, depth = 0): string[] {
+  if (!obj || typeof obj !== 'object' || depth > 1) return [];
+  if (Array.isArray(obj)) {
+    return obj.length > 0 ? safeKeys(obj[0], depth + 1) : [];
+  }
+  const out: string[] = [];
+  for (const k of Object.keys(obj as Record<string, unknown>)) {
+    if (SECRET_KEY_RE.test(k)) {
+      out.push(`${k}[redacted]`);
+    } else {
+      out.push(k);
+    }
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+function extractBodyKeys(req: Request): string[] {
+  const raw = req.postData();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return safeKeys(parsed);
+  } catch {
+    if (raw.includes('=')) {
+      return raw.split('&').map((p) => p.split('=')[0]).filter(Boolean).slice(0, 15);
+    }
+    return [];
   }
 }
 
@@ -80,49 +129,71 @@ function errText(exc: unknown): string {
   return String(exc);
 }
 
+/** 唯一命中辅助：严格仅在恰好匹配 1 个可见元素时返回；拒绝静默取第一个。 */
+async function uniqueVisibleLocator(locator: Locator): Promise<Locator | null> {
+  const count = await locator.count();
+  if (count !== 1) return null;
+  const visible = await locator.isVisible().catch(() => false);
+  return visible ? locator : null;
+}
+
 async function tryLogin(page: Page, username: string, password: string): Promise<boolean> {
-  /** 在当前页（或点开登录入口后）自动填表登录。成功返回 true。 */
   try {
-    let pwd = page.locator('input[type="password"]');
-    if ((await pwd.count()) === 0 || !(await pwd.first().isVisible())) {
-      const entry = page.locator('a, button').filter({ hasText: LOGIN_TEXT }).first();
-      if ((await entry.count()) === 0) return false;
+    let pwd = await uniqueVisibleLocator(page.locator('input[type="password"]'));
+    if (!pwd) {
+      const entryCandidates = page.locator('a, button, [role="button"]').filter({ hasText: LOGIN_TEXT });
+      const entry = await uniqueVisibleLocator(entryCandidates);
+      if (!entry) return false;
       await entry.click({ timeout: 3000 });
       await page.waitForLoadState('domcontentloaded', { timeout: 8000 });
-      pwd = page.locator('input[type="password"]');
+      pwd = await uniqueVisibleLocator(page.locator('input[type="password"]'));
     }
-    if ((await pwd.count()) === 0) return false;
-    const user = page.locator(
+    if (!pwd) return false;
+    const userLocator = page.locator(
       'input[type="text"], input[type="email"], input[type="tel"], '
-      + 'input[name*="user" i], input[name*="account" i], input[name*="phone" i]').first();
-    if (await user.count()) {
+      + 'input[name*="user" i], input[name*="account" i], input[name*="phone" i]',
+    );
+    const user = await uniqueVisibleLocator(userLocator);
+    if (user) {
       await user.fill(username, { timeout: 3000 });
     }
-    await pwd.first().fill(password, { timeout: 3000 });
-    let submit = page.locator('button[type="submit"], input[type="submit"]').first();
-    if ((await submit.count()) === 0) {
-      submit = page.locator('button, [role="button"]').filter({ hasText: LOGIN_TEXT }).first();
+    await pwd.fill(password, { timeout: 3000 });
+    let submit = await uniqueVisibleLocator(page.locator('button[type="submit"], input[type="submit"]'));
+    if (!submit) {
+      submit = await uniqueVisibleLocator(page.locator('button, [role="button"]').filter({ hasText: LOGIN_TEXT }));
     }
-    if ((await submit.count()) === 0) return false;
-    await submit.click({ timeout: 3000 });
-    await page.waitForLoadState('domcontentloaded', { timeout: 8000 });
-    await page.waitForTimeout(600);
-    const left = page.locator('input[type="password"]');
-    return (await left.count()) === 0 || !(await left.first().isVisible());
+    if (!submit) return false;
+    await Promise.all([
+      page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => undefined),
+      submit.click({ timeout: 3000 }),
+    ]);
+    await waitForNetworkQuiet(page, 1800);
+    const left = await page.locator('input[type="password"]').count();
+    return left === 0;
   } catch {
     return false;
   }
 }
 
-async function settle(page: Page): Promise<void> {
-  // 先等主文档就绪（点击可能触发了慢导航，不能只等 networkidle 短超时就走）
+/** 事件驱动页面稳定等待：基于 domcontentloaded + networkidle + 浏览器帧渲染，零固定 sleep。 */
+async function waitForNetworkQuiet(page: Page, timeoutMs = 2200): Promise<void> {
   try {
     await page.waitForLoadState('domcontentloaded', { timeout: 10000 });
   } catch { /* 超时不终止 */ }
   try {
-    await page.waitForLoadState('networkidle', { timeout: 2000 });
-  } catch { /* 超时不终止 */ }
-  await page.waitForTimeout(450);
+    await page.waitForLoadState('networkidle', { timeout: timeoutMs });
+  } catch { /* 长轮询页面容忍超时 */ }
+  try {
+    await page.evaluate(
+      () => new Promise<void>((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        } else {
+          resolve();
+        }
+      }),
+    );
+  } catch { /* 忽略评估异常 */ }
 }
 
 interface Elementish { name?: string }
@@ -136,12 +207,26 @@ interface Payload {
   [key: string]: unknown;
 }
 
+interface NetworkRecord {
+  method: string;
+  url: string;
+  path: string;
+  query_keys: string[];
+  body_keys: string[];
+  status: number;
+  content_type: string;
+  response_keys: string[];
+  action_label: string;
+  page_url: string;
+  error?: string;
+}
+
 async function viewSignature(page: Page, payload: Payload): Promise<string> {
-  /** 视图签名：规范化网址 + 正文摘要 + 元素名集合，区分同址不同状态（页签切换）。 */
   let text = '';
   try {
     text = await page.evaluate(
-      "() => (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 4000)");
+      "() => (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 4000)",
+    );
   } catch {
     text = '';
   }
@@ -150,15 +235,48 @@ async function viewSignature(page: Page, payload: Payload): Promise<string> {
   return `${norm(page.url())}#${digest}`;
 }
 
+async function extractAxSummary(page: Page, signature: string, viewName: string): Promise<Record<string, unknown>> {
+  let ariaExcerpt = '';
+  try {
+    const snap = await page.locator('body').ariaSnapshot({ timeout: 2500 });
+    ariaExcerpt = String(snap || '').slice(0, 2200);
+  } catch {
+    ariaExcerpt = '';
+  }
+  const stats = await page.evaluate(() => {
+    const pick = (sel: string, limit = 16): string[] => {
+      const out: string[] = [];
+      for (const el of Array.from(document.querySelectorAll(sel))) {
+        const txt = ((el as HTMLElement).innerText || el.getAttribute('aria-label') || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim();
+        if (txt && txt.length <= 60 && !out.includes(txt)) out.push(txt);
+        if (out.length >= limit) break;
+      }
+      return out;
+    };
+    return {
+      headings: pick('h1, h2, h3, [role="heading"]', 12),
+      landmarks: pick('header, nav, main, aside, footer, [role="navigation"], [role="main"]', 8),
+      buttons: pick('button, [role="button"], [role="tab"]', 24),
+      inputs: pick('input, textarea, select, [role="searchbox"], [role="textbox"]', 16),
+      links: pick('a[href]', 20),
+    };
+  }).catch(() => ({ headings: [], landmarks: [], buttons: [], inputs: [], links: [] }));
+  return {
+    __ax__: true,
+    signature,
+    url: page.url(),
+    view_name: viewName,
+    ...stats,
+    aria_excerpt: ariaExcerpt,
+  };
+}
+
 async function gotoResilient(page: Page, url: string): Promise<void> {
-  /** 导航；若被上一个点击未完成的导航打断，等它落地后重试一次。 */
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
   } catch (exc) {
     if (!errText(exc).includes('interrupted by another navigation')) throw exc;
-    try {
-      await page.waitForLoadState('domcontentloaded', { timeout: 15000 });
-    } catch { /* 等不到也继续重试导航 */ }
+    await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => undefined);
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
   }
 }
@@ -173,16 +291,16 @@ interface Candidate {
 }
 
 async function clickCandidate(page: Page, cand: Candidate): Promise<boolean> {
-  /** 先按选择器点，失败再按 DOM 路径点。
-   * 注意：点中慢链接时 Playwright 的 click 会因导航未完成而报超时，但点击其实已生效，
-   * 这种情况下若网址已变化也算成功，不能误判为回放失败。 */
   const before = page.url();
   const sel = cand.selector || '';
   if (sel) {
     try {
-      await page.locator(sel).first().click({ timeout: 2500 });
-      return true;
-    } catch { /* 选择器点击失败，走 DOM 路径兜底 */ }
+      const loc = page.locator(sel);
+      if ((await loc.count()) === 1) {
+        await loc.click({ timeout: 2500 });
+        return true;
+      }
+    } catch { /* 严格唯一匹配未成时走 DOM 路径回退 */ }
   }
   const path = cand.path || [];
   if (path.length) {
@@ -198,9 +316,9 @@ async function clickCandidate(page: Page, cand: Candidate): Promise<boolean> {
         return true;
       }`, path);
       if (clicked) return true;
-    } catch { /* DOM 路径点击失败，走网址变化兜底判定 */ }
+    } catch { /* 走 URL 变更兜底 */ }
   }
-  await page.waitForTimeout(300);
+  await page.waitForLoadState('domcontentloaded', { timeout: 1500 }).catch(() => undefined);
   return page.url() !== before;
 }
 
@@ -208,6 +326,8 @@ interface QueueItem {
   url: string;
   path: Candidate[];
   name: string;
+  fromSig?: string;
+  actionLabel?: string;
 }
 
 async function main(): Promise<void> {
@@ -216,35 +336,156 @@ async function main(): Promise<void> {
   const baseOrigin = originOf(startUrl);
   const maxPages = Number(cfg.max_pages ?? 30);
   const maxDepth = Number(cfg.max_depth ?? 3);
+  const probeAuth = Boolean(cfg.probe_auth ?? true);
   const extractJs: string = typeof cfg.extract_js_source === 'string'
     ? cfg.extract_js_source : fs.readFileSync(cfg.extract_js, 'utf8');
   const clickablesJs: string = typeof cfg.clickables_js_source === 'string'
     ? cfg.clickables_js_source : fs.readFileSync(cfg.clickables_js, 'utf8');
+
   let loginDone = false;
   const errors: string[] = [];
   const visitedViews = new Set<string>();
   const triedClicks = new Set<string>();
   const queuedKeys = new Set<string>();
+  const emittedNetKeys = new Set<string>();
+  const discoveredGetApis = new Set<string>();
+  let activeAction = 'initial_load';
+  let actionNetBuffer: Array<{ method: string; path: string; status: number }> = [];
   let emitted = 0;
-  const browser = await chromium.launch();
+
+  const managedBrowser = await browserManager.launch();
+  const managedContext = await managedBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+  const context = managedContext.context;
+  let networkCount = 0;
+  let transitionCount = 0;
+  let runtimeErrorCount = 0;
+
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
+    const page = await managedContext.newPage();
     page.on('dialog', (d) => { d.dismiss().catch(() => undefined); });
+
+    // 捕获控制台与未捕获 JS 异常
+    page.on('pageerror', (err) => {
+      if (runtimeErrorCount < 40) {
+        runtimeErrorCount += 1;
+        emit({ __runtime_error__: true, kind: 'pageerror', message: errText(err).slice(0, 260), url: page.url() });
+      }
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error' && runtimeErrorCount < 40) {
+        runtimeErrorCount += 1;
+        emit({ __runtime_error__: true, kind: 'console', message: msg.text().slice(0, 260), url: page.url() });
+      }
+    });
+
+    // 实时因果网络拦截：记录同源 fetch/xhr（及异常状态码）并关联当前动作
+    const pendingReqMap = new WeakMap<Request, { action: string; bodyKeys: string[]; queryKeys: string[] }>();
+    page.on('request', (req: Request) => {
+      const rtype = req.resourceType();
+      if (rtype !== 'fetch' && rtype !== 'xhr') return;
+      const url = req.url();
+      if (STATIC_ASSET_RE.test(url)) return;
+      let queryKeys: string[] = [];
+      try {
+        const u = new URL(url);
+        queryKeys = Array.from(new Set(Array.from(u.searchParams.keys()))).map((k) =>
+          SECRET_KEY_RE.test(k) ? `${k}[redacted]` : k,
+        ).slice(0, 20);
+      } catch { /* ignore */ }
+      pendingReqMap.set(req, { action: activeAction, bodyKeys: extractBodyKeys(req), queryKeys });
+    });
+
+    page.on('response', async (resp: Response) => {
+      const req = resp.request();
+      const meta = pendingReqMap.get(req);
+      if (!meta) return;
+      const url = resp.url();
+      const method = req.method().toUpperCase();
+      const status = resp.status();
+      const normPath = normalizeApiPath(url);
+      const isSame = sameOrigin(originOf(url), baseOrigin);
+      const ct = String(resp.headers()['content-type'] || '').split(';')[0].trim();
+
+      let responseKeys: string[] = [];
+      if (ct.includes('json')) {
+        try {
+          const text = await resp.text();
+          if (text && text.length <= 200000) {
+            responseKeys = safeKeys(JSON.parse(text));
+          }
+        } catch { /* ignore non-JSON or aborted body */ }
+      }
+
+      if (status >= 400 && runtimeErrorCount < 40) {
+        runtimeErrorCount += 1;
+        emit({ __runtime_error__: true, kind: 'http', message: `${method} ${normPath} -> HTTP ${status}`, url: page.url() });
+      }
+
+      actionNetBuffer.push({ method, path: normPath, status });
+      const dedupeKey = `${method}|${normPath}|${status}|${meta.action}`;
+      if (!emittedNetKeys.has(dedupeKey) && networkCount < 160) {
+        emittedNetKeys.add(dedupeKey);
+        networkCount += 1;
+        const rec: NetworkRecord = {
+          method,
+          url: isSame ? normPath : url.split('?')[0].slice(0, 200),
+          path: normPath,
+          query_keys: meta.queryKeys,
+          body_keys: meta.bodyKeys,
+          status,
+          content_type: ct,
+          response_keys: responseKeys,
+          action_label: meta.action,
+          page_url: page.url(),
+        };
+        emit({ __network__: true, ...rec });
+        if (isSame && method === 'GET' && normPath.includes('/api/') && !SKIP_PROBE_RE.test(normPath)) {
+          discoveredGetApis.add(normPath);
+        }
+      }
+    });
+
+    page.on('requestfailed', (req: Request) => {
+      const meta = pendingReqMap.get(req);
+      if (!meta) return;
+      const normPath = normalizeApiPath(req.url());
+      const method = req.method().toUpperCase();
+      const failure = req.failure()?.errorText || 'failed';
+      const dedupeKey = `${method}|${normPath}|ERR|${meta.action}`;
+      if (!emittedNetKeys.has(dedupeKey) && networkCount < 160) {
+        emittedNetKeys.add(dedupeKey);
+        networkCount += 1;
+        emit({
+          __network__: true,
+          method,
+          url: normPath,
+          path: normPath,
+          query_keys: meta.queryKeys,
+          body_keys: meta.bodyKeys,
+          status: 0,
+          content_type: '',
+          response_keys: [],
+          action_label: meta.action,
+          page_url: page.url(),
+          error: failure.slice(0, 120),
+        });
+      }
+    });
+
     try {
-      await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 12000 });
-    } catch (exc) { // 落地页超时不终止整次抓取，后面还会正式访问
+      await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    } catch (exc) {
       errors.push(`${startUrl}: ${errText(exc).slice(0, 120)}`);
     }
     if (cfg.username) {
       emit({ __stage__: '正在尝试自动登录…' });
       loginDone = await tryLogin(page, String(cfg.username), String(cfg.password ?? ''));
-      emit({ __stage__: loginDone ? '自动登录成功，开始逐页抓取'
-                                   : '未检测到登录页或登录未成功，继续按未登录状态抓取' });
+      emit({ __stage__: loginDone ? '自动登录成功，开始双源探索'
+                                   : '未检测到登录页或登录未成功，继续按未登录状态探索' });
     }
     let landingUrl = page.url() || startUrl;
     if (landingUrl === 'about:blank' || !sameOrigin(originOf(landingUrl), baseOrigin)) {
-      landingUrl = startUrl; // 导航未真正落地（如超时）时回到起始地址正式访问
+      landingUrl = startUrl;
     }
     let landingName = '';
     try {
@@ -255,27 +496,35 @@ async function main(): Promise<void> {
     if (!landingName || landingName.startsWith('Loading ')) {
       landingName = pathOf(landingUrl).replace(/\/+$/, '').split('/').pop() || '首页';
     }
-    // 队列项：{url: 回放起点网址, path: 点击路径, name: 视图面包屑名}
+
     const queue: QueueItem[] = [{ url: landingUrl, path: [], name: landingName }];
     queuedKeys.add(`${landingUrl}|[]`);
     let steps = 0;
     const maxSteps = maxPages * 8;
+
     while (queue.length && emitted < maxPages && steps < maxSteps) {
       const item = queue.shift() as QueueItem;
       steps += 1;
-      // 先报正在访问哪个视图（长加载时用户也能立刻看到目标），再真正导航
+      activeAction = item.actionLabel || 'initial_load';
+      actionNetBuffer = [];
       emit({ __visiting__: item.url, __view__: item.name });
       try {
         await gotoResilient(page, item.url);
-        await settle(page);
+        await waitForNetworkQuiet(page);
         let replayOk = true;
-        for (const cand of item.path) {
+        for (let idx = 0; idx < item.path.length; idx += 1) {
+          const cand = item.path[idx];
+          const isFinal = idx === item.path.length - 1;
+          if (isFinal) {
+            actionNetBuffer = [];
+            activeAction = (cand.text || cand.href || 'click').trim().slice(0, 60);
+          }
           const href = cand.href || '';
           let navigated = false;
           if (cand.tag === 'a' && href && !href.startsWith('#') && !href.startsWith('javascript:')) {
             const target = new URL(href, page.url()).toString();
             if (sameOrigin(originOf(target), baseOrigin)) {
-              await gotoResilient(page, target); // 真链接直接导航，比模拟点击稳
+              await gotoResilient(page, target);
               navigated = true;
             }
           }
@@ -283,7 +532,7 @@ async function main(): Promise<void> {
             replayOk = false;
             break;
           }
-          await settle(page);
+          await waitForNetworkQuiet(page);
         }
         if (!replayOk) continue;
       } catch (exc) {
@@ -291,13 +540,11 @@ async function main(): Promise<void> {
         continue;
       }
       if (!sameOrigin(originOf(page.url()), baseOrigin)) {
-        continue; // 点出站外了，丢弃该视图
+        continue;
       }
-      for (const other of [...context.pages()]) { // 关掉点击新开的标签页
+      for (const other of [...context.pages()]) {
         if (other !== page) {
-          try {
-            await other.close();
-          } catch { /* 已关闭的标签页忽略 */ }
+          await other.close().catch(() => undefined);
         }
       }
       let payload: Payload;
@@ -308,20 +555,35 @@ async function main(): Promise<void> {
         continue;
       }
       const signature = await viewSignature(page, payload);
+      if (item.fromSig && transitionCount < 160) {
+        transitionCount += 1;
+        emit({
+          __transition__: true,
+          from_sig: item.fromSig,
+          action: item.actionLabel || 'click',
+          to_sig: signature,
+          to_url: page.url(),
+          dom_changed: item.fromSig !== signature,
+          apis: actionNetBuffer.slice(0, 8),
+        });
+      }
       if (visitedViews.has(signature)) continue;
       visitedViews.add(signature);
-      // 先发一张视图截图（带视口尺寸），编排层会把它挂到随后入库的这个视图上，
-      // 平台里就能在截图上按编号标记元素、点标记定位元素。
+
+      // Accessibility / ariaSnapshot 语义摘要
+      emit(await extractAxSummary(page, signature, item.name));
+
       try {
         const shot = await page.screenshot({ type: 'jpeg', quality: 62 });
         emit({ __shot__: true, vp: [1280, 800], image: shot.toString('base64') });
-      } catch { /* 截图失败不影响元素入库 */ }
+      } catch { /* 截图失败不阻断 */ }
       payload.url = page.url();
       payload.view_name = item.name;
       payload.signature = signature;
       payload.click_path = item.path;
       emit(payload);
       emitted += 1;
+
       if (item.path.length >= maxDepth) continue;
       let candidates: Candidate[] = [];
       try {
@@ -342,12 +604,13 @@ async function main(): Promise<void> {
         const clickKey = `${signature}|${cand.selector || ''}|${text}`;
         if (triedClicks.has(clickKey)) continue;
         triedClicks.add(clickKey);
-        const label = text || (href ? pathOf(href).split('/').pop() as string
-                                    : (cand.tag ?? '元素'));
+        const label = text || (href ? (pathOf(href).split('/').pop() as string) : (cand.tag ?? '元素'));
         const child: QueueItem = {
           url: item.url,
           path: [...item.path, cand],
           name: `${item.name} › ${label}`.slice(0, 200),
+          fromSig: signature,
+          actionLabel: label.slice(0, 60),
         };
         const qkey = `${child.url}|${JSON.stringify(child.path)}`;
         if (queuedKeys.has(qkey)) continue;
@@ -355,13 +618,47 @@ async function main(): Promise<void> {
         queue.push(child);
       }
     }
+
+    // 可选安全无副作用未登录 GET 鉴权探针
+    if (probeAuth && discoveredGetApis.size > 0) {
+      const originBase = `${baseOrigin[0]}://${baseOrigin[1]}${baseOrigin[2] ? `:${baseOrigin[2]}` : ''}`;
+      const unauthCtx = await managedBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const apiPaths = Array.from(discoveredGetApis).filter((p) => !p.includes('{')).slice(0, 12);
+        for (const p of apiPaths) {
+          try {
+            const resp = await unauthCtx.context.request.get(`${originBase}${p}`, { timeout: 4000 });
+            emit({
+              __probe__: true,
+              kind: 'unauth_get',
+              method: 'GET',
+              path: p,
+              status: resp.status(),
+              auth_required: resp.status() === 401 || resp.status() === 403,
+            });
+          } catch { /* 探针失败静默忽略 */ }
+        }
+      } finally {
+        await unauthCtx.close().catch(() => undefined);
+      }
+    }
   } finally {
-    await browser.close();
+    await managedContext.close().catch(() => undefined);
+    await managedBrowser.close().catch(() => undefined);
   }
-  emit({ __summary__: { pages: emitted, login_performed: loginDone, errors: errors.slice(0, 8) } });
+  emit({
+    __summary__: {
+      pages: emitted,
+      login_performed: loginDone,
+      network_events: networkCount,
+      transitions: transitionCount,
+      runtime_errors: runtimeErrorCount,
+      errors: errors.slice(0, 8),
+    },
+  });
 }
 
-main().catch((exc) => { // 输出一行可读错误给编排层展示，不甩整段堆栈
+main().catch((exc) => {
   const msg = errText(exc);
   const firstLine = msg ? msg.split('\n')[0] : (exc as Error)?.name || 'Error';
   console.log(JSON.stringify({ error: firstLine.slice(0, 300) }));

@@ -48,7 +48,7 @@ class DiscoveredApi(TimeStampedModel):
     framework = models.CharField(max_length=40, blank=True, default="")
     language = models.CharField(max_length=20, blank=True, default="")
     location = models.CharField(max_length=300, blank=True, default="")  # 必填请求参数 {parameters:[{name,in,type,example}], body:{required:[...], properties:{字段:占位值}}, body_required:bool}，供生成用例带参调用
-    source = models.CharField(max_length=20, choices=[("openapi", "OpenAPI"), ("source", "源码解析"), ("manual", "手工")], default="openapi")
+    source = models.CharField(max_length=20, choices=[("openapi", "OpenAPI"), ("source", "源码解析"), ("runtime", "运行时抓包"), ("manual", "手工")], default="openapi")
     fingerprint = models.CharField(max_length=64)
     class Meta:
         unique_together = ("project", "fingerprint")
