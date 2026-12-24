@@ -36,6 +36,8 @@
         <span class="tm-hint">每个标签都是独立页面，可直接刷新或分享链接</span>
       </div>
 
+      <ReverseRequirements v-if="activeTab === 'requirements'" :project-id="projectId" @done="loadAll" />
+
       <!-- 需求列表 -->
       <el-table v-if="activeTab === 'requirements'" :data="paged" v-loading="loading" stripe>
         <template #empty><TableEmpty :sub="emptySub" /></template>
@@ -135,6 +137,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import TableEmpty from '../components/TableEmpty.vue'
+import ReverseRequirements from '../components/ReverseRequirements.vue'
 import { Search, Refresh, ArrowRight } from '@element-plus/icons-vue'
 import { api } from '../api'
 import { usePlatformStore } from '../store'

@@ -36,7 +36,7 @@ def job_snapshot(job: CrawlJob) -> dict:
 
 def start_crawl(project, start_url: str, max_pages: int = 30, max_depth: int = 3,
                 username: str = "", password: str = "",
-                timeout_seconds: int = 300) -> dict:
+                timeout_seconds: int = 300, background: bool = True) -> dict:
     if not start_url:
         return {"ok": False, "error": "start_url 必填：被测系统的入口地址"}
     if not host_allowed(project, start_url):
@@ -57,7 +57,10 @@ def start_crawl(project, start_url: str, max_pages: int = 30, max_depth: int = 3
         cfg["clickables_js_source"] = (HERE / "clickables.js").read_text(encoding="utf-8")
     except OSError:
         pass
-    _start_thread(job.id, cfg, use_ts=ts_crawl.available())
+    if background:
+        _start_thread(job.id, cfg, use_ts=ts_crawl.available())
+    else:
+        _run_job(job.id, cfg)
     return {"ok": True, "job_id": job.id, "status": job.status}
 
 
@@ -148,6 +151,10 @@ def _handle_payload(job: CrawlJob, project, payload: dict, state: dict) -> None:
         _save(job)
     elif "__shot__" in payload:
         state["pending_shot"] = payload  # 挂到紧随其后的视图 payload 上
+    elif "__action__" in payload:
+        _append_event(job, {"type": "action", "view": payload["__action__"],
+                            "api_calls": payload.get("api_calls") or []})
+        _save(job)
     elif "__stage__" in payload:
         _stage(job, payload["__stage__"])
     elif "__summary__" in payload:
@@ -188,6 +195,8 @@ def _handle_payload(job: CrawlJob, project, payload: dict, state: dict) -> None:
         _append_event(job, {"type": "page", "url": job.current_url,
                             "view": payload.get("view_name", ""),
                             "title": payload.get("title", ""), "count": count,
+                            "controls": [str(e.get("name", ""))[:40] for e in payload.get("elements", [])[:60]],
+                            "api_calls": payload.get("api_calls") or [],
                             "pages_done": job.pages_done,
                             "elements_done": job.elements_done})
         _save(job)

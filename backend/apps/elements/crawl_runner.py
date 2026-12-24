@@ -170,6 +170,15 @@ def main() -> None:
         context = browser.new_context(viewport={"width": 1280, "height": 800})
         page = context.new_page()
         page.on("dialog", lambda d: d.dismiss())
+        api_calls: list[str] = []
+
+        def record_api(request) -> None:
+            if request.resource_type in ("xhr", "fetch") and origin_of(request.url) == base_origin:
+                call = f"{request.method} {urlparse(request.url).path}"
+                if call not in api_calls:
+                    api_calls.append(call)
+
+        page.on("request", record_api)
         try:
             page.goto(start_url, wait_until="domcontentloaded", timeout=12000)
         except Exception as exc:  # 落地页超时不终止整次抓取，后面还会正式访问
@@ -198,6 +207,7 @@ def main() -> None:
             steps += 1
             # 先报正在访问哪个视图（长加载时用户也能立刻看到目标），再真正导航
             emit({"__visiting__": item["url"], "__view__": item["name"]})
+            api_calls.clear()
             try:
                 goto_resilient(page, item["url"])
                 settle(page)
@@ -234,6 +244,8 @@ def main() -> None:
                 continue
             signature = view_signature(page, payload)
             if signature in visited_views:
+                if api_calls and item["path"]:  # 视图没变但点击触发了接口，同样要留痕
+                    emit({"__action__": item["name"], "api_calls": api_calls[:50]})
                 continue
             visited_views.add(signature)
             # 先发一张视图截图（带视口尺寸），编排层会把它挂到随后入库的这个视图上，
@@ -249,6 +261,7 @@ def main() -> None:
             payload["view_name"] = item["name"]
             payload["signature"] = signature
             payload["click_path"] = item["path"]
+            payload["api_calls"] = api_calls[:50]
             emit(payload)
             emitted += 1
             if len(item["path"]) >= max_depth:

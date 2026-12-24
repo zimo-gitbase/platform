@@ -1,1 +1,1 @@
-{"session_id": "sess-chat", "goal": "给我测一个项目", "latest_plan": [], "messages": [], "events": [{"type": "user_message", "ts": "22:33:00", "message": "是一个网页"}], "project_id": 8, "updated_at": 1796308380.638334}
+{"session_id": "sess-chat", "goal": "给我测一个项目", "latest_plan": [], "messages": [], "events": [{"type": "user_message", "ts": "16:02:04", "message": "是一个网页"}], "project_id": 8, "updated_at": 1798099324.1698558}

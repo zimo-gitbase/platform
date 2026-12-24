@@ -177,3 +177,24 @@ class RequirementClarification(models.Model):
         ordering = ["-created_at"]
         verbose_name = "需求澄清卡片"
         verbose_name_plural = "需求澄清卡片"
+
+
+class RequirementReverseJob(TimeStampedModel):
+    """从被测对象（源码 + 运行地址）逆向生成需求的后台任务；最近一次的地址作为项目默认值。"""
+    STATUS = [("running", "运行中"), ("done", "已完成"), ("failed", "失败"), ("cancelled", "已取消")]
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="reverse_jobs")
+    code_path = models.CharField(max_length=500)
+    base_url = models.CharField(max_length=500, blank=True, default="")
+    upgrade_existing = models.BooleanField(default=False, help_text="同名需求升级为新版本；否则跳过")
+    status = models.CharField(max_length=12, choices=STATUS, default="running")
+    stage = models.CharField(max_length=200, blank=True, default="")
+    total = models.PositiveIntegerField(default=0)
+    processed = models.PositiveIntegerField(default=0)
+    result = models.JSONField(default=dict, blank=True, help_text="盘点数量、覆盖率、未覆盖清单、未读文件与新增需求")
+    error = models.TextField(blank=True, default="")
+    document = models.ForeignKey(RequirementDocument, null=True, blank=True, on_delete=models.SET_NULL)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-id"]

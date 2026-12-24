@@ -25,6 +25,8 @@ from apps.aimaster.tools import TOOL_REGISTRY
 
 _PROJECT_SCOPED_TOOLS = {
     "analyze_codebase",
+    "generate_requirements_from_target",
+    "get_requirement_generation",
     "review_requirement_spec",
     "detect_requirement_drift",
     "create_clarification_cards",
@@ -47,6 +49,8 @@ _PROJECT_SCOPED_TOOLS = {
 }
 
 TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "generate_requirements_from_target", "description": "【阶段1】从被测对象生成需求（首选）：后台通读全部源码、抓取运行页面、按模块写需求、核对覆盖并补写遗漏后落库", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "code_path": {"type": "string", "description": "被测源码绝对路径，留空沿用项目配置"}, "base_url": {"type": "string", "description": "被测系统运行地址，留空沿用项目配置"}}}}},
+    {"type": "function", "function": {"name": "get_requirement_generation", "description": "【阶段1】查询需求生成任务的进度、覆盖率与未覆盖清单", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}}}}},
     {"type": "function", "function": {"name": "analyze_codebase", "description": "【阶段0】静态盘点代码库，生成路由、模型、服务、UI、配置、测试清单，供按模块提取需求", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "scan_types": {"type": "array", "items": {"type": "string", "enum": ["route", "model", "service", "ui", "config", "test"]}, "description": "要扫描的类型，默认全部"}}, "required": ["project_id"]}}},
     {"type": "function", "function": {"name": "review_requirement_spec", "description": "【阶段1.5】独立复核需求规格：用 fresh-context reviewer 对照代码审查，检测7类问题（遗漏、矛盾、误分类、UI描述、场景缺口、无证据、不可测试）", "parameters": {"type": "object", "properties": {"project_id": {"type": "integer"}, "requirement_ids": {"type": "array", "items": {"type": "integer"}, "description": "要复核的需求 ID 列表，不填则复核全部未关闭需求"}}, "required": ["project_id"]}}},
     {"type": "function", "function": {"name": "validate_ears_syntax", "description": "验证验收标准是否符合 EARS 句式（WHEN/IF/WHILE/WHERE...THE SYSTEM SHALL...）或 BDD 格式（Given/When/Then）", "parameters": {"type": "object", "properties": {"acceptance_criteria": {"type": "string", "description": "需要验证的验收标准文本"}}, "required": ["acceptance_criteria"]}}},
@@ -324,7 +328,7 @@ def _build_master_system_prompt(project_id: int, ctx_prompt: str) -> str:
 {ctx_prompt}
 
 ## 3. 平台标准测试工程 SOP（一键全流程测试必须严格按序执行并调用 `update_plan` 同步顶部清单）
-1. **需求分析与规格书入库**：先调用 `list_project_requirements` 检查已有需求；若无需求，先读源码（`list_dir`/`search_code`/`read_local_file`）与接口（`discover_project_apis`），建立「模块 → 文件/路由/页面/数据表」映射，再写《需求规格说明书》。规格书必须按 `## 模块名` 分节，每节包含模块目标、用户角色/入口、功能点清单、业务规则、异常与边界、可验收标准；一个可独立验收的功能点写一条 Requirement，不得用模块名或一句话摘要代替功能点。最后调用 `create_requirements_batch`，同时传 `document_content`（规格书全文）和 `requirements`（module/title/content/acceptance_criteria/evidences/confidence）。工具会校验内容深度、模块章节与证据链，返回 `ok=false` 时按 `issues` 补全后重试，不得缩小规格、删除字段或绕过校验。
+1. **需求分析与规格书入库**：先调用 `list_project_requirements` 检查已有需求；若无需求，**首选** `generate_requirements_from_target`（后台任务，用 `get_requirement_generation` 查进度，完成后如实汇报未覆盖清单）；该工具不可用时才手工编写：先读源码（`list_dir`/`search_code`/`read_local_file`）与接口（`discover_project_apis`），建立「模块 → 文件/路由/页面/数据表」映射，再写《需求规格说明书》。规格书必须按 `## 模块名` 分节，每节包含模块目标、用户角色/入口、功能点清单、业务规则、异常与边界、可验收标准；一个可独立验收的功能点写一条 Requirement，不得用模块名或一句话摘要代替功能点。最后调用 `create_requirements_batch`，同时传 `document_content`（规格书全文）和 `requirements`（module/title/content/acceptance_criteria/evidences/confidence）。工具会校验内容深度、模块章节与证据链，返回 `ok=false` 时按 `issues` 补全后重试，不得缩小规格、删除字段或绕过校验。
 2. **多子智能体按模块并行写用例**：按拆分出的功能模块调用 `delegate_module_subagents`（或 `create_testcases_batch`），分工编写覆盖正向/边界/异常的测试用例落库，并传入 `requirement_code` 自动打通 `RequirementCaseLink` 追溯链。
 3. **制作并冻结测试计划**：调用 `create_test_plan` 纳管本轮目标用例并冻结版本快照。
 4. **按测试类型生成自动化脚本**：针对接口（`api`/`py`）、UI（`ui`/`ts`）、App（`app`/`py`）调用 `create_code_artifacts_batch` 将可执行测试脚本真实落库并绑定到对应 `TestCase`。

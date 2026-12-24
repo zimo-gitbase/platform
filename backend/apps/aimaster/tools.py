@@ -19,6 +19,8 @@ from apps.aimaster.container_sandbox import run_in_container_sandbox
 from apps.aimaster.context import load_project_memories, save_project_memory
 from apps.aimaster.platform_tools import (
     analyze_codebase,
+    generate_requirements_from_target,
+    get_requirement_generation,
     create_clarification_cards,
     create_code_artifacts_batch,
     create_linked_defect,
@@ -532,6 +534,8 @@ TOOL_REGISTRY = {
         hypothesis=SteadyStateHypothesis(max_error_rate=max_error_rate, max_p99_ms=max_p99_ms),
     ),
     "analyze_codebase": analyze_codebase,
+    "generate_requirements_from_target": generate_requirements_from_target,
+    "get_requirement_generation": get_requirement_generation,
     "review_requirement_spec": review_requirement_spec,
     "validate_ears_syntax": validate_ears_syntax,
     "detect_requirement_drift": detect_requirement_drift,

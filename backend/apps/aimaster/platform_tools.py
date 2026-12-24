@@ -10,6 +10,7 @@ from typing import Any
 
 from django.db import transaction
 
+NO_SOURCE_ERROR = "项目未配置被测源码目录：请在需求管理页点「从被测对象生成需求」填写源码目录"
 MIN_DOCUMENT_CHARS = 400
 MIN_MODULE_SECTION_CHARS = 200
 MIN_REQUIREMENT_CONTENT_CHARS = 150
@@ -256,6 +257,7 @@ def create_requirements_batch(
     requirements: list[dict[str, Any]],
     doc_title: str = "AI Master 自动生成需求规格说明书",
     document_content: str = "",
+    document=None,
 ) -> dict[str, Any]:
     """落库模块化需求规格书全文与逐功能点需求；内容过浅会整体拒绝，要求重写后重试。"""
     from apps.projects.models import Project
@@ -279,7 +281,7 @@ def create_requirements_batch(
             "warnings": warnings,
         }
 
-    doc = RequirementDocument.objects.create(
+    doc = document or RequirementDocument.objects.create(
         project=project,
         title=(doc_title or "AI Master 需求规格说明书")[:300],
         content=document_content,
@@ -327,20 +329,7 @@ def create_requirements_batch(
             source="import",
         )
 
-        # 存储证据链
-        evidence_count = 0
-        for evidence in evidences:
-            if isinstance(evidence, dict) and evidence.get("file_path"):
-                file_path = str(evidence.get("file_path", ""))[:500]
-                RequirementEvidence.objects.create(
-                    requirement_version=version,
-                    file_path=file_path,
-                    line_number=evidence.get("line_number"),
-                    snippet=str(evidence.get("snippet", ""))[:1000],
-                    confidence=confidence,
-                    content_hash=_file_content_hash(file_path, evidence.get("line_number")),
-                )
-                evidence_count += 1
+        evidence_count = store_evidences(version, evidences, confidence)
 
         created.append({
             "id": req.id,
@@ -808,165 +797,44 @@ def debug_and_heal_artifact(
 # ==================== 阶段 0：代码库静态分析 ====================
 
 
-def _scan_routes(base_dir: str) -> dict[str, list[str]]:
-    """扫描路由：解析 Django urls.py、views.py 中的路由定义。"""
-    routes: dict[str, list[str]] = {}
-    backend_dir = Path(base_dir) / "backend"
-    if not backend_dir.exists():
-        return routes
+def _target_inventory(root: str) -> dict[str, dict[str, list[str]]]:
+    """按类型盘点被测源码，返回 {扫描类型: {文件: [条目]}}；不依赖特定目录结构或框架。"""
+    from apps.requirements_mgmt import reverse_scan
 
-    for apps_dir in backend_dir.glob("apps/*/"):
-        if not apps_dir.is_dir():
-            continue
+    data = reverse_scan.build_inventory(root)
+    out: dict[str, dict[str, list[str]]] = {k: {} for k in ("route", "model", "service", "ui", "config", "test")}
 
-        # 扫描 views.py
-        views_file = apps_dir / "views.py"
-        if views_file.exists():
-            try:
-                content = views_file.read_text(encoding="utf-8")
-                # 简单正则提取 @api_view、class XXXView、def xxx(request)
-                decorator_lists = re.findall(r'@api_view\(\[([^\]]*)\]\)', content)
-                class_views = re.findall(r'class\s+(\w+View)\(', content)
-                func_views = re.findall(r'def\s+(\w+)\(request', content)
+    def add(kind: str, file: str, value: str) -> None:
+        rows = out[kind].setdefault(file, [])
+        if value not in rows and len(rows) < 80:
+            rows.append(value)
 
-                found = []
-                for methods_str in decorator_lists:
-                    for method in re.findall(r'["\'](GET|POST|PUT|DELETE|PATCH)["\']', methods_str):
-                        found.append(f"{method} (function-based)")
-                for cls in class_views:
-                    found.append(f"{cls}")
-                for func in func_views:
-                    found.append(f"{func}")
-
-                if found:
-                    routes[str(views_file.relative_to(base_dir))] = found
-            except Exception:
-                pass
-
-    return routes
-
-
-def _scan_models(base_dir: str) -> dict[str, list[str]]:
-    """扫描数据模型：解析 Django models.py 中的 Model 类。"""
-    models: dict[str, list[str]] = {}
-    backend_dir = Path(base_dir) / "backend"
-    if not backend_dir.exists():
-        return models
-
-    for models_file in backend_dir.glob("apps/*/models.py"):
-        try:
-            content = models_file.read_text(encoding="utf-8")
-            tree = ast.parse(content)
-            found = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ClassDef):
-                    # 检查是否继承 models.Model
-                    for base in node.bases:
-                        if isinstance(base, ast.Attribute) and base.attr == "Model":
-                            found.append(node.name)
-                        elif isinstance(base, ast.Name) and "Model" in base.id:
-                            found.append(node.name)
-            if found:
-                models[str(models_file.relative_to(base_dir))] = found
-        except Exception:
-            pass
-
-    return models
-
-
-def _scan_services(base_dir: str) -> dict[str, list[str]]:
-    """扫描服务层：查找 services.py、utils.py 中的函数定义。"""
-    services: dict[str, list[str]] = {}
-    backend_dir = Path(base_dir) / "backend"
-    if not backend_dir.exists():
-        return services
-
-    service_files = list(backend_dir.glob("apps/*/services.py")) + list(backend_dir.glob("apps/*/utils.py"))
-    for service_file in service_files:
-        try:
-            content = service_file.read_text(encoding="utf-8")
-            tree = ast.parse(content)
-            found = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
-                    found.append(node.name)
-            if found:
-                services[str(service_file.relative_to(base_dir))] = found
-        except Exception:
-            pass
-
-    return services
-
-
-def _scan_ui_components(base_dir: str) -> dict[str, list[str]]:
-    """扫描 UI 组件：查找 frontend/src/components/ 和 frontend/src/views/ 中的 Vue 组件。"""
-    components: dict[str, list[str]] = {}
-    frontend_dir = Path(base_dir) / "frontend"
-    if not frontend_dir.exists():
-        return components
-
-    vue_files = list(frontend_dir.glob("src/components/**/*.vue")) + list(frontend_dir.glob("src/views/**/*.vue"))
-    for vue_file in vue_files:
-        try:
-            content = vue_file.read_text(encoding="utf-8")
-            # 简单提取 <template> 中的主要元素
-            template_match = re.search(r"<template>(.*?)</template>", content, re.DOTALL)
-            if template_match:
-                template = template_match.group(1)
-                # 提取 el-xxx 组件
-                ui_elements = re.findall(r'<(el-\w+)', template)
-                if ui_elements:
-                    components[str(vue_file.relative_to(base_dir))] = list(set(ui_elements))
-        except Exception:
-            pass
-
-    return components
-
-
-def _scan_configs(base_dir: str) -> dict[str, list[str]]:
-    """扫描配置文件：settings.py、.env 等。"""
-    configs: dict[str, list[str]] = {}
-    backend_dir = Path(base_dir) / "backend"
-    if not backend_dir.exists():
-        return configs
-
-    for config_file in backend_dir.glob("**/settings.py"):
-        try:
-            content = config_file.read_text(encoding="utf-8")
-            # 提取 INSTALLED_APPS
-            apps_match = re.search(r"INSTALLED_APPS\s*=\s*\[(.*?)\]", content, re.DOTALL)
-            if apps_match:
-                apps = re.findall(r'["\']([^"\']+)["\']', apps_match.group(1))
-                configs[str(config_file.relative_to(base_dir))] = apps
-        except Exception:
-            pass
-
-    return configs
-
-
-def _scan_tests(base_dir: str) -> dict[str, list[str]]:
-    """扫描测试文件：tests/ 目录下的 test_*.py。"""
-    tests: dict[str, list[str]] = {}
-    backend_dir = Path(base_dir) / "backend"
-    if not backend_dir.exists():
-        return tests
-
-    for test_file in backend_dir.glob("**/test_*.py"):
-        try:
-            content = test_file.read_text(encoding="utf-8")
-            tree = ast.parse(content)
-            found = []
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ClassDef) and node.name.endswith("Test"):
-                    found.append(node.name)
-                elif isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
-                    found.append(node.name)
-            if found:
-                tests[str(test_file.relative_to(base_dir))] = found
-        except Exception:
-            pass
-
-    return tests
+    for item in data["items"]:
+        file, _, line = item["locations"][0].rpartition(":")
+        if item["kind"] == "table":
+            add("model", file, f"{item['name']}（第 {line} 行）：{', '.join(item['columns'][:40])}")
+        elif item["kind"] == "api":
+            callers = f"；前端调用：{', '.join(item['callers'][:4])}" if item["callers"] else ""
+            add("route", file, f"{'/'.join(item['methods'])} {item['name']}（第 {line} 行）{callers}")
+        else:
+            add("route", file, f"页面 {item.get('title') or item['name']}")
+    for f in data["files"]:
+        if f["file"].lower().endswith((".html", ".vue", ".jsx", ".tsx", ".svelte")):
+            for label in re.findall(r"<(?:el-)?(?:button|a|label)\b[^>]*>\s*([^<{}\n]{1,40}?)\s*<", f["text"], re.I):
+                add("ui", f["file"], label)
+        else:
+            for name in re.findall(r"^\s*(?:export\s+)?(?:async\s+)?(?:def|function|func|fn)\s+(\w+)", f["text"], re.M):
+                add("service", f["file"], name)
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in reverse_scan.archscan.IGNORE_DIRS and not d.startswith(".")]
+        for name in filenames:
+            rel = os.path.relpath(os.path.join(dirpath, name), root).replace(os.sep, "/")
+            if re.search(r"(^test_|[._]test\.|\.spec\.|^tests\.py$)", name):
+                add("test", rel, name)
+            elif re.search(r"^(package\.json|settings\.py|pom\.xml|go\.mod|requirements\.txt|wrangler\.toml|"
+                           r"docker-compose\.ya?ml|application\.(ya?ml|properties)|[\w.-]+\.config\.\w+)$", name):
+                add("config", rel, name)
+    return out
 
 
 def _generate_summary(scan_type: str, inventory: dict[str, list[str]]) -> str:
@@ -999,26 +867,19 @@ def analyze_codebase(project_id: int, scan_types: list[str] | None = None) -> di
     if not project:
         return {"ok": False, "error": f"项目 #{project_id} 不存在"}
 
-    # 统一的项目代码根目录（PROJECT_BASE_DIR 或 settings.BASE_DIR.parent）
-    base_dir = _project_base_dir()
+    base_dir = _project_base_dir(project)
+    if not base_dir:
+        return {"ok": False, "error": NO_SOURCE_ERROR}
+    if not os.path.isdir(base_dir):
+        return {"ok": False, "error": f"被测源码目录不存在：{base_dir}"}
+    scanned = _target_inventory(base_dir)
 
     scan_types = scan_types or ["route", "model", "service", "ui", "config", "test"]
     results = []
 
     for scan_type in scan_types:
-        if scan_type == "route":
-            inventory = _scan_routes(base_dir)
-        elif scan_type == "model":
-            inventory = _scan_models(base_dir)
-        elif scan_type == "service":
-            inventory = _scan_services(base_dir)
-        elif scan_type == "ui":
-            inventory = _scan_ui_components(base_dir)
-        elif scan_type == "config":
-            inventory = _scan_configs(base_dir)
-        elif scan_type == "test":
-            inventory = _scan_tests(base_dir)
-        else:
+        inventory = scanned.get(scan_type)
+        if inventory is None:
             continue
 
         summary = _generate_summary(scan_type, inventory)
@@ -1076,7 +937,7 @@ def review_requirement_spec(project_id: int, requirement_ids: list[int] | None =
         return {"ok": True, "issues": [], "message": "没有待复核的需求"}
 
     # 获取项目代码库路径（统一入口）
-    base_dir = _project_base_dir()
+    base_dir = _project_base_dir(project)
 
     all_issues = []
 
@@ -1103,12 +964,15 @@ def review_requirement_spec(project_id: int, requirement_ids: list[int] | None =
         else:
             # 验证证据链文件是否存在
             for evidence in evidences:
+                if _is_url(evidence.file_path):
+                    continue
                 file_path = Path(base_dir) / evidence.file_path
-                if not file_path.exists():
+                if not base_dir or not file_path.exists():
                     issue = RequirementReviewIssue.objects.create(
                         requirement=requirement,
                         category="no_evidence",
-                        description=f"证据文件不存在：{evidence.file_path}",
+                        description=(f"证据文件不存在：{evidence.file_path}" if base_dir
+                                     else f"证据文件不存在或无法核对（未配置被测源码目录）：{evidence.file_path}"),
                         code_location=evidence.file_path,
                         fix_suggestion="更新证据链为有效的文件路径",
                     )
@@ -1263,23 +1127,46 @@ def validate_ears_syntax(acceptance_criteria: str) -> dict[str, Any]:
     }
 
 
-def _project_base_dir() -> str:
-    """解析项目代码根目录：优先 PROJECT_BASE_DIR，否则取 Django BASE_DIR 的父目录（平台根）。
-
-    统一入口，避免 analyze_codebase / 证据哈希 / 漂移检测各用一套根目录导致 worktree 下读错文件树。
-    """
-    override = os.environ.get("PROJECT_BASE_DIR")
-    if override:
-        return override
-    from django.conf import settings
-    return str(Path(settings.BASE_DIR).parent)
+def _project_base_dir(project=None) -> str:
+    """被测源码根目录：项目自己的配置优先，其次 PROJECT_BASE_DIR；都没有返回空串，绝不退回平台自身源码。"""
+    if project is not None:
+        from apps.requirements_mgmt.reverse_scan import project_source
+        configured = project_source(project)["code_path"]
+        if configured:
+            return configured
+    return os.environ.get("PROJECT_BASE_DIR", "")
 
 
-def _file_content_hash(file_path: str, line_number: int | None = None) -> str:
+def _is_url(path: str) -> bool:
+    return path.startswith(("http://", "https://"))
+
+
+def store_evidences(version, evidences: list, confidence: str) -> int:
+    from apps.requirements_mgmt.models import RequirementEvidence
+
+    base_dir = _project_base_dir(version.requirement.project)
+    count = 0
+    for evidence in evidences:
+        if isinstance(evidence, dict) and evidence.get("file_path"):
+            file_path = str(evidence["file_path"])[:500]
+            RequirementEvidence.objects.create(
+                requirement_version=version,
+                file_path=file_path,
+                line_number=evidence.get("line_number"),
+                snippet=str(evidence.get("snippet", ""))[:1000],
+                confidence=confidence,
+                content_hash=_file_content_hash(file_path, evidence.get("line_number"), base_dir),
+            )
+            count += 1
+    return count
+
+
+def _file_content_hash(file_path: str, line_number: int | None = None, base_dir: str = "") -> str:
     """计算证据指向代码内容的 sha256：有行号时哈希该行，否则哈希整个文件。"""
-    if not file_path:
+    base_dir = base_dir or _project_base_dir()
+    if not file_path or not base_dir or _is_url(file_path):
         return ""
-    base = Path(_project_base_dir())
+    base = Path(base_dir)
     target = (base / file_path).resolve()
     try:
         if not target.exists() or not target.is_file():
@@ -1319,7 +1206,10 @@ def detect_requirement_drift(project_id: int, requirement_ids: list[int] | None 
     if not requirements.exists():
         return {"ok": True, "alerts": [], "message": "没有可检测的需求"}
 
-    base = Path(_project_base_dir())
+    base_dir = _project_base_dir(project)
+    if not base_dir:
+        return {"ok": False, "error": NO_SOURCE_ERROR}
+    base = Path(base_dir)
     alerts: list[dict[str, Any]] = []
     checked = 0
 
@@ -1328,7 +1218,7 @@ def detect_requirement_drift(project_id: int, requirement_ids: list[int] | None 
         if not version:
             continue
         for evidence in RequirementEvidence.objects.filter(requirement_version=version):
-            if not evidence.content_hash:
+            if not evidence.content_hash or _is_url(evidence.file_path):
                 continue  # 老证据没有基线哈希，跳过
             checked += 1
             target = (base / evidence.file_path).resolve()
@@ -1340,7 +1230,7 @@ def detect_requirement_drift(project_id: int, requirement_ids: list[int] | None 
                 drift_type = "file_missing"
                 description = f"证据文件已删除：{evidence.file_path}，需求可能已过时"
             else:
-                new_hash = _file_content_hash(evidence.file_path, evidence.line_number)
+                new_hash = _file_content_hash(evidence.file_path, evidence.line_number, base_dir)
                 if new_hash and new_hash != evidence.content_hash:
                     # 判断是否只是行号偏移：片段仍在文件中其它行
                     snippet = (evidence.snippet or "").strip()
@@ -1438,3 +1328,33 @@ def create_clarification_cards(project_id: int, requirement_ids: list[int] | Non
             })
 
     return {"ok": True, "cards": created, "count": len(created)}
+
+
+def generate_requirements_from_target(project_id: int, code_path: str = "", base_url: str = "") -> dict[str, Any]:
+    """启动「从被测对象生成需求」后台任务；地址留空时沿用项目已有配置。"""
+    from apps.projects.models import Project
+    from apps.requirements_mgmt import reverse, reverse_scan
+
+    project = Project.objects.filter(id=project_id).first()
+    if not project:
+        return {"ok": False, "error": f"项目 #{project_id} 不存在"}
+    running = reverse.active_job(project)
+    if running:
+        return {"ok": True, "message": "已有任务在运行", "job": reverse.serialize(running)}
+    defaults = reverse_scan.project_source(project)
+    code_path, base_url = code_path.strip() or defaults["code_path"], base_url.strip() or defaults["base_url"]
+    error = reverse.validate_target(project, code_path, base_url)
+    if error:
+        return {"ok": False, "error": error}
+    return {"ok": True, "job": reverse.serialize(reverse.start_job(project, code_path=code_path, base_url=base_url))}
+
+
+def get_requirement_generation(project_id: int) -> dict[str, Any]:
+    """查询最近一次「从被测对象生成需求」的进度、覆盖率与未覆盖清单。"""
+    from apps.requirements_mgmt import reverse
+    from apps.requirements_mgmt.models import RequirementReverseJob
+
+    job = RequirementReverseJob.objects.filter(project_id=project_id).first()
+    if not job:
+        return {"ok": False, "error": "还没有运行过，请先调用 generate_requirements_from_target"}
+    return {"ok": True, "job": reverse.serialize(job)}
