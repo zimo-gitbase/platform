@@ -1,0 +1,330 @@
+{
+  "entry": "/flow-lab/1?study=1",
+  "plan": 1,
+  "cases": 8,
+  "steps": 23,
+  "assertions": 48,
+  "oracle": "decisions.json",
+  "adapter_version": "f6579cced1959363",
+  "experiment": {
+    "reference": {
+      "status": "passed",
+      "failures": []
+    },
+    "stock": {
+      "status": "detected",
+      "failures": [
+        "paid",
+        "unpaid",
+        "retry",
+        "outage",
+        "cross"
+      ]
+    },
+    "double": {
+      "status": "detected",
+      "failures": [
+        "retry"
+      ]
+    },
+    "lost": {
+      "status": "detected",
+      "failures": [
+        "paid",
+        "unpaid",
+        "retry",
+        "outage",
+        "cross"
+      ]
+    },
+    "projection": {
+      "status": "detected",
+      "failures": [
+        "paid",
+        "unpaid",
+        "retry",
+        "cross"
+      ]
+    },
+    "oversell": {
+      "status": "detected",
+      "failures": [
+        "last"
+      ]
+    }
+  },
+  "experiment_counted_as_formal": false,
+  "formal": {
+    "total": 16,
+    "passed": 15,
+    "failed": 1,
+    "skipped": 0,
+    "pass_rate": 0.9375
+  },
+  "defect": {
+    "id": 1,
+    "code": "BUG-001",
+    "created": true
+  },
+  "failure": {
+    "code": "TC-003",
+    "testcase_id": 3,
+    "result_id": 3,
+    "status": "failed",
+    "engine": "pytest",
+    "flaky": false,
+    "flow": {
+      "scenario": "retry",
+      "version": "f6579cced1959363",
+      "build": "double",
+      "decision_ref": "ORDER-03",
+      "steps": [
+        {
+          "action": "create",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "empty",
+            "stock": 1,
+            "orders": 0,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          },
+          "api": {
+            "http": 201,
+            "state": "new",
+            "message": "已提交"
+          },
+          "requests": [
+            {
+              "path": "/orders/create",
+              "http": 201,
+              "state": "new",
+              "message": "已提交"
+            }
+          ],
+          "ui": {
+            "state": "new",
+            "text": "待付款"
+          },
+          "db": {
+            "state": "new",
+            "stock": 0,
+            "orders": 1,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          }
+        },
+        {
+          "action": "pay",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "new",
+            "stock": 0,
+            "orders": 1,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          },
+          "api": {
+            "http": 200,
+            "state": "paid",
+            "message": "已支付"
+          },
+          "requests": [
+            {
+              "path": "/orders/pay",
+              "http": 200,
+              "state": "paid",
+              "message": "已支付"
+            }
+          ],
+          "ui": {
+            "state": "paid",
+            "text": "已付款"
+          },
+          "db": {
+            "state": "paid",
+            "stock": 0,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 3600
+          }
+        },
+        {
+          "action": "cancel",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "paid",
+            "stock": 0,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 3600
+          },
+          "api": {
+            "http": 200,
+            "state": "cancelled",
+            "message": "已取消"
+          },
+          "requests": [
+            {
+              "path": "/orders/cancel",
+              "http": 200,
+              "state": "cancelled",
+              "message": "已取消"
+            }
+          ],
+          "ui": {
+            "state": "cancelled",
+            "text": "已取消"
+          },
+          "db": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 1,
+            "refunded": 3600,
+            "net": 0
+          }
+        },
+        {
+          "action": "cancel",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 1,
+            "refunded": 3600,
+            "net": 0
+          },
+          "api": {
+            "http": 200,
+            "state": "cancelled",
+            "message": "已取消，无需重复操作"
+          },
+          "requests": [
+            {
+              "path": "/orders/cancel",
+              "http": 200,
+              "state": "cancelled",
+              "message": "已取消，无需重复操作"
+            }
+          ],
+          "ui": {
+            "state": "cancelled",
+            "text": "已取消"
+          },
+          "db": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 2,
+            "refunded": 7200,
+            "net": -3600
+          }
+        }
+      ],
+      "rules": [
+        {
+          "step": 3,
+          "field": "db.refunds",
+          "expected": 1
+        },
+        {
+          "step": 4,
+          "field": "api.http",
+          "expected": 200
+        },
+        {
+          "step": 4,
+          "field": "ui.state",
+          "expected": "cancelled"
+        },
+        {
+          "step": 4,
+          "field": "db.refunds",
+          "expected": 1
+        },
+        {
+          "step": 4,
+          "field": "db.net",
+          "expected": 0
+        },
+        {
+          "step": 4,
+          "field": "db.stock",
+          "expected": 1
+        }
+      ],
+      "differences": [
+        {
+          "step": 4,
+          "field": "db.refunds",
+          "expected": 1,
+          "actual": 2,
+          "missing": false
+        },
+        {
+          "step": 4,
+          "field": "db.net",
+          "expected": 0,
+          "actual": -3600,
+          "missing": false
+        }
+      ],
+      "summary": "第 4 步 db.refunds 预期 1，实际 2\n第 4 步 db.net 预期 0，实际 -3600"
+    },
+    "attribution": {
+      "category": "data",
+      "reason": "第 4 步 db.refunds 预期 1，实际 2\n第 4 步 db.net 预期 0，实际 -3600",
+      "source": "reviewed_flow",
+      "action": "对照首个不一致步骤的操作、响应与持久化记录，按原计划复跑"
+    },
+    "defect": {
+      "id": 1,
+      "code": "BUG-001",
+      "created": true
+    }
+  },
+  "fixed_run": 2,
+  "corrected_results": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "delivery_import": {
+    "project": 2,
+    "conflicts": [
+      {
+        "signal": "step1.state",
+        "refs": [
+          "flow-2-delivery/1/api",
+          "flow-2-delivery/1/ui",
+          "flow-2-delivery/1/db"
+        ]
+      }
+    ]
+  },
+  "page_errors": []
+}

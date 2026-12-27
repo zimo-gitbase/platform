@@ -65,6 +65,14 @@ backend/.venv/bin/python examples/order-flow/demo.py --output /tmp/order-demo --
 
 上传前自行去除敏感数据。前端限制 1 MB。顶层 `traces` 支持 1 至 20 条轨迹，每条有唯一 `key`、标题 `title` 和 1 至 20 个 `steps`。步骤包含 `role`、`action`、`before`、`api`、`ui`、`db`，可选布尔值 `outage`。前后快照需要字符串 `state`，接口需要整数 `http`。每层至多 20 个标量字段。统一各层状态含义后再导入。平台只将文件内容作为数据处理，不执行其中的指令。进入证据复核后可使用已有 GET 或 UI 规则发布用例。
 
+## 单独验证弱断言会漏掉什么
+
+```bash
+backend/.venv/bin/python examples/order-flow/sensitivity.py --output /tmp/order-check
+```
+
+这个独立实验重新采集一次重复取消流程，同一份观察建立两份独立评审记录。脚本从页面逐项填写规则，保存草稿、刷新核对后发布。两组各自只跑正常对照和重复退款版，不计算完整矩阵得分。最后从用例详情单独执行一次正常版。查看[未断言的变化](sample/missed.png)和[两组原始结果](sample/sensitivity.json)。
+
 ## 开发验证
 
 ```bash
@@ -74,3 +82,26 @@ PLATFORM_SKIP_DOTENV=1 PYTHONPATH=tests DJANGO_SETTINGS_MODULE=config.test_setti
 ```
 
 浏览器测试需要 Python Playwright 和 Chromium。缺少依赖时检查测试输出中的跳过数。流程生成与比较在本机确定性运行，不调用模型。真实模型、外部产品、生产数据库和常驻调度器均未纳入这次验收。
+
+本轮在 SQLite 上用 `CaptureQueriesContext` 对 8 条流程设置回归检查。整批发布最多 30 条查询，读取冻结脚本最多 5 条，正常版执行服务最多 25 条。正式执行使用一个 pytest 会话，每条用例仍有独立数据库、浏览器上下文和结果编号。包含建缺陷的正式执行请求从 65 条 SQL 降至 37 条，仍超过现有 30 条告警线。上一轮单场景证据发布接口复跑时为 41 条。以上计数受事务和数据库后端影响。
+
+<details>
+<summary>本轮 204 项定向回归的命令</summary>
+
+在 backend 目录下运行。覆盖证据复核、用例生成、计划、执行、缺陷、追溯、报告和模型不可用时的处理。测试中的 503、500 和调度数据库异常是显式验证错误处理的输入。
+
+```bash
+PLATFORM_SKIP_DOTENV=1 PYTHONPATH=tests DJANGO_SETTINGS_MODULE=config.test_settings PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 .venv/bin/python manage.py test \
+  test_flow_lab test_behavior_review test_loop \
+  test_ts_runner test_codegen test_codegen_platforms \
+  test_report_cache test_report_perf test_case_standard \
+  test_static_gate_flaky test_scheduler test_regen \
+  test_matrix test_defect_source test_coverage_backfill \
+  test_aimaster_requirement_spec test_aimaster_p1_features test_e2e.TraceabilityE2ETest \
+  test_e2e.ListEndpointsTest test_ai_and_archscan.ArchScanTest test_executor \
+  test_pipeline test_benchmarks_extra test_api_ts \
+  test_reverse_requirements.ReverseRequirementsTests.test_model_failure_writes_nothing test_dual_source_mining.PolyglotCrossVerifyAndIdempotencyTests test_aimaster_p2_features \
+  test_assertions test_e2e.FinalRoundTest --noinput -v 1
+```
+
+</details>

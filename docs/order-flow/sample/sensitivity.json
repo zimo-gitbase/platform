@@ -1,0 +1,1050 @@
+{
+  "http_only": {
+    "reference": {
+      "status": "passed",
+      "cells": {
+        "retry": {
+          "scenario": "retry",
+          "version": "f6579cced1959363",
+          "build": "reference",
+          "decision_ref": "HTTP-ONLY",
+          "steps": [
+            {
+              "action": "create",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "empty",
+                "stock": 1,
+                "orders": 0,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 201,
+                "state": "new",
+                "message": "已提交"
+              },
+              "requests": [
+                {
+                  "path": "/orders/create",
+                  "http": 201,
+                  "state": "new",
+                  "message": "已提交"
+                }
+              ],
+              "ui": {
+                "state": "new",
+                "text": "待付款"
+              },
+              "db": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              }
+            },
+            {
+              "action": "pay",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "paid",
+                "message": "已支付"
+              },
+              "requests": [
+                {
+                  "path": "/orders/pay",
+                  "http": 200,
+                  "state": "paid",
+                  "message": "已支付"
+                }
+              ],
+              "ui": {
+                "state": "paid",
+                "text": "已付款"
+              },
+              "db": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消，无需重复操作"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消，无需重复操作"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            }
+          ],
+          "rules": [
+            {
+              "step": 4,
+              "field": "api.http",
+              "expected": 200
+            }
+          ],
+          "differences": [],
+          "summary": ""
+        }
+      },
+      "failures": []
+    },
+    "double": {
+      "status": "missed",
+      "cells": {
+        "retry": {
+          "scenario": "retry",
+          "version": "f6579cced1959363",
+          "build": "double",
+          "decision_ref": "HTTP-ONLY",
+          "steps": [
+            {
+              "action": "create",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "empty",
+                "stock": 1,
+                "orders": 0,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 201,
+                "state": "new",
+                "message": "已提交"
+              },
+              "requests": [
+                {
+                  "path": "/orders/create",
+                  "http": 201,
+                  "state": "new",
+                  "message": "已提交"
+                }
+              ],
+              "ui": {
+                "state": "new",
+                "text": "待付款"
+              },
+              "db": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              }
+            },
+            {
+              "action": "pay",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "paid",
+                "message": "已支付"
+              },
+              "requests": [
+                {
+                  "path": "/orders/pay",
+                  "http": 200,
+                  "state": "paid",
+                  "message": "已支付"
+                }
+              ],
+              "ui": {
+                "state": "paid",
+                "text": "已付款"
+              },
+              "db": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消，无需重复操作"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消，无需重复操作"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 2,
+                "refunded": 7200,
+                "net": -3600
+              }
+            }
+          ],
+          "rules": [
+            {
+              "step": 4,
+              "field": "api.http",
+              "expected": 200
+            }
+          ],
+          "differences": [],
+          "summary": ""
+        }
+      },
+      "failures": [],
+      "uncovered": [
+        {
+          "scenario": "retry",
+          "step": 4,
+          "field": "db.refunds",
+          "control": 1,
+          "observed": 2,
+          "concurrent": false
+        },
+        {
+          "scenario": "retry",
+          "step": 4,
+          "field": "db.refunded",
+          "control": 3600,
+          "observed": 7200,
+          "concurrent": false
+        },
+        {
+          "scenario": "retry",
+          "step": 4,
+          "field": "db.net",
+          "control": 0,
+          "observed": -3600,
+          "concurrent": false
+        }
+      ]
+    }
+  },
+  "reviewed": {
+    "reference": {
+      "status": "passed",
+      "cells": {
+        "retry": {
+          "scenario": "retry",
+          "version": "f6579cced1959363",
+          "build": "reference",
+          "decision_ref": "ORDER-03",
+          "steps": [
+            {
+              "action": "create",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "empty",
+                "stock": 1,
+                "orders": 0,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 201,
+                "state": "new",
+                "message": "已提交"
+              },
+              "requests": [
+                {
+                  "path": "/orders/create",
+                  "http": 201,
+                  "state": "new",
+                  "message": "已提交"
+                }
+              ],
+              "ui": {
+                "state": "new",
+                "text": "待付款"
+              },
+              "db": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              }
+            },
+            {
+              "action": "pay",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "paid",
+                "message": "已支付"
+              },
+              "requests": [
+                {
+                  "path": "/orders/pay",
+                  "http": 200,
+                  "state": "paid",
+                  "message": "已支付"
+                }
+              ],
+              "ui": {
+                "state": "paid",
+                "text": "已付款"
+              },
+              "db": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消，无需重复操作"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消，无需重复操作"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            }
+          ],
+          "rules": [
+            {
+              "step": 3,
+              "field": "db.refunds",
+              "expected": 1
+            },
+            {
+              "step": 4,
+              "field": "api.http",
+              "expected": 200
+            },
+            {
+              "step": 4,
+              "field": "ui.state",
+              "expected": "cancelled"
+            },
+            {
+              "step": 4,
+              "field": "db.refunds",
+              "expected": 1
+            },
+            {
+              "step": 4,
+              "field": "db.net",
+              "expected": 0
+            },
+            {
+              "step": 4,
+              "field": "db.stock",
+              "expected": 1
+            }
+          ],
+          "differences": [],
+          "summary": ""
+        }
+      },
+      "failures": []
+    },
+    "double": {
+      "status": "detected",
+      "cells": {
+        "retry": {
+          "scenario": "retry",
+          "version": "f6579cced1959363",
+          "build": "double",
+          "decision_ref": "ORDER-03",
+          "steps": [
+            {
+              "action": "create",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "empty",
+                "stock": 1,
+                "orders": 0,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 201,
+                "state": "new",
+                "message": "已提交"
+              },
+              "requests": [
+                {
+                  "path": "/orders/create",
+                  "http": 201,
+                  "state": "new",
+                  "message": "已提交"
+                }
+              ],
+              "ui": {
+                "state": "new",
+                "text": "待付款"
+              },
+              "db": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              }
+            },
+            {
+              "action": "pay",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "new",
+                "stock": 0,
+                "orders": 1,
+                "paid": 0,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "paid",
+                "message": "已支付"
+              },
+              "requests": [
+                {
+                  "path": "/orders/pay",
+                  "http": 200,
+                  "state": "paid",
+                  "message": "已支付"
+                }
+              ],
+              "ui": {
+                "state": "paid",
+                "text": "已付款"
+              },
+              "db": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "paid",
+                "stock": 0,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 0,
+                "refunded": 0,
+                "net": 3600
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              }
+            },
+            {
+              "action": "cancel",
+              "role": "buyer",
+              "outage": false,
+              "before": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 1,
+                "refunded": 3600,
+                "net": 0
+              },
+              "api": {
+                "http": 200,
+                "state": "cancelled",
+                "message": "已取消，无需重复操作"
+              },
+              "requests": [
+                {
+                  "path": "/orders/cancel",
+                  "http": 200,
+                  "state": "cancelled",
+                  "message": "已取消，无需重复操作"
+                }
+              ],
+              "ui": {
+                "state": "cancelled",
+                "text": "已取消"
+              },
+              "db": {
+                "state": "cancelled",
+                "stock": 1,
+                "orders": 1,
+                "paid": 3600,
+                "refunds": 2,
+                "refunded": 7200,
+                "net": -3600
+              }
+            }
+          ],
+          "rules": [
+            {
+              "step": 3,
+              "field": "db.refunds",
+              "expected": 1
+            },
+            {
+              "step": 4,
+              "field": "api.http",
+              "expected": 200
+            },
+            {
+              "step": 4,
+              "field": "ui.state",
+              "expected": "cancelled"
+            },
+            {
+              "step": 4,
+              "field": "db.refunds",
+              "expected": 1
+            },
+            {
+              "step": 4,
+              "field": "db.net",
+              "expected": 0
+            },
+            {
+              "step": 4,
+              "field": "db.stock",
+              "expected": 1
+            }
+          ],
+          "differences": [
+            {
+              "step": 4,
+              "field": "db.refunds",
+              "expected": 1,
+              "actual": 2,
+              "missing": false
+            },
+            {
+              "step": 4,
+              "field": "db.net",
+              "expected": 0,
+              "actual": -3600,
+              "missing": false
+            }
+          ],
+          "summary": "第 4 步 db.refunds 预期 1，实际 2\n第 4 步 db.net 预期 0，实际 -3600"
+        }
+      },
+      "failures": [
+        "retry"
+      ]
+    }
+  },
+  "single_case": {
+    "result_id": 1,
+    "status": "passed",
+    "testcase_version": 1,
+    "code_version": 1,
+    "engine": "pytest",
+    "flaky": false,
+    "requirement_refs": [
+      {
+        "id": 2,
+        "code": "REQ-002",
+        "version": 1
+      }
+    ],
+    "auto_provisioned": false,
+    "data_checks": [],
+    "flow": {
+      "scenario": "retry",
+      "version": "f6579cced1959363",
+      "build": "reference",
+      "decision_ref": "ORDER-03",
+      "steps": [
+        {
+          "action": "create",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "empty",
+            "stock": 1,
+            "orders": 0,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          },
+          "api": {
+            "http": 201,
+            "state": "new",
+            "message": "已提交"
+          },
+          "requests": [
+            {
+              "path": "/orders/create",
+              "http": 201,
+              "state": "new",
+              "message": "已提交"
+            }
+          ],
+          "ui": {
+            "state": "new",
+            "text": "待付款"
+          },
+          "db": {
+            "state": "new",
+            "stock": 0,
+            "orders": 1,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          }
+        },
+        {
+          "action": "pay",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "new",
+            "stock": 0,
+            "orders": 1,
+            "paid": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 0
+          },
+          "api": {
+            "http": 200,
+            "state": "paid",
+            "message": "已支付"
+          },
+          "requests": [
+            {
+              "path": "/orders/pay",
+              "http": 200,
+              "state": "paid",
+              "message": "已支付"
+            }
+          ],
+          "ui": {
+            "state": "paid",
+            "text": "已付款"
+          },
+          "db": {
+            "state": "paid",
+            "stock": 0,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 3600
+          }
+        },
+        {
+          "action": "cancel",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "paid",
+            "stock": 0,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 0,
+            "refunded": 0,
+            "net": 3600
+          },
+          "api": {
+            "http": 200,
+            "state": "cancelled",
+            "message": "已取消"
+          },
+          "requests": [
+            {
+              "path": "/orders/cancel",
+              "http": 200,
+              "state": "cancelled",
+              "message": "已取消"
+            }
+          ],
+          "ui": {
+            "state": "cancelled",
+            "text": "已取消"
+          },
+          "db": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 1,
+            "refunded": 3600,
+            "net": 0
+          }
+        },
+        {
+          "action": "cancel",
+          "role": "buyer",
+          "outage": false,
+          "before": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 1,
+            "refunded": 3600,
+            "net": 0
+          },
+          "api": {
+            "http": 200,
+            "state": "cancelled",
+            "message": "已取消，无需重复操作"
+          },
+          "requests": [
+            {
+              "path": "/orders/cancel",
+              "http": 200,
+              "state": "cancelled",
+              "message": "已取消，无需重复操作"
+            }
+          ],
+          "ui": {
+            "state": "cancelled",
+            "text": "已取消"
+          },
+          "db": {
+            "state": "cancelled",
+            "stock": 1,
+            "orders": 1,
+            "paid": 3600,
+            "refunds": 1,
+            "refunded": 3600,
+            "net": 0
+          }
+        }
+      ],
+      "rules": [
+        {
+          "step": 3,
+          "field": "db.refunds",
+          "expected": 1
+        },
+        {
+          "step": 4,
+          "field": "api.http",
+          "expected": 200
+        },
+        {
+          "step": 4,
+          "field": "ui.state",
+          "expected": "cancelled"
+        },
+        {
+          "step": 4,
+          "field": "db.refunds",
+          "expected": 1
+        },
+        {
+          "step": 4,
+          "field": "db.net",
+          "expected": 0
+        },
+        {
+          "step": 4,
+          "field": "db.stock",
+          "expected": 1
+        }
+      ],
+      "differences": [],
+      "summary": ""
+    }
+  }
+}
