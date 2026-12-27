@@ -384,7 +384,9 @@ def derive_cases_from_defects(project, defect_codes=None) -> list:
                 if known_paths and path.rstrip("/") not in known_paths:
                     continue
                 hit = EXPECT_LOWER_RE.search(combined_text) or EXPECT_RE.search(combined_text)
-                expect_code = int(hit.group(1)) if hit else 200
+                if not hit:
+                    continue
+                expect_code = int(hit.group(1))
                 steps.append({"method": method, "path": path, "body": None,
                               "expect_status": expect_code, "expect_json_path": ""})
         if not steps:

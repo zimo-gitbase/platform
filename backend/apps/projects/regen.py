@@ -117,6 +117,8 @@ def regenerate_case(case, requirement, *, old_content: str, new_content: str,
     version = case.versions.filter(version_no=case.current_version).first()
     if version is None:
         return {"case": case.code, "skipped": "缺少当前版本"}
+    if (version.test_data or {}).get("behavior_review_id"):
+        return {"case": case.code, "skipped": "验收依据已绑定旧版，请从新需求版本重新复核"}
     if not changes.get("changed"):
         return {"case": case.code, "skipped": "需求内容无实际变更"}
     steps, source_note = [], ""

@@ -148,11 +148,11 @@ def _build_rule_draft(module: str, bucket: dict[str, Any]) -> dict[str, Any]:
     ac_lines = []
     if has_ui:
         sample_actions = "、".join(actions[:5]) if actions else "主要交互控件"
-        ac_lines.append(f"- WHEN 用户进入「{module}」视图 THEN 页面应完整渲染且无未捕获 JS 异常/5xx 错误，关键控件（{sample_actions}）可正常交互。")
+        ac_lines.append(f"- 待确认：操作（{sample_actions}）在什么前置条件下可用，如何判定结果正确？")
     if has_api:
         sample_apis = "、".join(f"{a.method.upper()} {a.path}" for a in apis[:4])
-        ac_lines.append(f"- WHEN 调用接口（{sample_apis}）且参数合法 THEN 应返回符合预期的成功状态码与结构化响应；参数缺失/非法时应返回明确错误且不出现 500。")
-    ac_lines.append("- IF 未登录或无权限访问受保护资源 THEN 系统应正确拦截并返回 401/403 或跳转登录页。")
+        ac_lines.append(f"- 待确认：{sample_apis} 的输入边界、成功与异常响应分别以哪项业务规则为准？")
+    ac_lines.append("- 待确认：哪些角色可以执行此操作？记录不同角色的实际表现后由业务方决定预期。")
 
     evidences = []
     for pg in pages[:5]:
@@ -311,6 +311,7 @@ def discover_blackbox_requirements(
             for ev in d["evidences"]:
                 RequirementEvidence.objects.create(
                     requirement_version=version,
+                    source_type="legacy_blackbox",
                     file_path=ev["file_path"][:500],
                     line_number=ev.get("line_number"),
                     snippet=ev.get("snippet", "")[:1000],

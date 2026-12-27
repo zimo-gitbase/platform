@@ -53,16 +53,25 @@ def restore_code_view(request, artifact_id: int):
 
 @csrf_exempt
 def debug_code_view(request, artifact_id: int):
-    """在线调试（语法级）：隔离进程编译检查，结果记 DebugRun，不污染正式执行统计。"""
-    import subprocess, sys, tempfile, os
+    """语法检查独立于执行报告。TS 需要执行服务返回实际诊断。"""
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
     artifact = get_object_or_404(TestCodeArtifact, id=artifact_id)
     current = artifact.versions.get(version_no=artifact.current_version)
     run = artifact.debug_runs.create(code_version=artifact.current_version, status="running")
     if getattr(artifact, "language", "py") == "ts":
-        output = "TypeScript 代码：平台内不做 Python 编译检查，语法由 TS 执行服务运行时校验（执行一次即可验证）"
+        from apps.executions.ts_client import check_spec
+        diagnostics = check_spec(current.content)
+        if diagnostics is None:
+            run.status, run.exit_code = "skipped", None
+            output = "未取得 TypeScript 编译结果，请检查 TS 执行服务配置和连接。"
+        elif diagnostics:
+            run.status, run.exit_code = "failed", 1
+            output = "\n".join(str(d.get("message", d))[:500] for d in diagnostics[:10])
+        else:
+            run.status, run.exit_code = "passed", 0
+            output = "TypeScript 编译检查通过，尚未运行测试。"
         run.stdout = output
-        run.exit_code = 0
-        run.status = "passed"
         run.save(update_fields=["stdout", "exit_code", "status"])
         return ok({"debug_run_id": run.id, "status": run.status, "output": output})
     try:

@@ -268,7 +268,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         })
         bucket["methods"].add(str(net.get("method") or "GET").upper())
         st = net.get("status")
-        if isinstance(st, int):
+        if type(st) is int and 100 <= st <= 599:
             bucket["statuses"].add(st)
         bucket["query_keys"].update(net.get("query_keys") or [])
         bucket["body_keys"].update(net.get("body_keys") or [])

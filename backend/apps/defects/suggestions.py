@@ -6,34 +6,37 @@
 """
 from __future__ import annotations
 
+import re
+
 CAUSE_RULES = [
     ("assert", "断言不符：接口实际返回与用例预期不一致，优先核对接口实现与需求/契约是否变更"),
     ("ConnectionError", "连接失败：被测服务未启动或地址/端口不对，先查环境再查代码"),
-    ("Timeout", "超时：被测服务响应慢或网络问题，查服务负载与慢查询"),
-    ("404", "接口返回 404：路径变更、未部署或路由未注册，核对最新接口清单"),
-    ("500", "接口返回 500：服务端异常，查被测服务日志堆栈定位"),
+    (r"\b(?:ReadTimeout|ConnectTimeout|Timeout(?:Error)?|timed out)\b(?!\s*=)", "超时：被测服务响应慢或网络问题，查服务负载与慢查询"),
+    (r"\b404\b", "接口返回 404：路径变更、未部署或路由未注册，核对最新接口清单"),
+    (r"\b500\b", "接口返回 500：服务端异常，查被测服务日志堆栈定位"),
     ("SyntaxError", "生成代码语法错误：属用例代码问题，在代码页修正后重新执行"),
 ]
 
 _DEFAULT_STEPS = [
-    "1. 按 BUG 复现步骤在测试环境稳定复现",
-    "2. 对照关联需求的当前版本，确认预期行为是否已变更",
-    "3. 在被测项目中修复根因（平台只给建议，不直接改被测代码）",
-    "4. 部署到测试环境后，用下方回归用例重新执行验证",
-    "5. 验证通过后将 BUG 状态改为已验证/关闭",
+    "按 BUG 复现步骤在测试环境稳定复现",
+    "对照关联需求的当前版本，确认预期行为是否已变更",
+    "在被测项目中修复根因（平台只给建议，不直接改被测代码）",
+    "部署到测试环境后，用下方回归用例重新执行验证",
+    "验证通过后将 BUG 状态改为已验证/关闭",
 ]
 
 
 def _evidence_text(defect) -> str:
-    link = defect.case_links.select_related("execution_result").first()
+    link = (defect.case_links.filter(execution_result__isnull=False)
+            .select_related("execution_result").order_by("-execution_result_id").first())
     if link and link.execution_result:
         return str(link.execution_result.evidence.get("output", ""))[:4000]
     return ""
 
 
 def _regression_testcases(defect) -> list:
-    return [{"id": l.testcase.id, "code": l.testcase.code}
-            for l in defect.case_links.select_related("testcase").all()]
+    return [{"id": case_id, "code": code} for case_id, code in
+            defect.case_links.values_list("testcase_id", "testcase__code").distinct()]
 
 
 def _llm_suggestion(defect, evidence_text: str) -> dict | None:
@@ -53,7 +56,10 @@ def _llm_suggestion(defect, evidence_text: str) -> dict | None:
 def build_rule_suggestion(defect) -> dict:
     """只走本地规则，不调 LLM：缺陷详情默认路径，毫秒级返回。"""
     evidence_text = _evidence_text(defect)
-    causes = [msg for key, msg in CAUSE_RULES if key.lower() in evidence_text.lower()]
+    # pytest echoes generated source lines alongside the actual error.
+    errors = [line for line in evidence_text.splitlines() if re.match(r"^E\s+", line)]
+    diagnostic = "\n".join(errors) or evidence_text
+    causes = [msg for key, msg in CAUSE_RULES if re.search(key, diagnostic, re.I)]
     if not causes:
         causes = ["未从日志匹配到已知模式：请按复现步骤手工定位，补充日志后重新分析"]
     return {

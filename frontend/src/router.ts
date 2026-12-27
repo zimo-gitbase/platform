@@ -8,6 +8,7 @@ const router = createRouter({
     { path: '/login', component: () => import('./views/Login.vue') },
     { path: '/onboarding', component: () => import('./views/Onboarding.vue') },
     { path: '/', component: () => import('./views/MyWorkbench.vue') },
+    { path: '/behavior-review/:projectId', name: 'behavior-review', component: () => import('./views/BehaviorReview.vue') },
     { path: '/matrix/:projectId', component: () => import('./views/TraceabilityMatrix.vue') },
     { path: '/requirement/:id', component: () => import('./views/RequirementDetail.vue') },
     { path: '/testcase/:id', component: () => import('./views/TestCaseDetail.vue') },

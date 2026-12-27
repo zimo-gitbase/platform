@@ -6,6 +6,25 @@
       <span class="chip">v{{ c.current_version }}</span>
     </PageHeader>
 
+    <div v-if="c.test_data?.behavior_review_id" class="callout" style="margin-bottom:14px">
+      <router-link :to="{path:'/behavior-review/' + c.project_id, query:{point:c.test_data.behavior_review_id}}">
+        查看验收依据 · {{ c.test_data.decision_ref }}
+      </router-link>
+      <span v-if="c.status === 'needs_review'">需求已变更，请从最新需求版本重新复核。原计划仍可用于历史复现。</span>
+      <span v-else>重新生成会沿用复核时确认的断言。</span>
+    </div>
+    <div v-else-if="c.status !== 'active' || c.last_review" class="panel" style="margin-bottom:14px">
+      <h3>用例评审</h3>
+      <p v-if="c.last_review">{{ c.last_review.reviewer }} · {{ c.last_review.note }}</p>
+      <template v-if="c.status !== 'active'">
+        <el-input v-model="reviewNote" aria-label="用例评审意见" maxlength="500" placeholder="填写独立验收依据，或说明退回原因" />
+        <div style="margin-top:12px">
+          <el-button :disabled="!reviewNote.trim()" :loading="reviewBusy" @click="reviewCase('approve')">评审通过并启用</el-button>
+          <el-button :disabled="!reviewNote.trim()" :loading="reviewBusy" @click="reviewCase('reject')">退回并停用</el-button>
+        </div>
+        <p v-if="reviewError" role="alert">{{ reviewError }}</p>
+      </template>
+    </div>
     <div class="panel spec">
       <div class="specmeta">
         <span class="sm"><i>{{ t('tcd.priority') }}</i><b class="prio" :class="c.priority?.toLowerCase()">{{ c.priority || 'P2' }}</b></span>
@@ -67,10 +86,14 @@
           </div>
 
           <div class="genbox">
-            <div class="genrow">
+            <div v-if="c.kind === 'api' && !c.test_data?.reviewed_check" class="genrow">
               <div class="gfield">
                 <label>接口路径</label>
                 <el-input v-model="path" placeholder="/api/health/" />
+              </div>
+              <div class="gfield" style="width:112px">
+                <label>预期状态码</label>
+                <el-input v-model="expectedStatus" placeholder="需确认" maxlength="3" />
               </div>
               <div class="gfield" style="width:112px">
                 <label>方法</label>
@@ -276,7 +299,19 @@ function kindLabel(kind: string) {
 }
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
-} const path = ref('/api/health/'); const method = ref('GET')
+}
+const path = ref(''), expectedStatus = ref(''), method = ref('GET')
+const reviewNote = ref(''), reviewBusy = ref(false), reviewError = ref('')
+async function reviewCase(action: string) {
+  reviewBusy.value = true
+  reviewError.value = ''
+  try {
+    await api.reviewCase(c.value.id, action, reviewNote.value.trim(), c.value.current_version)
+    reviewNote.value = ''
+    await load()
+  } catch (error: any) { reviewError.value = error.message }
+  finally { reviewBusy.value = false }
+}
 const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
 const genBusy = ref(false); const runBusy = ref(false); const ccBusy = ref(false)
@@ -284,7 +319,15 @@ const route = useRoute()
 async function load() { c.value = await api.testcase(Number(route.params.id)) }
 async function gen() {
   genErr.value = false; genMsg.value = ''; genBusy.value = true
-  try { await api.generateCode(Number(route.params.id), { method: method.value, path: path.value, language: language.value }); genMsg.value = '代码已生成，可以执行了'; await load() }
+  try {
+    const manual = c.value.kind === 'api' && !c.value.test_data?.reviewed_check
+    if (manual && (!path.value.startsWith('/') || !/^[1-5][0-9]{2}$/.test(expectedStatus.value)))
+      throw new Error('请填写接口相对路径和经确认的预期状态码')
+    const params = manual ? {method:method.value, path:path.value, expected_status:Number(expectedStatus.value)} : {}
+    await api.generateCode(Number(route.params.id), {...params, language:language.value})
+    genMsg.value = '已生成新代码版本'
+    await load()
+  }
   catch (e: any) { genErr.value = true; genMsg.value = e.message }
   finally { genBusy.value = false }
 }
@@ -305,7 +348,7 @@ async function run() {
       lines.push(`数据断言 ${d.table}：${d.passed ? '通过' : '未通过'}` + (d.error ? '（' + d.error + '）' : (d.row_count !== undefined ? '（行数 ' + d.row_count + '）' : '')))
     }
     if (r.defect) lines.push('已自动生成 BUG：' + r.defect.code + (r.defect.created ? '（新建）' : '（与历史失败为同一缺陷，已去重）'))
-    if (r.status === 'skipped') lines.push('说明：运行环境缺少依赖被跳过，属环境问题，未建 BUG。装好依赖后重新执行。')
+    if (r.status === 'skipped') lines.push(r.reason || '本次未完成验证，请检查执行证据。')
     runResult.value = lines.join('\n')
     await load()
   } catch (e: any) { runResult.value = '执行没有成功：' + e.message }

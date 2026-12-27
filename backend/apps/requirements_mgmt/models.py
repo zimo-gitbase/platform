@@ -64,6 +64,7 @@ class RequirementEvidence(models.Model):
         ("openapi", "OpenAPI契约"),
         ("doc_config", "配置与Schema"),
         ("legacy_blackbox", "黑盒资产"),
+        ("review_record", "复核观察记录"),
     ]
     requirement_version = models.ForeignKey(RequirementVersion, on_delete=models.CASCADE, related_name="evidences")
     source_type = models.CharField(max_length=24, choices=SOURCE_TYPE_CHOICES, default="code_ast")
@@ -300,3 +301,22 @@ class RequirementMiningRun(TimeStampedModel):
         ordering = ["-created_at"]
         verbose_name = "需求深度挖掘任务"
         verbose_name_plural = "需求深度挖掘任务"
+
+
+class BehaviorReview(TimeStampedModel):
+    """一个固定场景的观察与人工验收决定。发布后保留完整输入与产物。"""
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="behavior_reviews")
+    scenario_key = models.CharField(max_length=96)
+    title = models.CharField(max_length=200)
+    context = models.TextField()
+    observations = models.JSONField(default=list)
+    decision = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+    requirement_version = models.ForeignKey(RequirementVersion, null=True, on_delete=models.SET_NULL)
+    testcase = models.ForeignKey("testcases.TestCase", null=True, on_delete=models.SET_NULL)
+    plan = models.ForeignKey("executions.TestPlan", null=True, on_delete=models.SET_NULL)
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    published_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["project", "scenario_key"], name="unique_behavior_scenario")]

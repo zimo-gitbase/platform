@@ -319,7 +319,7 @@ def execute_mining_pipeline(
                 runtime_data["network"].append({
                     "method": a.method,
                     "path": a.path,
-                    "status": rp.get("status") or 200,
+                    "status": rp.get("status"),
                     "query_keys": rp.get("query_keys") or [],
                     "body_keys": rp.get("body_keys") or [],
                     "response_keys": list((a.response_fields or {}).keys()),

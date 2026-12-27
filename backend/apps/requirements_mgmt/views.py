@@ -143,13 +143,15 @@ def requirement_evidences_view(request, req_id: int):
     version = _current_version(req)
     if not version:
         return ok({"evidences": []})
-    non_file_types = {"runtime_state", "runtime_api", "openapi", "legacy_blackbox"}
+    non_file_types = {"runtime_state", "runtime_api", "openapi", "legacy_blackbox", "review_record"}
     rows = []
     for e in RequirementEvidence.objects.filter(requirement_version=version):
         is_non_file = e.source_type in non_file_types or str(e.file_path or "").startswith(("blackbox:", "runtime:", "openapi:", "http://", "https://"))
         resolved = None if is_non_file else resolve_evidence_file(req.project, e.file_path, e.repo_role)
         rows.append({
             "id": e.id,
+            "review_url": (f"/behavior-review/{req.project_id}?point={e.file_path.split(':')[1].split('/')[0]}"
+                           if e.source_type == "review_record" and e.file_path.startswith("review:") else ""),
             "source_type": e.source_type,
             "source_type_display": e.get_source_type_display(),
             "repo_role": e.repo_role,

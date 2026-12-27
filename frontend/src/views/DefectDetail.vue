@@ -9,6 +9,14 @@
       </el-button>
     </PageHeader>
 
+    <div v-if="d.failures?.length" class="panel failure-evidence">
+      <h3>失败执行与复现</h3>
+      <details v-for="f in d.failures" :key="f.result_id">
+        <summary>结果 #{{ f.result_id }} · 用例 v{{ f.testcase_version }} · 代码 v{{ f.code_version ?? '—' }}</summary>
+        <pre>{{ f.output }}</pre>
+        <router-link v-if="f.replayable" :to="{ path: '/plans/' + d.project_id, query: { plan: f.plan_id } }">按原计划复跑 #{{ f.plan_id }}</router-link>
+      </details>
+    </div>
     <div class="cols">
       <div class="side">
         <div class="panel">
@@ -139,7 +147,7 @@ const assignBusy = ref(false); const extBusy = ref(false)
 const triage = ref<any>(null); const triageBusy = ref(false); const fixBusy = ref(false)
 async function load() {
   d.value = await api.defect(Number(route.params.id))
-  triage.value = d.value.ai_triage || null
+  triage.value = d.value.ai_triage?.root_cause ? d.value.ai_triage : null
 }
 async function runTriage() {
   triageBusy.value = true
@@ -169,6 +177,10 @@ onMounted(load)
 </script>
 
 <style scoped>
+.failure-evidence { margin-bottom:18px; }
+.failure-evidence details { margin:10px 0; }
+.failure-evidence summary { cursor:pointer; }
+.failure-evidence pre { white-space:pre-wrap; max-height:220px; overflow:auto; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 18px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .linklist { display: flex; flex-direction: column; gap: 2px; }

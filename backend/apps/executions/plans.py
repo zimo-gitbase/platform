@@ -2,51 +2,107 @@
 from __future__ import annotations
 from django.db import transaction
 from apps.testcases.models import TestCase
-from .models import TestPlan, ExecutionRun, ExecutionResult
-from .services import run_code_content, run_with_autofix, run_artifact_code, evidence_of
+from .models import TestPlan, ExecutionRun
+from .services import run_artifact_code
+from .evaluation import record_result
+
+def pending_review(case):
+    if case.status == "disabled":
+        return "用例已停用"
+    if case.status == "needs_review":
+        return "用例变更后尚未复核"
+    if case.status == "draft" and case.origin in ("rule", "llm"):
+        return "自动生成的草稿尚未复核，不能用于正式验收"
+    return ""
+
+
+def requirement_refs(case, version):
+    links = case.requirement_links.filter(testcase_version=version).select_related("requirement")
+    return [{"id": link.requirement_id, "code": link.requirement.code, "version": link.requirement_version} for link in links]
+
 
 @transaction.atomic
 def create_plan(project, name: str, testcase_ids: list[int]) -> TestPlan:
-    cases = TestCase.objects.filter(project=project, id__in=testcase_ids)
+    cases = TestCase.objects.filter(project=project, id__in=testcase_ids).in_bulk()
+    if any(case_id not in cases for case_id in testcase_ids):
+        raise ValueError("计划包含不存在或不属于本项目的用例")
     snapshot = {"cases": []}
-    for case in cases:
+    for case_id in dict.fromkeys(testcase_ids):
+        case = cases[case_id]
         artifact = case.code_artifacts.first()
         snapshot["cases"].append({
             "testcase_id": case.id, "code": case.code,
-            "testcase_version": case.current_version,
+            "testcase_version": case.current_version, "blocked_reason": pending_review(case),
+            "artifact_id": artifact.pk if artifact else None,
+            "language": artifact.language if artifact else None,
             "code_version": artifact.current_version if artifact else None,
+            "requirement_refs": requirement_refs(case, case.current_version),
         })
     return TestPlan.objects.create(project=project, name=name, snapshot=snapshot)
 
+
+def _frozen_code(case, item):
+    if item.get("blocked_reason"):
+        return None, item["blocked_reason"]
+    if item.get("code_version") is None:
+        return None, "计划创建时未生成代码"
+    artifacts = case.code_artifacts.all()
+    if "artifact_id" in item:
+        artifacts = artifacts.filter(pk=item["artifact_id"])
+    elif artifacts.count() != 1:
+        return None, "旧计划无法唯一定位原始代码工件"
+    artifact = artifacts.first()
+    version = artifact.versions.filter(version_no=item["code_version"]).first() if artifact else None
+    if not version or version.based_on_testcase_version != item.get("testcase_version"):
+        return None, "冻结的代码版本缺失或与用例版本不匹配"
+    if "language" not in item and artifact.current_version != version.version_no:
+        return None, "旧计划未保存执行语言，工件已改版，请重新建立可追溯的计划"
+    return version, ""
+
+
 def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None = None) -> dict:
-    from .flaky import flaky_case_ids
-    flaky_ids = flaky_case_ids(plan.project)  # 以本次计划执行之前的历史判定
     run = ExecutionRun.objects.create(plan=plan, status="running", environment="plan")
+    try:
+        summary = _execute_snapshot(plan, run, base_url, user, matrix)
+    except Exception:
+        run.status = "error"
+        run.save(update_fields=["status"])
+        raise
+    run.status = "finished"
+    run.save(update_fields=["status"])
+    return summary
+
+
+def _execute_snapshot(plan, run, base_url, user, matrix):
+    from .flaky import execution_scope, flaky_versions
+    scope = execution_scope(base_url, matrix)
+    unstable = flaky_versions(plan.project, scope)
     summary = {"run_id": run.id, "total": 0, "passed": 0, "failed": 0, "skipped": 0, "details": []}
     for item in plan.snapshot.get("cases", []):
-        case = TestCase.objects.get(id=item["testcase_id"])
-        artifact = case.code_artifacts.first()
         summary["total"] += 1
-        if artifact is None:
+        case = TestCase.objects.filter(project=plan.project, pk=item["testcase_id"]).first()
+        if case is None:
             summary["skipped"] += 1
-            reason = "未生成代码"
-            if case.kind == "app":
-                reason = ("App 用例请到用例详情使用「平台执行」运行（需要 platform_run 配置）；"
-                          "测试计划只执行已生成代码的 API/UI 用例")
-            summary["details"].append({"code": case.code, "status": "skipped", "reason": reason})
+            summary["details"].append({"code": item.get("code"), "status": "skipped", "reason": "找不到冻结的项目用例"})
             continue
-        current = artifact.versions.get(version_no=artifact.current_version)
-        outcome = run_artifact_code(artifact, current.content, base_url=base_url, matrix=matrix)
-        status = "skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed")
-        req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
-                    for l in case.requirement_links.select_related("requirement").all()]
-        result = ExecutionResult.objects.create(
-            run=run, testcase=case, testcase_version=case.current_version,
-            code_version=artifact.current_version, requirement_refs=req_refs,
-            status=status, evidence=evidence_of(outcome))
+        case_version = item["testcase_version"]
+        version, reason = _frozen_code(case, item)
+        if version:
+            outcome = run_artifact_code(version.artifact, version.content, base_url=base_url, matrix=matrix,
+                                        language=item.get("language"))
+        else:
+            outcome = {"passed": False, "skipped": True, "output": reason, "exit_code": None}
+        refs = item["requirement_refs"] if "requirement_refs" in item else requirement_refs(case, case_version)
+        result = record_result(run=run, case=case, case_version=case_version,
+                               code_version=item.get("code_version"), refs=refs, outcome=outcome, scope=scope)
+        status = result.status
+        is_flaky = (case.id, case_version, result.code_version) in unstable
         summary[status] += 1
-        detail = {"code": case.code, "status": status, "engine": outcome.get("engine", "pytest"),
-                  "flaky": case.id in flaky_ids}
+        detail = {"code": case.code, "testcase_id": case.id, "result_id": result.id, "status": status,
+                  "engine": outcome.get("engine", "pytest") if version else "",
+                  "flaky": is_flaky}
+        if status == "skipped":
+            detail["reason"] = reason or result.evidence["output"][:500]
         projects: dict[str, str] = {}
         for t in outcome.get("tests") or []:
             name = t.get("project") or ""
@@ -60,27 +116,22 @@ def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None 
                 projects.setdefault(name, "skipped")
         if projects:
             detail["projects"] = projects
-        if status == "failed" and case.id in flaky_ids:
+        if status == "failed" and is_flaky:
             detail["flaky_note"] = "flaky 隔离：不自动建 BUG"
         if status == "failed":
-            from . import attribution as attribution_mod
-            att = attribution_mod.classify(outcome)
-            result.attribution = att
-            result.save(update_fields=["attribution"])
+            att = result.attribution
             detail["attribution"] = att
             if att.get("category") == "environment":
                 detail["environment_note"] = "环境类失败，未自动建 BUG：" + att.get("reason", "")
-        if status == "failed" and case.id not in flaky_ids and \
+        if status == "failed" and not is_flaky and \
                 (detail.get("attribution") or {}).get("category") != "environment":
             from apps.defects.services import create_defect_from_failure
             defect, created, fp = create_defect_from_failure(
                 project=case.project, testcase=case, execution_result=result,
                 title=f"用例 {case.code}《{case.title}》执行失败",
-                description=outcome["output"][:2000], user=user)
+                description=result.evidence["output"][:2000], user=user)
             detail["defect"] = {"id": defect.id, "code": defect.code, "created": created}
         summary["details"].append(detail)
-    run.status = "finished"
-    run.save(update_fields=["status"])
     return summary
 # ---------- 定时回归调度 ----------
 from datetime import timedelta

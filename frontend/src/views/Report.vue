@@ -16,6 +16,12 @@
       <div class="v-body">
         <div class="v-title">{{ health.title }}</div>
         <div class="v-desc">{{ health.desc }}</div>
+        <div v-if="r.reviews?.total" class="v-desc">
+          <router-link :to="'/behavior-review/' + r.project.id">
+            行为证据复核 · 共 {{ r.reviews.total }} 个场景，{{ r.reviews.pending }} 个待复核，{{ r.reviews.superseded }} 个关联旧版需求
+          </router-link>
+          <span>　需求覆盖率仅统计已入库的需求与用例关联。</span>
+        </div>
       </div>
     </div>
 
@@ -265,8 +271,15 @@
           </template>
         </el-table-column>
         <el-table-column label="用例版本" width="90"><template #default="s"><span class="chip">v{{ s.row.testcase_version }}</span></template></el-table-column>
-        <el-table-column label="代码版本" width="90"><template #default="s"><span class="chip">v{{ s.row.code_version }}</span></template></el-table-column>
+        <el-table-column label="代码版本" width="90"><template #default="s"><span class="chip">{{ s.row.code_version ? 'v' + s.row.code_version : '未生成' }}</span></template></el-table-column>
         <el-table-column label="结果" width="92"><template #default="s"><el-tag size="small" :type="statusType(s.row.status)">{{ statusLabel(s.row.status) }}</el-tag></template></el-table-column>
+        <el-table-column label="执行与缺陷" min-width="128">
+          <template #default="s">
+            <span class="dim">#{{ s.row.result_id }}</span>
+            <router-link v-if="s.row.defect" :to="'/defect/' + s.row.defect.id"> · {{ s.row.defect.code }}</router-link>
+            <div v-if="s.row.reason" class="dim">{{ s.row.reason }}</div>
+          </template>
+        </el-table-column>
         <el-table-column label="关联需求（快照）" min-width="180">
           <template #default="s">
             <template v-if="s.row.requirement_refs?.length">
@@ -318,7 +331,11 @@ const health = computed(() => {
   if (r.value.counts.executions === 0) {
     return { tone: 'plain', icon: InfoFilled, title: '还没有执行数据', desc: '先去「测试计划」跑一次批量执行，报告才有可判断的依据。' }
   }
-  if (rate >= 0.9 && openDefects.value === 0 && cov >= 0.8) {
+  if (r.value.executions.skipped === r.value.counts.executions) {
+    return { tone:'warn', icon:InfoFilled, title:'本次统计没有有效执行', desc:'所有结果均为跳过，请检查执行环境和断言配置。' }
+  }
+  const pending = r.value.reviews?.pending || r.value.reviews?.superseded || r.value.executions.skipped
+  if (rate >= 0.9 && openDefects.value === 0 && cov >= 0.8 && !pending) {
     return { tone: 'ok', icon: CircleCheck, title: '整体健康', desc: `通过率 ${Math.round(rate * 100)}%，需求覆盖 ${Math.round(cov * 100)}%，无未关闭缺陷。可以进入发布评审。` }
   }
   if (rate < 0.7 || openDefects.value > 0) {

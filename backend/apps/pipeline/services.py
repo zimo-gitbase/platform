@@ -142,7 +142,8 @@ def _stage_prepare_cases(project, config, user) -> dict:
     return {"requirements": len(reqs),
             "cases": TestCase.objects.filter(project=project).count(),
             "generated": generated, "errors": errors,
-            "uncovered_requirements": uncovered}
+            "uncovered_requirements": uncovered,
+            "pending_reviews": project.behavior_reviews.filter(published_at__isnull=True).count()}
 
 
 def _stage_generate_code(project, config, user) -> dict:
@@ -154,6 +155,12 @@ def _stage_generate_code(project, config, user) -> dict:
         if case.code_artifacts.exists():
             continue
         candidates += 1
+        version = case.versions.filter(version_no=case.current_version).first()
+        spec = (version.test_data if version else {}) or {}
+        if case.status != "active" or not spec.get("reviewed_check"):
+            # A generic GET / returning 200 does not verify the actual case.
+            skipped += 1
+            continue
         try:
             generate_for_testcase(case, user=user)
             generated += 1
@@ -283,6 +290,8 @@ def compute_verdict(summary: dict) -> tuple[str, list[str]]:
     for key, val in summary.items():
         if isinstance(val, dict) and val.get("gated"):
             cond_reasons.append(f"{STAGE_NAMES.get(key, key)}因目标探活失败被隔离，未执行")
+    if ex and (ex.get("total") == 0 or ex.get("skipped", 0) > 0):
+        cond_reasons.append(f"计划中有 {ex.get('skipped', 0)} 条跳过，有效执行 {ex.get('passed', 0) + ex.get('failed', 0)} 条")
     if ex.get("flaky", 0) > 0:
         cond_reasons.append(f"存在 Flaky 用例 {ex['flaky']} 条（时好时坏，需治理）")
     if sec.get("new_medium", 0) > 0:
@@ -290,6 +299,10 @@ def compute_verdict(summary: dict) -> tuple[str, list[str]]:
     if perf.get("breaches"):
         cond_reasons.append("性能阈值突破：" + "；".join(str(b) for b in perf["breaches"][:3]))
     prep = summary.get("prepare_cases") or {}
+    if prep.get("pending_reviews", 0):
+        cond_reasons.append(f"{prep['pending_reviews']} 个行为场景尚未复核")
+    if prep.get("errors", 0) or (summary.get("generate_code") or {}).get("skipped"):
+        cond_reasons.append("有用例或代码未能生成，请检查准备阶段")
     if prep.get("uncovered_requirements", 0) > 0:
         cond_reasons.append(f"{prep['uncovered_requirements']} 条需求尚无用例覆盖")
     fz = summary.get("fuzz") or {}
@@ -511,6 +524,8 @@ def _rule_brief(project, run: PipelineRun | None) -> str:
         if isinstance(ex.get("failed"), int) and ex["failed"] > 0:
             steps.append("定位执行失败用例，修复后回归本轮计划")
         prep = summary.get("prepare_cases") or {}
+        if prep.get("pending_reviews", 0):
+            steps.append(f"复核 {prep['pending_reviews']} 个待确认行为场景")
         if prep.get("uncovered_requirements", 0) > 0:
             steps.append(f"为 {prep['uncovered_requirements']} 条未覆盖需求补充用例")
         if ex.get("flaky", 0) > 0:

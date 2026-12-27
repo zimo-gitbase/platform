@@ -131,6 +131,7 @@ export const ROUTE_META: Record<
   '/environment': { groupKey: 'nav.group.governance', titleKey: 'page.environment', isRootDomain: true },
   '/members': { groupKey: 'nav.group.governance', titleKey: 'page.members', isRootDomain: true },
   '/discovery': { groupKey: 'nav.group.assets', titleKey: 'page.discovery', isRootDomain: true },
+  '/behavior-review': { groupKey: 'nav.group.assets', titleKey: 'page.behaviorReview', parentPath: (pid) => `/test-mgmt/${pid}/requirements` },
   '/test-mgmt': { groupKey: 'nav.group.assets', titleKey: 'page.testmgmt', isRootDomain: true },
   '/elements': { groupKey: 'nav.group.assets', titleKey: 'page.elements', isRootDomain: true },
   '/testdata': { groupKey: 'nav.group.assets', titleKey: 'page.testdata', isRootDomain: true },

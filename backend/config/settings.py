@@ -16,7 +16,8 @@ def _load_dotenv() -> None:
         except OSError:
             pass
 
-_load_dotenv()
+if os.environ.get("PLATFORM_SKIP_DOTENV") != "1":
+    _load_dotenv()
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only")
 DEBUG = os.environ.get("DJANGO_DEBUG", "true") == "true"
 ALLOWED_HOSTS = ["*"]

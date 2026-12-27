@@ -233,7 +233,7 @@
       <main class="main" :key="route.fullPath">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
-            <component :is="Component" />
+            <component :is="Component" :key="route.name === 'behavior-review' ? route.path : undefined" />
           </transition>
         </router-view>
       </main>
@@ -514,7 +514,7 @@ watch(
 // 路径 → i18n key。页面名走 t()，所以顶栏面包屑随语言切换。
 const TITLES: Record<string, string> = {
   '/': 'page.workbench', '/discovery': 'page.discovery', '/elements': 'page.elements', '/testdata': 'page.testdata',
-  '/test-mgmt': 'page.testmgmt',
+  '/test-mgmt': 'page.testmgmt', '/behavior-review': 'page.behaviorReview',
   '/plans': 'page.plans', '/pipeline': 'page.pipeline', '/security': 'page.security', '/perf': 'page.perf',
   '/chaos': 'page.chaos', '/matrix': 'page.matrix', '/report': 'page.report',
   '/knowledge': 'page.knowledge', '/environment': 'page.environment', '/capability': 'page.capability',
@@ -554,7 +554,7 @@ function onSwitch(newProjectId?: number) {
   const segs = route.path.split('/').filter(Boolean)
   // 若当前在项目级模块页（如 /report/1, /plans/1），切换项目时保留在当前模块并替换为新项目 ID
   const projectScopedHeads = new Set([
-    'matrix', 'report', 'discovery', 'elements', 'testdata', 'plans',
+    'matrix', 'report', 'discovery', 'behavior-review', 'elements', 'testdata', 'plans',
     'security', 'perf', 'chaos', 'pipeline', 'knowledge', 'environment',
     'capability', 'effectiveness', 'benchmark', 'members', 'iso', 'maintenance',
   ])

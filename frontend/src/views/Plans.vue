@@ -154,6 +154,7 @@
         </el-table-column>
         <el-table-column :label="t('plans.colProjects')" min-width="260">
           <template #default="s">
+            <span v-if="s.row.reason">{{ s.row.reason }}</span>
             <span v-for="(v, k) in s.row.projects || {}" :key="k" class="pchip" :class="v">
               {{ k }} {{ v === 'passed' ? '✓' : v === 'failed' ? '✗' : '—' }}
             </span>
@@ -237,7 +238,7 @@ async function saveSchedule() {
     await loadPlans()
   } catch (e: any) { sErr.value = true; sMsg.value = e.message }
 }
-onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.testcases; await loadPlans(); await loadSchedulerStatus() })
+onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.testcases; await loadPlans(); if (plansList.value.some(p => String(p.id) === route.query.plan)) planId.value = String(route.query.plan); await loadSchedulerStatus() })
 </script>
 
 <style scoped>

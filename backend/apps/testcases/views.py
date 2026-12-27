@@ -1,4 +1,5 @@
 from django.shortcuts import get_object_or_404
+from django.db import transaction
 from django.views.decorators.csrf import csrf_exempt
 from apps.core.api import ok, fail, parse_body, current_operator
 from apps.core.pagination import paginate
@@ -114,12 +115,21 @@ def cleanup_testdata_view(request, project_id: int):
 
 
 @csrf_exempt
+@transaction.atomic
 def review_case_view(request, case_id: int):
     """用例评审：approve/reject/needs_review，记录评审人与备注。"""
-    case = get_object_or_404(TestCase, id=case_id)
+    case = get_object_or_404(TestCase.objects.select_for_update(), id=case_id)
     if request.method != "POST":
         return fail("仅支持 POST", status=405)
     data = parse_body(request)
+    if not isinstance(data, dict) or not isinstance(data.get("note", ""), str):
+        return fail("评审参数无效")
+    if "version" in data and data["version"] != case.current_version:
+        return fail("用例已升版，请刷新并重新核对", status=409)
+    if data.get("action") == "approve" and case.status == "needs_review":
+        version = case.versions.filter(version_no=case.current_version).first()
+        if version and (version.test_data or {}).get("behavior_review_id"):
+            return fail("请从当前需求版本重新复核独立验收依据", status=409)
     from apps.projects.loop import review_case
     try:
         review_case(case, data.get("action", ""), data.get("note", ""), current_operator(request))

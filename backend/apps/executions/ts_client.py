@@ -58,6 +58,9 @@ def run_ts_spec(content: str, base_url: str = "", timeout: int = 120,
     output = (last.get("output") or "")[-8000:]
     common = {"engine": "playwright-ts", "runner_job_id": job_id,
               "tests": last.get("tests") or [], "artifacts": last.get("artifacts") or {}}
+    if status == "passed" and not any(t.get("status") == "passed" for t in common["tests"]):
+        return {"passed": False, "skipped": True, "exit_code": 0,
+                "output": "[未执行有效断言] " + output, **common}
     if status == "passed":
         return {"passed": True, "skipped": False, "exit_code": last.get("exit_code") or 0,
                 "output": output, **common}
@@ -82,7 +85,10 @@ def check_spec(content: str) -> list[dict] | None:
                              json={"files": [{"path": "case.spec.ts", "content": content}]},
                              headers=_headers(), timeout=70)
         resp.raise_for_status()
-        return resp.json().get("diagnostics") or []
+        diagnostics = resp.json().get("diagnostics")
+        if not isinstance(diagnostics, list) or not all(isinstance(d, dict) for d in diagnostics):
+            return None
+        return diagnostics
     except Exception:
         return None
 

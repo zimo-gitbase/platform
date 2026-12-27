@@ -15,7 +15,8 @@
           <el-tag v-if="e.source_type_display" size="small" effect="plain">{{ e.source_type_display }}</el-tag>
           <el-tag v-if="e.repo_role" size="small" type="info" effect="plain">{{ e.repo_role }}</el-tag>
           <code class="evloc">{{ e.source_ref || e.file_path }}<span v-if="!e.source_ref && e.line_number">:{{ e.line_number }}</span></code>
-          <el-button v-if="e.abs_path" link type="primary" size="small" @click="openSource(e)">
+          <router-link v-if="e.review_url" :to="e.review_url">复核记录</router-link>
+          <el-button v-else-if="e.abs_path && !['runtime_state', 'runtime_api', 'openapi', 'legacy_blackbox'].includes(e.source_type)" link type="primary" size="small" @click="openSource(e)">
             <el-icon><Document /></el-icon>源码
           </el-button>
           <pre v-if="e.snippet" class="evsnippet">{{ e.snippet }}</pre>
