@@ -7,11 +7,16 @@ from .models import TestPlan, ExecutionRun, ExecutionResult
 from . import services
 
 
-def _check_execution(request, project, data, isolated):
+def _check_execution(request, project, data, isolated, journey=False):
     # Preserve the existing single-user development mode for legacy cases.
-    if (isolated or request.user.is_authenticated) and not can_write_project(current_operator(request), project):
+    if (isolated or journey or request.user.is_authenticated) and not can_write_project(current_operator(request), project):
         return fail("无项目执行权限", status=403)
-    if isolated:
+    if journey:
+        target = data.get("base_url") or "lab://observed"
+        if not isinstance(target,str) or target not in services.checks.TARGETS:
+            return fail("请选择探索时的隔离版本或修正版")
+        data["base_url"] = target
+    elif isolated:
         from apps.flow_lab.order_fixture import BUILDS
         target = data.get("base_url") or "order://reference"
         if target not in ["order://" + build for build in BUILDS]:
@@ -45,7 +50,8 @@ def run_testcase_view(request, case_id: int):
     current = artifact.versions.filter(version_no=artifact.current_version).first()
     if not current or current.based_on_testcase_version != case.current_version:
         return fail("代码与当前用例版本不一致，请重新生成代码", status=409)
-    error = _check_execution(request, case.project, data, current.content.startswith(services.MARKER))
+    error = _check_execution(request, case.project, data, current.content.startswith(services.MARKER),
+                             current.content.startswith(services.checks.MARKER))
     if error is not None:
         return error
     operator = current_operator(request)
@@ -445,8 +451,15 @@ def create_plan_view(request, project_id: int):
     except (TypeError, ValueError):
         return fail("testcase_ids 必须全部是整数", status=400)
     from .plans import create_plan
+    # A manually rebuilt plan needs the same target picker and permissions as its source.
+    paths = dict(project.behavior_reviews.filter(
+        testcase_id__in=ids, study__adapter__in=services.checks.browser.ADAPTERS,
+        study__project=project, published_at__isnull=False
+    ).values_list("testcase_id", "study_id"))
+    if paths and (set(paths) != set(ids) or len(set(paths.values())) != 1):
+        return fail("路径重放需要同一组探索的隔离环境，请将其他用例另建计划")
     try:
-        plan = create_plan(project, data["name"], ids)
+        plan = create_plan(project, data["name"], ids, journey=next(iter(paths.values()), None))
     except ValueError as exc:
         return fail(str(exc))
     return ok({"plan_id": plan.id, "snapshot": plan.snapshot}, status=201)
@@ -459,13 +472,13 @@ MATRIX_DEVICES = {"iPhone 14", "iPhone 15", "Pixel 7", "Pixel 8", "iPad Pro 11"}
 def run_plan_view(request, plan_id: int):
     if request.method != "POST":
         return fail("仅支持 POST", status=405)
-    plan = get_object_or_404(TestPlan, id=plan_id)
+    plan = get_object_or_404(TestPlan.objects.select_related("project"), id=plan_id)
     data = parse_body(request)
     if not isinstance(data, dict) or not isinstance(data.get("base_url", ""), str):
         return fail("请输入有效的执行参数")
     if not plan.snapshot.get("cases"):
         return fail("计划中没有可复跑的快照，请先创建计划", status=409)
-    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"))
+    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"), plan.snapshot.get("journey"))
     if error is not None:
         return error
     browsers = [b for b in (data.get("browsers") or []) if b in MATRIX_BROWSERS]
@@ -483,7 +496,7 @@ def set_plan_schedule_view(request, plan_id: int):
     data = parse_body(request)
     if not isinstance(data,dict):
         return fail("请输入有效的执行参数")
-    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"))
+    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"), plan.snapshot.get("journey"))
     if error is not None:
         return error
     from .plans import compute_next_run, plan_schedule_dict

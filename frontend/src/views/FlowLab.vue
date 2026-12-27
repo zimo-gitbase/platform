@@ -2,8 +2,24 @@
   <div class="lab" :aria-busy="!!busy">
     <PageHeader title="流程验证" sub="对照操作前后的状态，独立评审业务规则，用隔离故障检验用例。" :back="'/test-mgmt/'+pid+'/requirements'">
       <el-button :disabled="!!busy" @click="traceFile?.click()">导入脱敏轨迹</el-button>
-      <el-button type="primary" :loading="busy==='采集'" :disabled="!!busy" @click="capture">采集订单样例</el-button>
+      <el-button :loading="busy==='采集'" :disabled="!!busy" @click="capture">采集订单样例</el-button>
+      <el-button type="primary" :disabled="!!busy" @click="dialog=true">自主探索</el-button>
     </PageHeader>
+    <el-dialog v-model="dialog" title="自主探索" width="min(510px,95vw)">
+      <p>从可见按钮开始逐层探索，按角色、页面、可用控件和数据区分状态。每条路径使用独立的本机临时库。</p>
+      <label>隔离应用
+        <select aria-label="隔离应用" v-model="config.adapter">
+          <option value="walk-library">器材借用 · 会员与访客</option>
+          <option value="walk-orders">订单 · 买家与访客</option>
+        </select>
+      </label>
+      <div class="pair">
+        <label>探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
+        <label>路径上限（1–24 条）<input type="number" aria-label="路径上限" min="1" max="24" v-model.number="config.limit"></label>
+      </div>
+      <p>达到上限后保留未走到的分支，可按需继续。不会将实测值填入业务预期。</p>
+      <template #footer><el-button type="primary" @click="explore">开始探索</el-button></template>
+    </el-dialog>
     <input ref="traceFile" hidden type="file" aria-label="脱敏轨迹文件" accept=".json" @change="upload($event,false)">
     <input ref="ruleFile" hidden type="file" aria-label="独立会审文件" accept=".json" @change="upload($event,true)">
     <div v-if="error" role="alert" class="callout danger">{{ error }}　<button @click="refresh()">重新载入</button></div>
@@ -16,7 +32,7 @@
     <template v-if="study">
       <div class="topline panel">
         <select aria-label="历史采集" :value="study.id" :disabled="!!busy" @change="switchStudy">
-          <option v-for="h in history" :value="h.id" :key="h.id">#{{ h.id }} · {{ h.adapter==='orders'?'订单样例':'轨迹导入' }} · {{ new Date(h.created_at).toLocaleString() }}</option>
+          <option v-for="h in history" :value="h.id" :key="h.id">#{{ h.id }} · {{ names[h.adapter] }} · {{ new Date(h.created_at).toLocaleString() }}</option>
         </select>
         <span>{{ study.traces.length }} 条流程</span>
         <span>{{ study.model.edges.length }} 步操作</span>
@@ -24,13 +40,16 @@
         <el-tag v-if="local" :type="locked?'success':'warning'">{{ locked ? '已复核 · '+active.reviewer : '待复核' }}</el-tag>
         <router-link v-if="study.plan_id" :to="{path:'/plans/'+pid,query:{plan:study.plan_id}}">运行冻结计划 #{{ study.plan_id }} →</router-link>
         <router-link :to="'/report/'+pid">项目报告</router-link>
+        <el-button v-if="!local" :disabled="!!busy" @click="download">导出探索记录</el-button>
       </div>
       <el-tabs v-model="tab">
+        <el-tab-pane v-if="!local" name="map" label="状态地图" />
         <el-tab-pane name="model" label="流程与风险" />
         <el-tab-pane v-if="local" name="review" label="独立会审" />
         <el-tab-pane v-if="local" name="matrix" label="故障检出矩阵" />
       </el-tabs>
-      <div v-if="tab!=='matrix'" class="columns">
+      <PathMap v-if="tab==='map'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @expand="expand" @hypothesis="hypothesis"/>
+      <div v-else-if="tab!=='matrix'" class="columns">
         <aside class="panel">
           <h3>操作场景</h3>
           <button v-for="(trace,i) in study.traces" :key="trace.key" class="scenario" :class="{active:i===idx}" @click="idx=i">
@@ -60,12 +79,20 @@
                   <tr v-for="(s,n) in active.steps" :key="n">
                     <td><b>{{ n+1 }} · {{ s.title }}</b><small>{{ active.key }}/{{ n+1 }}</small></td>
                     <td>{{ s.api.http ?? s.api.statuses }}<small>{{ s.api.state ?? s.api.message }}</small></td>
-                    <td>{{ s.ui.text ?? s.ui.state }}<small v-if="s.ui.text">{{ s.ui.state }}</small></td>
+                    <td>{{ s.ui.text ?? s.ui.state }}<small>{{ s.ui.view || s.ui.state }}</small>
+                      <small v-if="s.reload">刷新后 · {{ s.reload.state }}</small>
+                      <small v-if="s.log">事件 · {{ s.log.event }} {{ s.log.state }}</small>
+                    </td>
                     <td><div v-for="k in s.changes" :key="k">{{ study.fields['db.'+k]?.split(' · ')[1] || k }}　{{ s.before[k] }} → {{ s.db[k] }}</div>
                       <span v-if="!s.changes.length">共同采集的字段未变化</span></td>
                   </tr>
                 </tbody>
               </table>
+            </div>
+            <div v-if="walk" class="actions">
+              <el-button @click="tab='map'">返回状态地图</el-button>
+              <router-link :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">复核本条路径 →</router-link>
+              <router-link v-if="active.plan_id" :to="{path:'/plans/'+pid,query:{plan:active.plan_id}}">运行冻结计划 #{{ active.plan_id }}</router-link>
             </div>
             <div class="prompt">
               <b>待确认的规则</b>
@@ -82,7 +109,7 @@
             </details>
             <div class="actions">
               <el-button v-if="local" type="primary" @click="tab='review'">{{ locked ? '查看验收规则' : '进入独立会审' }}</el-button>
-              <router-link v-else :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">转到证据复核，编辑规则并生成用例 →</router-link>
+              <router-link v-else-if="!walk" :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">转到证据复核，编辑规则并生成用例 →</router-link>
             </div>
           </template>
           <template v-else>
@@ -180,6 +207,7 @@ import {useRoute, useRouter, onBeforeRouteLeave} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
+import PathMap from '../components/PathMap.vue'
 import {api} from '../api'
 
 const route=useRoute(), router=useRouter(), pid=Number(route.params.projectId)
@@ -187,6 +215,9 @@ const study=ref<any>(), history=ref<any[]>([]), idx=ref(0), tab=ref('model')
 const busy=ref(''), progress=ref(''), error=ref(''), saved=ref('')
 const traceFile=ref<HTMLInputElement>(), ruleFile=ref<HTMLInputElement>(), selected=ref<any>()
 const local=computed(()=>study.value?.adapter==='orders'), locked=computed(()=>!!study.value?.published_at)
+const walk=computed(()=>study.value?.adapter?.startsWith('walk-'))
+const dialog=ref(false), config=ref({adapter:'walk-library',depth:4,limit:14})
+const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单',orders:'订单样例',import:'轨迹导入'}
 const active=computed(()=>study.value?.traces[idx.value])
 const decision=computed(()=>study.value?.draft[active.value.key])
 const count=computed(()=>study.value?.traces.reduce((n:number,t:any)=>n+(study.value.draft[t.key]?.rules.length||0),0))
@@ -214,7 +245,7 @@ function show(data:any, reset=false){
   study.value=data; saved.value=JSON.stringify(data.draft);selected.value=null
   if (reset) {
     idx.value=Math.max(0,data.traces.findIndex((t:any)=>String(t.point)===route.query.point))
-    tab.value=local.value && route.query.tab==='matrix'?'matrix':'model'
+    tab.value=local.value && route.query.tab==='matrix'?'matrix':walk.value && !route.query.point?'map':'model'
   }
 }
 async function select(data:any){
@@ -237,6 +268,25 @@ async function switchStudy(event:Event){
 }
 async function capture(){
   if(await leave())await act('采集',async()=>select(await api.flows(pid,'',{adapter:'orders'})))
+}
+async function explore(){
+  dialog.value=false
+  if(await leave())await act('逐层探索',async()=>select(await api.flows(pid,'',config.value)))
+}
+function openPath(key:string){
+  idx.value=study.value.traces.findIndex((t:any)=>t.key===key)
+  tab.value='model'
+}
+async function expand(index:number){
+  await act('重放并补探',async()=>{
+    show(await flow('/expand',{revision:study.value.revision,index}))
+    openPath(study.value.traces.at(-1).key)
+  })
+}
+async function hypothesis(index:number){
+  let point:number|undefined
+  await act('建立假设',async()=>{point=(await flow('/hypothesis',{index})).id})
+  if(point)await router.push({path:'/behavior-review/'+pid,query:{point}})
 }
 async function upload(event:Event,rules:boolean){
   const el=event.target as HTMLInputElement,file=el.files?.[0];el.value=''
@@ -294,7 +344,7 @@ async function experiment(){
 function download(){
   const file=new Blob([JSON.stringify(study.value,null,2)],{type:'application/json'})
   const a=document.createElement('a');a.href=URL.createObjectURL(file)
-  a.download='flow-'+study.value.id+'-experiment-'+campaign.value.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  a.download='flow-'+study.value.id+(campaign.value?'-experiment-'+campaign.value.id:'-paths')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 onMounted(refresh)
 </script>

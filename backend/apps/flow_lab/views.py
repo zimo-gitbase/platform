@@ -7,6 +7,7 @@ from apps.core.api import ok, fail, current_operator, can_write_project, parse_b
 from apps.projects.models import Project
 from apps.requirements_mgmt.behavior_review import ReviewConflict
 from . import analysis, probe, services
+from .exploration import browser, search
 
 
 def capture():
@@ -16,6 +17,17 @@ def capture():
         raise
     except Exception as exc:
         raise probe.Unavailable("订单样例采集未完成，请检查 Playwright、Chromium 和本地回环服务") from exc
+
+
+def run_walk(fn, *args):
+    try:
+        return fn(*args)
+    except browser.NotReproducible as exc:
+        raise ReviewConflict(str(exc)) from exc
+    except (ValueError, IntegrityError, OperationalError, probe.Unavailable):
+        raise
+    except Exception as exc:
+        raise probe.Unavailable("浏览器探索未完成，请检查本地应用、Chromium 和操作超时") from exc
 
 
 @csrf_exempt
@@ -42,13 +54,24 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
         return fail("需要 JSON 对象")
     try:
         if not study:
+            meta = None
             if data == {"adapter":"orders"}:
                 traces = capture()
+            elif set(data) == {"adapter","depth","limit"}:
+                traces,meta = run_walk(search.explore,data["adapter"],data["depth"],data["limit"])
             elif set(data) == {"adapter","traces"} and data["adapter"] == "import":
                 traces = analysis.import_traces(data["traces"])
             else:
                 return fail("请选择内置订单样例或上传脱敏流程")
-            study = services.create(project,user,traces,data["adapter"])
+            study = services.create(project,user,traces,data["adapter"],meta)
+        elif action == "hypothesis":
+            if set(data) != {"index"}:
+                return fail("只能选择已记录的控件")
+            return ok({"id":services.hypothesis(study,data["index"]).pk})
+        elif action == "expand":
+            if set(data) != {"revision","index"}:
+                return fail("只能选择已记录的路径缺口")
+            run_walk(services.expand,study,data["revision"],data["index"])
         elif action == "draft":
             services.save(study, data.get("revision"), data.get("draft"))
         elif action == "publish":

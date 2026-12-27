@@ -106,7 +106,7 @@
             <div v-if="c.kind === 'ui' || c.kind === 'api'" class="gfield">
               <label>代码引擎</label>
               <el-select v-model="language" style="width:100%">
-                <el-option v-if="c.test_data?.reviewed_check?.mode !== 'flow'" label="TypeScript · Playwright Test（新引擎）" value="ts" />
+                <el-option v-if="!isolated" label="TypeScript · Playwright Test（新引擎）" value="ts" />
                 <el-option :label="isolated ? 'Python · pytest + Chromium' : 'Python · pytest + requests（旧引擎）'" value="py" />
               </el-select>
             </div>
@@ -121,8 +121,9 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">执行</span></div></div>
           <div class="gfield">
-            <label>{{ isolated ? '隔离订单版本' : '被测服务地址' }}</label>
-            <OrderBuild v-if="isolated" v-model="baseUrl" />
+            <label>{{ journey ? '路径重放版本' : isolated ? '隔离订单版本' : '被测服务地址' }}</label>
+            <PathBuild v-if="journey" v-model="baseUrl"/>
+            <OrderBuild v-else-if="isolated" v-model="baseUrl" />
             <el-input v-else v-model="baseUrl" placeholder="http://127.0.0.1:8000" @keyup.enter="run" />
           </div>
           <div class="row" style="margin-top:12px">
@@ -253,6 +254,7 @@ import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
 import OrderBuild from '../components/OrderBuild.vue'
+import PathBuild from '../components/PathBuild.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
 import PageHeader from '../components/PageHeader.vue'
 import EntityRef from '../components/EntityRef.vue'
@@ -320,11 +322,12 @@ const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
 const genBusy = ref(false); const runBusy = ref(false); const ccBusy = ref(false)
 const route = useRoute()
-const isolated = computed(() => c.value?.test_data?.reviewed_check?.mode === 'flow')
+const journey = computed(() => c.value?.test_data?.reviewed_check?.mode === 'journey')
+const isolated = computed(() => journey.value || c.value?.test_data?.reviewed_check?.mode === 'flow')
 const flowResult = ref<any>()
 async function load() {
   c.value = await api.testcase(Number(route.params.id))
-  if (isolated.value && !baseUrl.value) baseUrl.value = 'order://reference'
+  if (isolated.value && !baseUrl.value) baseUrl.value = journey.value ? 'lab://observed' : 'order://reference'
 }
 async function gen() {
   genErr.value = false; genMsg.value = ''; genBusy.value = true

@@ -47,6 +47,8 @@ urlpatterns = [
     path("api/projects/<int:project_id>/supervisor/briefs", pipeline_views.supervisor_briefs_view),
     path("api/projects/<int:project_id>/flows", flow_view),
     path("api/projects/<int:project_id>/flows/<int:study_id>", flow_view),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/expand", flow_view, {"action":"expand"}),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/hypothesis", flow_view, {"action":"hypothesis"}),
     path("api/projects/<int:project_id>/flows/<int:study_id>/draft", flow_view, {"action":"draft"}),
     path("api/projects/<int:project_id>/flows/<int:study_id>/publish", flow_view, {"action":"publish"}),
     path("api/projects/<int:project_id>/flows/<int:study_id>/campaigns", flow_view, {"action":"campaign"}),

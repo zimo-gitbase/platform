@@ -7,8 +7,12 @@
         <strong>{{ i+1 }}. {{ s.action }} · {{ s.role }}</strong>
         <div>页面　{{ s.ui.text }}</div>
         <div>响应　{{ s.requests.map((r:any)=>r.path+' '+(r.status || r.http)+' '+r.state).join(' / ') }}</div>
-        <div>状态　{{ s.before.state }} → {{ s.db.state }}　库存 {{ s.before.stock }} → {{ s.db.stock }}</div>
-        <div>退款　{{ s.db.refunds }} 笔，{{ s.db.refunded }} 分　净收 {{ s.db.net }} 分</div>
+        <div v-if="s.ui.view">页面路径　{{ s.before_ui.view }} → {{ s.ui.view }}</div>
+        <div v-if="s.log">事件　{{ s.log.event }} · {{ s.log.state }}</div>
+        <div v-if="s.reload">刷新后　{{ s.reload.state }}</div>
+        <div>状态　{{ s.before.state }} → {{ s.db.state }}</div>
+        <div v-for="(v,k) in s.db" :key="k"><span v-if="k!=='state' && s.before[k]!==v">{{ k }}　{{ s.before[k] }} → {{ v }}</span></div>
+        <div v-if="s.db.refunds!=null">退款　{{ s.db.refunds }} 笔，{{ s.db.refunded }} 分　净收 {{ s.db.net }} 分</div>
       </section>
     </details>
   </div>

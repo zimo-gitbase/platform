@@ -3,6 +3,11 @@ import json
 
 
 def render_check(case_code, check, language):
+    if check.get("mode") == "journey":
+        if language != "py":
+            raise ValueError("探索路径使用 Python + Chromium 执行")
+        from apps.flow_lab.exploration.checks import render
+        return render(case_code, check)
     if check.get("mode") == "flow":
         if language != "py":
             raise ValueError("隔离流程使用 Python + Chromium 执行")

@@ -16,7 +16,7 @@ def workbench(request, project_id, point_id=None, action=None):
     if user.pk != project.owner_id and not project.members.filter(user=user).exists():
         return fail("无权查看此项目证据", status=403)
     qs = BehaviorReview.objects.filter(project=project).select_related("reviewed_by", "requirement_version")
-    point = get_object_or_404(qs, pk=point_id) if point_id else None
+    point = get_object_or_404(qs.select_related("study"), pk=point_id) if point_id else None
     if action == "assets" and request.method == "GET":
         try:
             offset = max(0, int(request.GET.get("offset", 0)))

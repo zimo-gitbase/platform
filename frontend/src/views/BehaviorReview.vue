@@ -33,7 +33,7 @@
             </div>
             <p v-if="point.assessment.corroborated.length" class="callout">多种来源印证了 {{ point.assessment.corroborated.join('、') }}。业务预期仍待独立判定。</p>
             <div class="section-heading"><h3>观察与线索 <small>{{ point.observations.length }}</small></h3>
-              <el-button v-if="!point.published_at && !point.order_flow" size="small" @click="evidenceDialog = true">补充观察</el-button></div>
+              <el-button v-if="!point.published_at && !point.order_flow && !point.path_fields" size="small" @click="evidenceDialog = true">补充观察</el-button></div>
             <div v-for="o in point.observations" :key="o.ref" class="observation">
               <div class="obs-label"><strong>{{ kinds[o.kind] }}</strong><small>{{ point.assessment.facts.includes(o.ref) ? '观测事实' : '参考线索' }} · {{ facets[o.facet] }}</small></div>
               <div><div>{{ o.note }}</div><code>{{ o.ref }}</code><span v-if="o.signal" class="reading">{{ o.signal }} = {{ JSON.stringify(o.value) }}</span></div>
@@ -59,6 +59,22 @@
                   <el-input v-model="draft[f.key]" :aria-label="f.label" type="textarea" :rows="2" maxlength="1500" :placeholder="f.hint" />
                 </el-form-item>
               </div>
+              <template v-if="point.path_fields">
+                <div class="section-heading"><h3>按实际路径重放</h3>
+                  <el-button v-if="!point.published_at" @click="addPathRule">新增路径断言</el-button>
+                </div>
+                <p class="muted">控件和角色取自原始路径。请填写独立预期，至少覆盖最后一步。</p>
+                <fieldset :disabled="!!point.published_at || busy" class="path-assertion" v-for="(rule,i) in draft.path_rules" :key="i">
+                  <select aria-label="步骤和字段" :value="rule.step+'|'+rule.field" @change="choose(rule,$event)">
+                    <option value="0|" disabled>选择步骤和字段</option>
+                    <option v-for="f in point.path_fields" :value="f.step+'|'+f.field" :key="f.step+'|'+f.field">{{ f.label }}</option>
+                  </select>
+                  <input v-if="isNumber(rule)" aria-label="路径预期" type="number" v-model.number="rule.expected" placeholder="独立整数预期">
+                  <input v-else aria-label="路径预期" v-model="rule.expected" maxlength="120" placeholder="独立文本预期">
+                  <el-button v-if="!point.published_at" @click="draft.path_rules.splice(i,1)">移除</el-button>
+                </fieldset>
+              </template>
+              <template v-else>
               <el-form-item label="验收方式">
                 <el-radio-group :model-value="draft.mode || 'api'" @change="mode => draft.mode = String(mode)">
                   <el-radio-button value="api">只读接口断言</el-radio-button>
@@ -71,6 +87,7 @@
                   <el-input v-model="draft[f.key]" :aria-label="f.label" :placeholder="f.hint" />
                 </el-form-item>
               </div>
+              </template>
             </el-form>
             <div v-if="!point.published_at" class="buttons">
               <el-button :loading="busy" @click="commit(false)">保存草稿</el-button>
@@ -151,9 +168,20 @@ function useProposal() {
 const newScene = reactive({key:'', title:'', context:''})
 const emptyEntry = () => ({kind:'ui', facet:'flow', ref:'', note:'', signal:'', value:''})
 const entry = reactive(emptyEntry())
-const draft = ref<Record<string,string>>({})
+const draft = ref<Record<string,any>>({})
+function addPathRule(){
+  const rows=draft.value.path_rules ||= []
+  rows.push({step:0, field:'', expected:''})
+}
+function choose(rule:any,event:Event){
+  const [step,field]=(event.target as HTMLSelectElement).value.split('|')
+  Object.assign(rule,{step:Number(step),field,expected:''})
+}
+function isNumber(rule:any){
+  return point.value.path_fields.find((f:any)=>f.step===rule.step && f.field===rule.field)?.numeric
+}
 const labels: Record<string,string> = {hypothesis:'未验证假设', observed:'已记录事实', inferred:'推断需求', conflict:'证据冲突'}
-const kinds: Record<string,string> = {ui:'UI 状态',api:'接口响应',data:'运行数据',code:'源码线索',schema:'数据约束',contract:'契约',dependency:'模块依赖'}
+const kinds: Record<string,string> = {ui:'UI 状态',api:'接口响应',data:'运行数据',log:'事件日志',code:'源码线索',schema:'数据约束',contract:'契约',dependency:'模块依赖'}
 const facets: Record<string,string> = {flow:'操作流程',data:'数据约束',boundary:'边界',permission:'权限',concurrency:'并发',error:'异常',dependency:'跨模块依赖'}
 const tone = (c: string) => c === 'conflict' ? 'danger' : c === 'inferred' ? 'warning' : 'info'
 const reviewFields = [
@@ -178,7 +206,7 @@ const checkFields = computed(() => draft.value.mode !== 'ui' ? apiFields : [
   {key:'target',label:'状态控件',hint:'CSS 选择器'},
   {key:'expected_text',label:'预期可见文本',hint:'由评审人填写'},
 ])
-function show(p: any) { if (p.order_flow) tab.value='evidence'; point.value = p; draft.value = {...p.decision}; suggestions.value = null }
+function show(p: any) { if (p.order_flow) tab.value='evidence'; point.value = p; draft.value = JSON.parse(JSON.stringify(p.decision)); suggestions.value = null }
 function message(e: unknown) { return e instanceof Error ? e.message : String(e) }
 async function act(fn: () => Promise<void>) {
   if (busy.value) return
@@ -249,6 +277,8 @@ watch(() => [pid.value,route.query.point], reload, {immediate:true})
 </script>
 
 <style scoped>
+.path-assertion{border:0;margin:8px 0;padding:0;display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.path-assertion input,.path-assertion select{flex:1;min-width:150px;border:1px solid var(--line);background:var(--el-bg-color);color:var(--ink);border-radius:7px;padding:9px}
 .review-grid { display:grid; grid-template-columns:minmax(185px, 24%) minmax(0,1fr); gap:16px; align-items:start }
 .index,.sheet { min-width:0 } .index h2,.sheet h2 { margin:0; font-size:20px } .index h2 { font-size:16px; margin-bottom:14px }
 small,.muted,.key,.obs-label small { color:var(--ink-2); font-size:12px } .point { text-align:left; display:grid; gap:6px; width:100%; padding:12px; margin:4px 0; color:var(--ink); background:transparent; border:1px solid transparent; border-radius:10px; cursor:pointer }

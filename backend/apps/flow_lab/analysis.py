@@ -33,7 +33,13 @@ def propose(trace):
     changed = sorted({NAMES.get(x, x) for s in steps for x in diff(s) if x != "state"})
     impact = "、".join(changed) or "关联数据"
     last = steps[-1]
-    if any(s.get("outage") for s in steps):
+    if last.get("reload") and "state" in last["ui"] and last["ui"]["state"] != last["reload"]["state"]:
+        question = f"{trigger} 后刷新，哪个业务状态应被保留？哪些关联写入需要同时生效？"
+        counter = f"即时显示{last['ui']['state']}，刷新显示{last['reload']['state']}，两次读取结果不同。"
+    elif last["api"].get("http") in (401,403):
+        question = f"{trigger} 需要什么权限？拒绝后哪些数据必须保持原样？"
+        counter = "页面报告无权操作，关联记录仍发生变更。"
+    elif any(s.get("outage") for s in steps):
         question = "依赖失败时哪些写入必须回滚？恢复后允许重试几次？"
         counter = "首次失败已释放库存，重试又释放一次或重复退款。"
     elif "guest" in {s["role"] for s in steps}:
@@ -97,17 +103,22 @@ def observations(trace, prefix, sources=()):
     for i, step in enumerate(trace["steps"], 1):
         facet = ("concurrency" if "successes" in step["api"] else "permission" if step["role"] == "guest"
                  else "error" if step.get("outage") or step["api"].get("http", 0) >= 400 else "flow")
-        for group, kind in (("api","api"),("ui","ui"),("db","data")):
+        for group, kind in (("api","api"),("ui","ui"),("db","data"),("log","log"),("reload","ui")):
+            if group not in step:
+                continue
             payload = step[group]
+            label = {"reload":"刷新后", "log":"事件记录"}.get(group,"")
             row = {"ref":f"{prefix}/{i}/{group}", "kind":kind, "facet":"data" if group == "db" else facet,
-                   "note":f"第 {i} 步 {title(step)} · " + json.dumps(payload, ensure_ascii=False)[:950]}
+                   "note":f"第 {i} 步 {title(step)} · {label}" + json.dumps(payload, ensure_ascii=False)[:950]}
             if "state" in payload:
                 row.update(signal=f"step{i}.state", value=payload["state"])
             rows.append(row)
     changed = {k for step in trace["steps"] for k in diff(step)}
     for source in sources:
         tables = {"inventory":"stock", "orders":"state", "payments":"paid", "refunds":"refunds"}
-        if any(t in source["note"] and field in changed for t,field in tables.items()):
+        if (any(t in source["note"] and field in changed for t,field in tables.items())
+                or "UPDATE device" in source["note"] and {"available","returns"} & changed
+                or "INSERT INTO audit" in source["note"] and any("log" in s for s in trace["steps"])):
             rows.append({**source, "kind":"code", "facet":"dependency"})
     return rows
 
@@ -131,22 +142,33 @@ def import_traces(raw):
             raise ValueError("每条轨迹需要 1 至 20 步")
         for step in trace["steps"]:
             required = {"before","action","role","api","ui","db"}
-            if not isinstance(step,dict) or not required <= set(step) <= required | {"outage"}:
+            inventories = {"controls","disabled","next_controls","next_disabled"}
+            optional = {"outage","before_ui","log","reload"} | inventories
+            if not isinstance(step,dict) or not required <= set(step) <= required | optional:
                 raise ValueError("每一步需要 before、action、role、api、ui 和 db")
+            for key in inventories.intersection(step):
+                names = step[key]
+                if (not isinstance(names,list) or len(names)>30 or
+                        any(not isinstance(n,str) or not 1<=len(n.strip())<=60 for n in names)):
+                    raise ValueError("控件列表应包含最多 30 个简短名称")
             if type(step.get("outage",False)) is not bool:
                 raise ValueError("outage 需要布尔值")
             for name in ("role","action"):
                 if not isinstance(step[name],str) or not 1 <= len(step[name].strip()) <= 60:
                     raise ValueError("请提供动作和角色")
-            for group in ("before","api","ui","db"):
+            for group in ("before","api","ui","db","before_ui","log","reload"):
+                if group not in step:
+                    continue
                 payload = step[group]
                 if not isinstance(payload,dict) or not 1 <= len(payload) <= 20:
                     raise ValueError("每层应包含 1 至 20 个字段")
                 for k, v in payload.items():
                     if not isinstance(k,str) or len(k)>60 or type(v) not in (int,bool,str) or len(str(v))>120:
                         raise ValueError("请提供有界的标量值")
-                if group in ("before","db") and not isinstance(payload.get("state"),str):
+                if group in ("before","db","reload") and not isinstance(payload.get("state"),str):
                     raise ValueError("缺少前后状态")
+                if "view" in payload and not isinstance(payload["view"],str):
+                    raise ValueError("页面名需要文本")
             if type(step["api"].get("http")) is not int or not 100 <= step["api"]["http"] <= 599:
                 raise ValueError("缺少实际 HTTP 状态")
     return raw

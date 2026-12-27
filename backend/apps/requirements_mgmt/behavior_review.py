@@ -9,6 +9,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from apps.projects.models import Project
+from apps.flow_lab.exploration import checks
 from .models import BehaviorReview, Requirement, RequirementEvidence, RequirementVersion
 from .services import create_requirement
 
@@ -17,8 +18,8 @@ class ReviewConflict(ValueError):
     pass
 
 
-KINDS = {"ui", "api", "data", "code", "schema", "contract", "dependency"}
-RUNTIME = {"ui", "api", "data"}
+KINDS = {"ui", "api", "data", "code", "schema", "contract", "dependency", "log"}
+RUNTIME = {"ui", "api", "data", "log"}
 QUESTIONS = {
     "flow": "前一步操作、重载后的状态和用户看到的结果是否一致？",
     "data": "接口字段与保存或读回的数据是否一致？",
@@ -140,7 +141,7 @@ def ingest(project, scenarios):
             raise ReviewConflict("同一场景标识已绑定其他上下文或需求，请为不同条件使用新标识")
         merged = _merge(point, rows)
         if len(merged) != len(point.observations):
-            if point.study_id and point.study.adapter == "orders":
+            if point.study_id and point.study.adapter != "import":
                 raise ReviewConflict("流程采集快照只读，请重新采集")
             if point.published_at:
                 raise ReviewConflict("已发布场景保留原始快照，请以新标识录入后续观察")
@@ -195,7 +196,9 @@ def investigation(point, analysis):
 def review_data(point):
     version = point.requirement_version
     analysis = assessment(point.observations)
+    trace = checks.trace_for(point)
     return {"id": point.id, "study_id":point.study_id,
+            "path_fields": checks.choices(trace) if trace else None,
             "order_flow":bool(point.study_id and point.study.adapter == "orders"), "key": point.scenario_key, "title": point.title, "context": point.context,
             "observations": point.observations, "assessment": analysis, "proposal": investigation(point, analysis),
             "revision": point.revision, "decision": point.decision, "published_at": point.published_at,
@@ -212,15 +215,23 @@ def _advance(project, point_id, revision):
                                             published_at__isnull=True).update(revision=F("revision") + 1)
     if not updated:
         raise ReviewConflict("复核记录已更新或发布，请刷新后核对")
-    return BehaviorReview.objects.get(project=project, pk=point_id)
+    return BehaviorReview.objects.select_related("study", "requirement_version__requirement").get(
+        project=project, pk=point_id)
 
 
 @transaction.atomic
 def save_draft(project, point_id, revision, draft):
-    if not isinstance(draft, dict) or set(draft) - set(DRAFT_FIELDS):
+    if not isinstance(draft, dict) or set(draft) - set(DRAFT_FIELDS) - {"path_rules"}:
         raise ValueError("评审表单字段无效")
     point = _advance(project, point_id, revision)
-    point.decision = {**point.decision, **{k: _text(v, k, 1500, False) for k, v in draft.items()}}
+    if "path_rules" in draft:
+        trace = checks.trace_for(point)
+        if not trace:
+            raise ValueError("当前场景不支持路径断言")
+        if draft["path_rules"] != []:
+            checks.validate(trace,draft["path_rules"])
+        point.decision["path_rules"] = draft["path_rules"]
+    point.decision.update({k:_text(v,k,1500,False) for k,v in draft.items() if k!="path_rules"})
     point.save(update_fields=["decision", "updated_at"])
     return point
 
@@ -245,6 +256,9 @@ def validate_decision(point):
 
 def reviewed_check(point):
     validate_decision(point)
+    trace = checks.trace_for(point)
+    if trace:
+        return checks.make(point,trace)
     d = point.decision
     path, field, status = d.get("path", ""), d.get("field", ""), d.get("status", "")
     if not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path or any(s in (".", "..") for s in path.split("/")):
@@ -285,9 +299,14 @@ def publish(project, point_id, revision, user):
     if version and not Requirement.objects.select_for_update().filter(
             project=project, pk=version.requirement_id, current_version=version.version_no, status="active").exists():
         raise ReviewConflict("来源需求已升版或停用，请从有效版本重新复核")
-    expected = json.dumps(check["expected"], ensure_ascii=False)
+    expected = json.dumps(check.get("expected"), ensure_ascii=False)
     kind = check.get("mode", "api")
-    if kind == "ui":
+    if kind == "journey":
+        kind = "ui"
+        steps = checks.case_steps(check)
+        action = " → ".join(check["actions"])
+        assertion = "，".join(f"第 {r['step']} 步 {r['field']} = {r['expected']}" for r in check["rules"])
+    elif kind == "ui":
         action = f"打开 {check['path']}" + (f" 并点击 {check['trigger']}" if check["trigger"] else "")
         assertion = f"页面 HTTP {check['status']}，{check['target']} 可见且文本为 {expected}"
     else:
@@ -308,14 +327,13 @@ def publish(project, point_id, revision, user):
     from apps.testcases.standard import compose_title
     title = compose_title(point.title[:100], action[:80], assertion[:100])
     case = create_testcase(project, title, kind=kind, user=user, requirement=req, preconditions=point.context,
-                           steps=[{"action": action, "expected": assertion}],
-                           tags=["证据复核"], module=req.module)
-    case_version = case.versions.get(version_no=case.current_version)
-    case_version.test_data = {"behavior_review_id": point.pk, "review_revision": revision,
-                              "decision_ref": d["decision_ref"], "reviewed_check": check}
-    case_version.save(update_fields=["test_data"])
+                           steps=steps if check.get("mode")=="journey" else [{"action":action,"expected":assertion}],
+                           tags=["证据复核"], module=req.module,
+                           test_data={"behavior_review_id": point.pk, "review_revision": revision,
+                                      "decision_ref": d["decision_ref"], "reviewed_check": check})
     generate_for_testcase(case, user=user)
-    point.plan = create_plan(project, f"证据复核 · {case.code} · {point.title}"[:200], [case.id])
+    point.plan = create_plan(project, f"证据复核 · {case.code} · {point.title}"[:200], [case.id],
+                             journey=point.study_id if check.get("mode") == "journey" else None)
     point.requirement_version, point.testcase = version, case
     point.reviewed_by, point.published_at = user, timezone.now()
     point.save()

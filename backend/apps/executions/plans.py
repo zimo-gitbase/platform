@@ -22,11 +22,13 @@ def requirement_refs(case, version):
 
 
 @transaction.atomic
-def create_plan(project, name: str, testcase_ids: list[int]) -> TestPlan:
+def create_plan(project, name: str, testcase_ids: list[int], *, journey=None) -> TestPlan:
     cases = TestCase.objects.filter(project=project, id__in=testcase_ids).in_bulk()
     if any(case_id not in cases for case_id in testcase_ids):
         raise ValueError("计划包含不存在或不属于本项目的用例")
     snapshot = {"cases": []}
+    if journey is not None:
+        snapshot["journey"] = journey
     for case_id in dict.fromkeys(testcase_ids):
         case = cases[case_id]
         artifact = case.code_artifacts.first()
@@ -93,6 +95,8 @@ def _execute_snapshot(plan, run, base_url, user, matrix):
             summary["skipped"] += 1
             summary["details"].append({"code": item.get("code"), "status": "skipped", "reason": "找不到冻结的项目用例"})
             continue
+        # Both lookup paths already constrain the case to this plan's project.
+        case.project = plan.project
         case_version = item["testcase_version"]
         if batch:
             version, reason = frozen, ""

@@ -9,14 +9,32 @@ from apps.projects.models import Project
 from apps.requirements_mgmt import behavior_review as review
 from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaign
 from . import analysis, oracle, probe
+from .exploration import browser, checks, graph, search
+
+
+def source_notes(adapter):
+    # Read only the registered sample after exploration, never to choose actions or assertions.
+    if adapter in ("orders","walk-orders"):
+        return probe.source_refs()
+    if adapter == "walk-library":
+        import inspect
+        lines,start = inspect.getsourcelines(browser.library.Handler.do_POST)
+        return [{"ref":f"library.py:{start+i}", "note":line.strip()[:170]}
+                for i,line in enumerate(lines) if "UPDATE device" in line or "INSERT INTO audit" in line]
+    return []
 
 
 @transaction.atomic
-def create(project, user, traces, adapter):
+def create(project, user, traces, adapter, exploration=None):
     owned = adapter == "orders"
+    journey = adapter in browser.ADAPTERS
+    fingerprint = checks.version(adapter) if journey else probe.version() if owned else "observations-v1"
     study = FlowStudy.objects.create(project=project, adapter=adapter, traces=traces, created_by=user,
-                                     fingerprint=probe.version() if owned else "observations-v1",
-                                     sources=probe.source_refs() if owned else [])
+                                     fingerprint=fingerprint, exploration=exploration or {},
+                                     sources=source_notes(adapter))
+    if journey:
+        add_paths(study, traces)
+        return study
     scenarios, draft = [], {}
     for t in traces:
         prefix = f"flow-{study.pk}-{t['key']}"
@@ -31,6 +49,51 @@ def create(project, user, traces, adapter):
     study.draft = draft if owned else {}
     study.save(update_fields=["draft"])
     return study
+
+
+def add_paths(study, traces):
+    records = []
+    for trace in traces:
+        key = f"flow-{study.pk}-{trace['key']}"
+        reads = analysis.observations(trace,key,study.sources)
+        context = browser.ADAPTERS[study.adapter][0] + " · " + analysis.propose(trace)["verification"]
+        records.append(BehaviorReview(project=study.project,study=study,scenario_key=key,
+                       title=trace["title"],context=context,observations=[review.observation(o) for o in reads]))
+    BehaviorReview.objects.bulk_create(records)
+    from apps.projects.standards import invalidate_report_cache
+    transaction.on_commit(invalidate_report_cache)
+
+
+def hypothesis(study, index):
+    if study.adapter != "import":
+        raise ValueError("仅用于脱敏轨迹中尚未操作的控件")
+    gaps = graph.graph(study.traces)["missing"]
+    if type(index) is not int or not 0 <= index < len(gaps):
+        raise ValueError("未找到指定缺口")
+    gap = gaps[index]
+    ref = f"flow-{study.pk}-{gap['key']}/{gap['step']}/{gap['phase']}"
+    title = f"{gap['role']} · {gap['action']} 的可用条件与影响"
+    context = (f"轨迹 {ref}，界面 {gap['view']}，状态 {gap['state']}，角色 {gap['role']}。"
+               f"{gap['reason']}。需确认显示与可用条件，再补充实际操作、接口和数据变化。")
+    point, = review.ingest(study.project,[{
+        "key":f"gap-{study.pk}-{index}", "title":title,"context":context,
+        "observations":[{"kind":"dependency","facet":"flow","ref":ref,"note":context}]
+    }])
+    return point
+
+
+def expand(study, revision, index):
+    if study.adapter not in browser.ADAPTERS:
+        raise ValueError("只有已注册的隔离应用可以继续探索")
+    if type(revision) is not int or revision != study.revision or study.fingerprint != checks.version(study.adapter):
+        raise review.ReviewConflict("探索版本已变化，请刷新核对")
+    trace, meta = search.extend(study,index)
+    with transaction.atomic():
+        if not FlowStudy.objects.filter(pk=study.pk,revision=revision).update(
+                traces=study.traces+[trace], exploration=meta, revision=F("revision")+1, updated_at=timezone.now()):
+            raise review.ReviewConflict("已有新路径，请刷新后查看")
+        add_paths(study,[trace])
+        study.refresh_from_db()
 
 
 def advance(study, revision):
@@ -220,12 +283,13 @@ def detail(study):
         p = points[t["key"]]
         rows.append({**t, "point":p.pk, "assessment":review.assessment(p.observations),
                      "reviewer":p.reviewed_by.get_username() if p.reviewed_by_id else "",
-                     "case_id":p.testcase_id, "proposal":analysis.propose(t),
+                     "case_id":p.testcase_id, "plan_id":p.plan_id, "proposal":analysis.propose(t),
                      "steps":[{**s, "title":analysis.title(s), "fields":analysis.fields(s),
                                "changes":analysis.diff(s)} for s in t["steps"]]})
     names = {k:analysis.LAYERS[k.split(".")[0]]+" · "+analysis.NAMES[k.split(".")[1]]
              for k in analysis.FIELD_TYPES}
     return {"id":study.pk, "adapter":study.adapter, "revision":study.revision, "draft":study.draft,
+            "exploration":study.exploration,"graph":graph.graph(study.traces),
             "version":study.fingerprint, "traces":rows, "sources":study.sources, "model":analysis.model(study.traces),
             "published_at":study.published_at, "plan_id":study.plan_id, "fields":names,
             "numeric":[k for k,v in analysis.FIELD_TYPES.items() if v is int],

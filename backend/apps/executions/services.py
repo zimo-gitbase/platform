@@ -6,6 +6,9 @@ from pathlib import Path
 import json
 
 from apps.flow_lab.oracle import MARKER
+from apps.flow_lab.exploration import checks
+
+PATH_MARKERS = (MARKER, checks.MARKER)
 
 
 def _flow_setup():
@@ -31,7 +34,13 @@ def _validated_flow(data):
     if not isinstance(data, dict) or not all(isinstance(data.get(k), str) and data[k]
             for k in ("scenario", "version", "decision_ref", "build")):
         return False
-    if data["build"] not in probe.shop.BUILDS or data["version"] != probe.version():
+    journey = data.get("mode") == "journey"
+    if journey:
+        adapter = data.get("adapter")
+        if (not isinstance(adapter,str) or adapter not in checks.browser.ADAPTERS or data["build"] not in checks.TARGETS
+                or data["version"] != checks.version(adapter)):
+            return False
+    elif data["build"] not in probe.shop.BUILDS or data["version"] != probe.version():
         return False
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > 20:
@@ -42,7 +51,14 @@ def _validated_flow(data):
                 or not all(isinstance(r, dict) for r in step["requests"])):
             return False
     try:
-        oracle.validate(data, data.get("rules"))
+        if journey:
+            if (data.get("actions") != [s.get("action") for s in steps]
+                    or any(s.get("role") != data.get("role") for s in steps)
+                    or any(not isinstance(s.get(k,{}),dict) for s in steps for k in ("reload","log"))):
+                return False
+            checks.validate(data, data.get("rules"))
+        else:
+            oracle.validate(data, data.get("rules"))
     except ValueError:
         return False
     diffs = oracle.compare(steps, data["rules"])
@@ -68,7 +84,7 @@ def _flow_outcome(directory, cases, code, output):
     summaries = [ev["summary"] for ev in evidence.values() if ev["differences"]]
     complete = complete and code == int(bool(summaries))
     if not complete:
-        output = "[订单流程未完整执行，请检查执行环境和版本] " + output
+        output = "[隔离流程未完整执行，请检查执行环境和版本] " + output
     elif summaries:
         output = "AssertionError: " + "\n".join(summaries)
     return {"passed":complete and code == 0 and not summaries, "skipped":not complete,
@@ -79,7 +95,7 @@ def run_code_content(content: str, base_url: str = "", timeout: int = 60) -> dic
     with tempfile.TemporaryDirectory(prefix="platform-run-") as tmp:
         with open(os.path.join(tmp, "conftest.py"), "w", encoding="utf-8") as f:
             f.write("import pytest\n\n\n@pytest.fixture\ndef base_url() -> str:\n    return " + repr(base_url) + "\n")
-            if content.startswith(MARKER):
+            if content.startswith(PATH_MARKERS):
                 f.write(_flow_setup())
         test_path = os.path.join(tmp, "test_generated.py")
         with open(test_path, "w", encoding="utf-8") as f:
@@ -90,7 +106,7 @@ def run_code_content(content: str, base_url: str = "", timeout: int = 60) -> dic
                                   capture_output=True, text=True, timeout=timeout, cwd=tmp)
             output = ((proc.stdout or "") + (proc.stderr or ""))[-8000:]
             cases = ElementTree.parse(report).findall(".//testcase") if os.path.isfile(report) else []
-            if content.startswith(MARKER):
+            if content.startswith(PATH_MARKERS):
                 return _flow_outcome(tmp, cases, proc.returncode, output)
             skipped_only = bool(cases) and all(case.find("skipped") is not None for case in cases)
             if (proc.returncode in (0, 5) and skipped_only) or (proc.returncode == 5 and not cases):
@@ -101,7 +117,7 @@ def run_code_content(content: str, base_url: str = "", timeout: int = 60) -> dic
             return {"passed": proc.returncode == 0, "skipped": False,
                     "exit_code": proc.returncode, "output": output}
         except subprocess.TimeoutExpired:
-            return {"passed": False, "skipped": content.startswith(MARKER), "exit_code": -1, "output": f"执行超时 {timeout}s"}
+            return {"passed": False, "skipped": content.startswith(PATH_MARKERS), "exit_code": -1, "output": f"执行超时 {timeout}s"}
         except (OSError, ElementTree.ParseError, ValueError, TypeError, KeyError) as exc:
             return {"passed": False, "skipped": True, "exit_code": -1,
                     "output": f"[未取得执行记录] pytest 启动失败或结果文件不可用：{exc}"}

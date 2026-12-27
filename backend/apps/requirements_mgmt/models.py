@@ -329,6 +329,7 @@ class FlowStudy(TimeStampedModel):
     adapter = models.CharField(max_length=24)
     fingerprint = models.CharField(max_length=64)
     traces = models.JSONField()
+    exploration = models.JSONField(default=dict)
     sources = models.JSONField(default=list)
     draft = models.JSONField(default=dict)
     revision = models.PositiveIntegerField(default=1)
