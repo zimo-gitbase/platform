@@ -52,6 +52,7 @@
     <div v-if="activeTab === 'requirements'" class="panel tm-review-entry">
       <div><strong>无说明书的需求复核</strong><p>对照运行观察与源码线索，复核业务预期后生成可运行用例。</p></div>
       <el-button type="primary" plain @click="router.push('/behavior-review/' + projectId)">行为证据复核</el-button>
+      <el-button type="primary" @click="router.push('/flow-lab/' + projectId)">流程验证</el-button>
     </div>
     <ReverseRequirements v-if="activeTab === 'requirements'" :project-id="projectId" @done="loadAll" />
 

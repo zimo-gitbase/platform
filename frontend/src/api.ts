@@ -78,6 +78,8 @@ export const api = {
   projects: () => req('/api/projects/'),
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
   importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),
+  flows: (pid:number, tail = '', data?:object) => req(`/api/projects/${pid}/flows${tail}`,
+    data === undefined ? {} : {method:'POST',body:JSON.stringify(data)}),
   behaviorReviews: (pid: number) => req(`/api/projects/${pid}/behavior-reviews`),
   reviewAssets: (pid: number, kind: string, offset: number) => req(`/api/projects/${pid}/behavior-reviews/assets?kind=${kind}&offset=${offset}`),
   importBehaviorReviews: (pid: number, body: object) => req(`/api/projects/${pid}/behavior-reviews`, { method: 'POST', body: JSON.stringify(body) }),

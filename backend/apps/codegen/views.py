@@ -9,6 +9,9 @@ from . import services
 def generate_code_view(request, case_id: int):
     case = get_object_or_404(TestCase, id=case_id)
     data = parse_body(request)
+    if data.get("language") == "ts" and case.versions.filter(
+            version_no=case.current_version, test_data__reviewed_check__mode="flow").exists():
+        return fail("隔离订单流程使用 Python + Chromium 执行", status=409)
     artifact = services.generate_for_testcase(
         case, user=current_operator(request), method=data.get("method", "GET"),
         path=data.get("path", "/"), expected_status=int(data.get("expected_status", 200)),

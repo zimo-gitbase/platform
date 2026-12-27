@@ -77,30 +77,45 @@ def _execute_snapshot(plan, run, base_url, user, matrix):
     from .flaky import execution_scope, flaky_versions
     scope = execution_scope(base_url, matrix)
     unstable = flaky_versions(plan.project, scope)
+    batch = plan.snapshot.get("flow_study")
+    if batch:
+        from apps.flow_lab.services import run_frozen_plan
+        versions, outcomes = run_frozen_plan(plan, base_url)
     summary = {"run_id": run.id, "total": 0, "passed": 0, "failed": 0, "skipped": 0, "details": []}
     for item in plan.snapshot.get("cases", []):
         summary["total"] += 1
-        case = TestCase.objects.filter(project=plan.project, pk=item["testcase_id"]).first()
+        if batch:
+            frozen = versions.get(item["testcase_id"])
+            case = frozen.testcase if frozen else None
+        else:
+            case = TestCase.objects.filter(project=plan.project, pk=item["testcase_id"]).first()
         if case is None:
             summary["skipped"] += 1
             summary["details"].append({"code": item.get("code"), "status": "skipped", "reason": "找不到冻结的项目用例"})
             continue
         case_version = item["testcase_version"]
-        version, reason = _frozen_code(case, item)
-        if version:
-            outcome = run_artifact_code(version.artifact, version.content, base_url=base_url, matrix=matrix,
-                                        language=item.get("language"))
+        if batch:
+            version, reason = frozen, ""
+            outcome = outcomes[case.pk]
         else:
-            outcome = {"passed": False, "skipped": True, "output": reason, "exit_code": None}
+            version, reason = _frozen_code(case, item)
+            if version:
+                outcome = run_artifact_code(version.artifact, version.content, base_url=base_url, matrix=matrix,
+                                            language=item.get("language"))
+            else:
+                outcome = {"passed": False, "skipped": True, "output": reason, "exit_code": None}
         refs = item["requirement_refs"] if "requirement_refs" in item else requirement_refs(case, case_version)
         result = record_result(run=run, case=case, case_version=case_version,
-                               code_version=item.get("code_version"), refs=refs, outcome=outcome, scope=scope)
+                               code_version=item.get("code_version"), refs=refs, outcome=outcome, scope=scope,
+                               loaded_version=frozen if batch else None)
         status = result.status
         is_flaky = (case.id, case_version, result.code_version) in unstable
         summary[status] += 1
         detail = {"code": case.code, "testcase_id": case.id, "result_id": result.id, "status": status,
                   "engine": outcome.get("engine", "pytest") if version else "",
                   "flaky": is_flaky}
+        if result.evidence.get("flows"):
+            detail["flow"] = next(iter(result.evidence["flows"].values()))
         if status == "skipped":
             detail["reason"] = reason or result.evidence["output"][:500]
         projects: dict[str, str] = {}

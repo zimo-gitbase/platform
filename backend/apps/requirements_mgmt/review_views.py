@@ -12,6 +12,9 @@ from .models import BehaviorReview, RequirementVersion
 @csrf_exempt
 def workbench(request, project_id, point_id=None, action=None):
     project = get_object_or_404(Project, pk=project_id)
+    user = current_operator(request)
+    if user.pk != project.owner_id and not project.members.filter(user=user).exists():
+        return fail("无权查看此项目证据", status=403)
     qs = BehaviorReview.objects.filter(project=project).select_related("reviewed_by", "requirement_version")
     point = get_object_or_404(qs, pk=point_id) if point_id else None
     if action == "assets" and request.method == "GET":
@@ -28,7 +31,6 @@ def workbench(request, project_id, point_id=None, action=None):
                                "published": bool(p.published_at)} for p in qs.order_by("-updated_at")]})
     if request.method != "POST":
         return fail("仅支持所列操作", status=405)
-    user = current_operator(request)
     if not can_write_project(user, project):
         return fail("无项目写权限", status=403)
     data = parse_body(request)
@@ -54,6 +56,8 @@ def workbench(request, project_id, point_id=None, action=None):
             return ok({"ids": [p.id for p in points]})
         if point is None:
             return fail("不支持该操作", status=405)
+        if point.study_id and point.study.adapter == "orders" and action != "questions":
+            return fail("请进入流程验证统一复核和发布", status=409)
         if action == "questions":
             return ok(reviews.suggest_questions(point))
         if action == "publish":

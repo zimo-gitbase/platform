@@ -60,6 +60,13 @@ def _build_project_report(project) -> dict:
     bugs = {link.execution_result_id: {"id": link.defect_id, "code": link.defect.code}
             for link in CaseDefectLink.objects.filter(defect__project=project,
                                                        execution_result_id__in=[r.id for r in latest]).select_related("defect")}
+    study = project.flow_studies.filter(adapter="orders").order_by("-pk").first()
+    lab = None
+    if study:
+        from apps.flow_lab.services import experiment_data
+        latest_experiment = experiment_data(study.campaigns.order_by("-pk").first())
+        lab = {"id":study.pk, "plan_id":study.plan_id, "scenarios":len(study.traces),
+               "experiment":{k:v for k,v in latest_experiment.items() if k!="results"} if latest_experiment else None}
     recent = [{
         "result_id": r.id, "testcase_id": r.testcase_id, "testcase_code": r.testcase.code, "testcase_title": r.testcase.title,
         "testcase_version": r.testcase_version, "code_version": r.code_version,
@@ -71,7 +78,7 @@ def _build_project_report(project) -> dict:
     } for r in latest]
     return {
         "project": {"id": project.id, "key": project.key, "name": project.name},
-        "reviews": review_stats,
+        "reviews": review_stats, "flow_study":lab,
         "counts": {
             "requirements": project.requirements.count(),
             "testcases": project.testcases.count(),

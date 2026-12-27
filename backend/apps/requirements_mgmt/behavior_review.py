@@ -140,6 +140,8 @@ def ingest(project, scenarios):
             raise ReviewConflict("同一场景标识已绑定其他上下文或需求，请为不同条件使用新标识")
         merged = _merge(point, rows)
         if len(merged) != len(point.observations):
+            if point.study_id and point.study.adapter == "orders":
+                raise ReviewConflict("流程采集快照只读，请重新采集")
             if point.published_at:
                 raise ReviewConflict("已发布场景保留原始快照，请以新标识录入后续观察")
             point.observations = merged
@@ -193,7 +195,8 @@ def investigation(point, analysis):
 def review_data(point):
     version = point.requirement_version
     analysis = assessment(point.observations)
-    return {"id": point.id, "key": point.scenario_key, "title": point.title, "context": point.context,
+    return {"id": point.id, "study_id":point.study_id,
+            "order_flow":bool(point.study_id and point.study.adapter == "orders"), "key": point.scenario_key, "title": point.title, "context": point.context,
             "observations": point.observations, "assessment": analysis, "proposal": investigation(point, analysis),
             "revision": point.revision, "decision": point.decision, "published_at": point.published_at,
             "reviewer": point.reviewed_by.get_username() if point.reviewed_by_id else "",
@@ -222,7 +225,7 @@ def save_draft(project, point_id, revision, draft):
     return point
 
 
-def reviewed_check(point):
+def validate_decision(point):
     d = point.decision
     needed = {"claim": "需求点", "risk": "业务风险", "counterexample": "反例",
               "verification": "验证方案", "decision_ref": "独立判定依据"}
@@ -238,6 +241,11 @@ def reviewed_check(point):
         raise ValueError("独立判定依据需要引用业务决定或契约")
     if result["conflicts"] and not d.get("resolution"):
         raise ValueError("证据存在冲突，请说明采信依据和需要验证的分歧")
+
+
+def reviewed_check(point):
+    validate_decision(point)
+    d = point.decision
     path, field, status = d.get("path", ""), d.get("field", ""), d.get("status", "")
     if not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path or any(s in (".", "..") for s in path.split("/")):
         raise ValueError("请填写具体 GET 相对路径，不含域名和查询串")

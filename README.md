@@ -13,6 +13,8 @@ working tool for real projects, not a demo.
 
 在「测试管理 → 行为证据复核」对照 UI、接口、数据和源码线索，依据独立业务决定生成可运行的用例与冻结计划。[查看本地复跑步骤、差距矩阵和实测截图](docs/evidence-review/README.md)。
 
+在「测试管理 → 流程验证」采集多步订单流程，或导入其他产品的脱敏轨迹。对照每一步的页面、响应和数据库，再用独立会审规则验证重复退款、库存、并发和异常恢复。[复跑订单实验、查看缺陷和证据](docs/order-flow/README.md)。
+
 ## What it does
 
 - **Requirements → test cases → bugs, fully traceable.** Import Word / PDF /

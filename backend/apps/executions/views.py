@@ -1,10 +1,22 @@
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
-from apps.core.api import ok, fail, parse_body, current_operator
+from apps.core.api import ok, fail, parse_body, current_operator, can_write_project
 from apps.projects.models import Project
 from apps.testcases.models import TestCase
 from .models import TestPlan, ExecutionRun, ExecutionResult
 from . import services
+
+
+def _check_execution(request, project, data, isolated):
+    # Preserve the existing single-user development mode for legacy cases.
+    if (isolated or request.user.is_authenticated) and not can_write_project(current_operator(request), project):
+        return fail("无项目执行权限", status=403)
+    if isolated:
+        from apps.flow_lab.order_fixture import BUILDS
+        target = data.get("base_url") or "order://reference"
+        if target not in ["order://" + build for build in BUILDS]:
+            return fail("请选择内置隔离订单版本")
+        data["base_url"] = target
 
 @csrf_exempt
 def run_testcase_view(request, case_id: int):
@@ -33,6 +45,9 @@ def run_testcase_view(request, case_id: int):
     current = artifact.versions.filter(version_no=artifact.current_version).first()
     if not current or current.based_on_testcase_version != case.current_version:
         return fail("代码与当前用例版本不一致，请重新生成代码", status=409)
+    error = _check_execution(request, case.project, data, current.content.startswith(services.MARKER))
+    if error is not None:
+        return error
     operator = current_operator(request)
     plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行",
                                              defaults={"snapshot": {}})
@@ -65,6 +80,8 @@ def run_testcase_view(request, case_id: int):
                "requirement_refs": req_refs, "auto_provisioned": bool(outcome.get("auto_provisioned")),
                "data_checks": [{"table": c.get("table"), "passed": c.get("passed"),
                                 "row_count": c.get("row_count"), "error": c.get("error")} for c in data_checks]}
+    if result.evidence.get("flows"):
+        payload["flow"] = next(iter(result.evidence["flows"].values()))
     if result.status == "skipped":
         payload["reason"] = result.evidence["output"][:500]
     if result.status == "failed" and is_flaky:
@@ -448,6 +465,9 @@ def run_plan_view(request, plan_id: int):
         return fail("请输入有效的执行参数")
     if not plan.snapshot.get("cases"):
         return fail("计划中没有可复跑的快照，请先创建计划", status=409)
+    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"))
+    if error is not None:
+        return error
     browsers = [b for b in (data.get("browsers") or []) if b in MATRIX_BROWSERS]
     devices = [d for d in (data.get("devices") or []) if d in MATRIX_DEVICES]
     matrix = {"browsers": browsers, "devices": devices} if (browsers or devices) else None
@@ -457,8 +477,15 @@ def run_plan_view(request, plan_id: int):
     return ok(summary)
 @csrf_exempt
 def set_plan_schedule_view(request, plan_id: int):
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
     plan = get_object_or_404(TestPlan, id=plan_id)
     data = parse_body(request)
+    if not isinstance(data,dict):
+        return fail("请输入有效的执行参数")
+    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"))
+    if error is not None:
+        return error
     from .plans import compute_next_run, plan_schedule_dict
     plan.schedule_enabled = bool(data.get("enabled"))
     plan.schedule_type = data.get("type") or plan.schedule_type

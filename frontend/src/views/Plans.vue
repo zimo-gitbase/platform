@@ -46,10 +46,14 @@
                 <el-option v-for="pl in plansList" :key="pl.id" :label="t('plans.planOption', { name: pl.name, n: pl.snapshot?.cases?.length || 0 })" :value="String(pl.id)" />
               </el-select>
             </el-form-item>
-            <el-form-item :label="t('plans.lblBaseUrl')">
+            <el-form-item v-if="studyId" label="隔离订单版本">
+              <OrderBuild v-model="orderBuild" />
+              <router-link :to="{path:'/flow-lab/'+pid,query:{study:studyId}}">查看复核记录 · 按本页选择的版本正式执行</router-link>
+            </el-form-item>
+            <el-form-item v-else :label="t('plans.lblBaseUrl')">
               <el-input v-model="baseUrl" placeholder="http://127.0.0.1:9000" />
             </el-form-item>
-            <el-form-item :label="t('plans.lblMatrix')">
+            <el-form-item v-if="!studyId" :label="t('plans.lblMatrix')">
               <div class="matrix">
                 <div class="mrow">
                   <span class="mkey">{{ t('plans.mkeyBrowser') }}</span>
@@ -118,7 +122,8 @@
             <el-form-item v-else :label="t('plans.lblInterval')" style="margin-top:12px">
               <el-input-number v-model="sched.interval" :min="1" :max="168" /> <span class="dim" style="margin-left:6px">{{ t('plans.unitHour') }}</span>
             </el-form-item>
-            <el-form-item :label="t('plans.lblBaseUrl')"><el-input v-model="sched.baseUrl" placeholder="http://127.0.0.1:9000" /></el-form-item>
+            <el-form-item v-if="isolatedSchedule" label="隔离订单版本"><OrderBuild v-model="sched.baseUrl" /></el-form-item>
+            <el-form-item v-else :label="t('plans.lblBaseUrl')"><el-input v-model="sched.baseUrl" placeholder="http://127.0.0.1:9000" /></el-form-item>
             <el-button type="primary" style="width:100%" :disabled="!sched.planId" @click="saveSchedule">{{ t('plans.btnSaveSched') }}</el-button>
             <div class="schedule-info" v-if="sched.next">
               <div><span class="dim">{{ t('plans.nextRun') }}</span><b>{{ sched.next }}</b></div>
@@ -154,6 +159,7 @@
         </el-table-column>
         <el-table-column :label="t('plans.colProjects')" min-width="260">
           <template #default="s">
+            <FlowEvidence v-if="s.row.flow" :cell="s.row.flow" />
             <span v-if="s.row.reason">{{ s.row.reason }}</span>
             <span v-for="(v, k) in s.row.projects || {}" :key="k" class="pchip" :class="v">
               {{ k }} {{ v === 'passed' ? '✓' : v === 'failed' ? '✗' : '—' }}
@@ -178,6 +184,8 @@
 </template>
 
 <script setup lang="ts">
+import OrderBuild from '../components/OrderBuild.vue'
+import FlowEvidence from '../components/FlowEvidence.vue'
 import { computed, ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
@@ -210,12 +218,15 @@ async function create() {
 }
 async function run() {
   running.value = true; runErr.value = ''
-  try { summary.value = await api.runPlan(Number(planId.value), { base_url: baseUrl.value, browsers: matrixBrowsers.value, devices: matrixDevices.value }) }
+  try { summary.value = await api.runPlan(Number(planId.value), studyId.value ? {base_url:orderBuild.value} : { base_url: baseUrl.value, browsers: matrixBrowsers.value, devices: matrixDevices.value }) }
   catch (e: any) { runErr.value = e.message }
   finally { running.value = false }
 }
 
 const plansList = ref<any[]>([])
+const studyId = computed(() => plansList.value.find(p=>String(p.id)===planId.value)?.snapshot?.flow_study)
+const orderBuild = ref('order://reference')
+const isolatedSchedule = computed(() => plansList.value.find(p => p.id === sched.value.planId)?.snapshot?.flow_study)
 const sched = ref<any>({ planId: null, enabled: false, type: 'daily', time: '02:00', interval: 24, baseUrl: '', next: '', last: '' })
 const sMsg = ref(''); const sErr = ref(false)
 const schedStatus = ref<any>(null)
@@ -226,7 +237,7 @@ function fillSched() {
   if (!pl) return
   sched.value.enabled = pl.schedule_enabled; sched.value.type = pl.schedule_type
   sched.value.time = pl.schedule_time; sched.value.interval = pl.interval_hours
-  sched.value.baseUrl = pl.schedule_base_url || ''; sched.value.next = pl.next_run_at || ''; sched.value.last = pl.last_run_at || ''
+  sched.value.baseUrl = pl.schedule_base_url || (isolatedSchedule.value ? 'order://reference' : ''); sched.value.next = pl.next_run_at || ''; sched.value.last = pl.last_run_at || ''
 }
 async function saveSchedule() {
   try {

@@ -13,7 +13,8 @@
       <h3>失败执行与复现</h3>
       <details v-for="f in d.failures" :key="f.result_id">
         <summary>结果 #{{ f.result_id }} · 用例 v{{ f.testcase_version }} · 代码 v{{ f.code_version ?? '—' }}</summary>
-        <pre>{{ f.output }}</pre>
+        <FlowEvidence v-if="f.flow" :cell="f.flow" />
+        <pre v-else>{{ f.output }}</pre>
         <router-link v-if="f.replayable" :to="{ path: '/plans/' + d.project_id, query: { plan: f.plan_id } }">按原计划复跑 #{{ f.plan_id }}</router-link>
       </details>
     </div>
@@ -133,6 +134,7 @@
 </template>
 
 <script setup lang="ts">
+import FlowEvidence from '../components/FlowEvidence.vue'
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../api'

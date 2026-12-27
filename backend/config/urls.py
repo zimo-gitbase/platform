@@ -3,6 +3,7 @@ from django.urls import path
 from apps.projects import views as project_views
 from apps.requirements_mgmt import views as req_views
 from apps.requirements_mgmt.review_views import workbench
+from apps.flow_lab.views import flow_view
 from apps.testcases import views as case_views
 from apps.traceability import views as trace_views
 from apps.codegen import views as code_views
@@ -44,6 +45,12 @@ urlpatterns = [
     path("api/pipeline-runs/<int:run_id>/report", pipeline_views.pipeline_report_view),
     path("api/projects/<int:project_id>/supervisor/brief", pipeline_views.supervisor_brief_view),
     path("api/projects/<int:project_id>/supervisor/briefs", pipeline_views.supervisor_briefs_view),
+    path("api/projects/<int:project_id>/flows", flow_view),
+    path("api/projects/<int:project_id>/flows/<int:study_id>", flow_view),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/draft", flow_view, {"action":"draft"}),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/publish", flow_view, {"action":"publish"}),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/campaigns", flow_view, {"action":"campaign"}),
+    path("api/projects/<int:project_id>/flows/<int:study_id>/campaigns/<int:campaign_id>", flow_view),
     path("api/projects/<int:project_id>/behavior-reviews", workbench),
     path("api/projects/<int:project_id>/behavior-reviews/assets", workbench, {"action": "assets"}),
     path("api/projects/<int:project_id>/behavior-reviews/<int:point_id>", workbench),

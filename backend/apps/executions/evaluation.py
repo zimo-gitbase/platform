@@ -21,13 +21,21 @@ def _logs(project, specs):
                "passed": bool(hits) == (expect == "present"), "hits": hits[:5]}
 
 
-def record_result(*, run, case, case_version, code_version, refs, outcome, scope, log=None):
+def record_result(*, run, case, case_version, code_version, refs, outcome, scope, log=None, loaded_version=None):
     evidence = evidence_of(outcome)
     evidence["execution_scope"] = scope
     status = "skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed")
     cause = attribution.classify(outcome) if status == "failed" else {}
+    if status == "failed" and evidence.get("flows"):
+        cells = list(evidence["flows"].values())
+        differences = [d for c in cells for d in c["differences"]]
+        if differences:
+            first = differences[0]
+            cause = {"category":"data" if first["field"].startswith("db.") else "product",
+                     "reason":cells[0]["summary"][:280], "source":"reviewed_flow",
+                     "action":"对照首个不一致步骤的操作、响应与持久化记录，按原计划复跑"}
     if status != "skipped":
-        version = case.versions.filter(version_no=case_version).first()
+        version = loaded_version or case.versions.filter(version_no=case_version).first()
         data = (version.test_data if version else {}) or {}
         logs = data.get("log_checks") or log
         if logs:

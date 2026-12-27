@@ -106,29 +106,30 @@
             <div v-if="c.kind === 'ui' || c.kind === 'api'" class="gfield">
               <label>代码引擎</label>
               <el-select v-model="language" style="width:100%">
-                <el-option label="TypeScript · Playwright Test（新引擎）" value="ts" />
-                <el-option label="Python · pytest + requests（旧引擎）" value="py" />
+                <el-option v-if="c.test_data?.reviewed_check?.mode !== 'flow'" label="TypeScript · Playwright Test（新引擎）" value="ts" />
+                <el-option :label="isolated ? 'Python · pytest + Chromium' : 'Python · pytest + requests（旧引擎）'" value="py" />
               </el-select>
             </div>
             <el-button type="primary" style="width:100%" :loading="genBusy" @click="gen">
               <el-icon><MagicStick /></el-icon>一键生成代码
             </el-button>
             <div v-if="genMsg" class="callout" :class="genErr ? 'danger' : 'plain'" style="margin-top:10px">{{ genMsg }}</div>
-            <p class="panel-note" style="margin-top:10px">选 TypeScript 时生成 Playwright 规范文件（UI 为语义定位、接口为状态 / 结构 / 语义三层断言），由 TS 执行服务运行，执行后可下载 trace 回放。</p>
+            <p v-if="!isolated" class="panel-note" style="margin-top:10px">选 TypeScript 时生成 Playwright 规范文件（UI 为语义定位、接口为状态 / 结构 / 语义三层断言），由 TS 执行服务运行，执行后可下载 trace 回放。</p>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">执行</span></div></div>
           <div class="gfield">
-            <label>被测服务地址</label>
-            <el-input v-model="baseUrl" placeholder="http://127.0.0.1:8000" @keyup.enter="run" />
+            <label>{{ isolated ? '隔离订单版本' : '被测服务地址' }}</label>
+            <OrderBuild v-if="isolated" v-model="baseUrl" />
+            <el-input v-else v-model="baseUrl" placeholder="http://127.0.0.1:8000" @keyup.enter="run" />
           </div>
           <div class="row" style="margin-top:12px">
             <el-button type="success" size="large" :loading="runBusy" :disabled="!c.code_artifacts.length" @click="run" style="flex:1">
               <el-icon><VideoPlay /></el-icon>{{ runBusy ? '执行中…' : '执行（失败自动建 BUG）' }}
             </el-button>
-            <el-button :loading="ccBusy" :disabled="!c.code_artifacts.length || !baseUrl" @click="probeConcurrent">
+            <el-button v-if="!isolated" :loading="ccBusy" :disabled="!c.code_artifacts.length || !baseUrl" @click="probeConcurrent">
               <el-icon><Connection /></el-icon>并发探测
             </el-button>
             <el-button v-if="lastTsResultId" @click="trace" title="下载本次 Playwright trace"><el-icon><Download /></el-icon>Trace</el-button>
@@ -182,6 +183,7 @@
             <pre v-if="exploreResult" class="out">{{ exploreResult }}</pre>
           </div>
 
+          <FlowEvidence v-if="flowResult" :cell="flowResult" />
           <pre v-if="runResult" class="out">{{ runResult }}</pre>
         </div>
       </div>
@@ -250,6 +252,8 @@ import { useRoute } from 'vue-router'
 import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
+import OrderBuild from '../components/OrderBuild.vue'
+import FlowEvidence from '../components/FlowEvidence.vue'
 import PageHeader from '../components/PageHeader.vue'
 import EntityRef from '../components/EntityRef.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
@@ -316,7 +320,12 @@ const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
 const genBusy = ref(false); const runBusy = ref(false); const ccBusy = ref(false)
 const route = useRoute()
-async function load() { c.value = await api.testcase(Number(route.params.id)) }
+const isolated = computed(() => c.value?.test_data?.reviewed_check?.mode === 'flow')
+const flowResult = ref<any>()
+async function load() {
+  c.value = await api.testcase(Number(route.params.id))
+  if (isolated.value && !baseUrl.value) baseUrl.value = 'order://reference'
+}
 async function gen() {
   genErr.value = false; genMsg.value = ''; genBusy.value = true
   try {
@@ -337,8 +346,10 @@ async function trace() {
 }
 async function run() {
   runResult.value = ''; lastTsResultId.value = 0; runBusy.value = true
+  flowResult.value = undefined
   try {
     const r = await api.runTestcase(Number(route.params.id), baseUrl.value)
+    flowResult.value = r.flow
     const lines = ['执行结果：' + r.status + '（用例 v' + r.testcase_version + '，代码 v' + r.code_version + '，引擎 ' + (r.engine || 'pytest') + '）']
     if (r.engine === 'playwright-ts' && r.result_id) lastTsResultId.value = r.result_id
     if (r.flaky_note) lines.push('🎲 ' + r.flaky_note)

@@ -1,6 +1,7 @@
 <template>
   <div class="workbench">
     <PageHeader title="行为证据复核" sub="在相同前置条件下比较观察，记录业务依据并验证预期。" :back="'/test-mgmt/' + pid + '/requirements'">
+      <el-button @click="router.push('/flow-lab/' + pid)">流程验证</el-button>
       <el-button @click="openAssets">从项目资产提取</el-button>
       <el-button @click="newDialog = true">新建场景</el-button>
       <el-button type="primary" @click="upload?.click()">导入观察记录</el-button>
@@ -22,6 +23,9 @@
           <div><span class="key">{{ point.key }} · r{{ point.revision }}</span><h2>{{ point.title }}</h2><p>{{ point.context }}</p></div>
           <el-tag :type="tone(point.assessment.classification)">{{ labels[point.assessment.classification] }}</el-tag>
         </header>
+        <p v-if="point.study_id">
+          <router-link :to="{path:'/flow-lab/' + pid,query:{study:point.study_id,point:point.id}}">查看完整流程与分步断言 →</router-link>
+        </p>
         <el-tabs v-model="tab">
           <el-tab-pane label="证据对照" name="evidence">
             <div v-for="c in point.assessment.conflicts" :key="c.signal" class="callout warn">
@@ -29,7 +33,7 @@
             </div>
             <p v-if="point.assessment.corroborated.length" class="callout">多种来源印证了 {{ point.assessment.corroborated.join('、') }}。业务预期仍待独立判定。</p>
             <div class="section-heading"><h3>观察与线索 <small>{{ point.observations.length }}</small></h3>
-              <el-button v-if="!point.published_at" size="small" @click="evidenceDialog = true">补充观察</el-button></div>
+              <el-button v-if="!point.published_at && !point.order_flow" size="small" @click="evidenceDialog = true">补充观察</el-button></div>
             <div v-for="o in point.observations" :key="o.ref" class="observation">
               <div class="obs-label"><strong>{{ kinds[o.kind] }}</strong><small>{{ point.assessment.facts.includes(o.ref) ? '观测事实' : '参考线索' }} · {{ facets[o.facet] }}</small></div>
               <div><div>{{ o.note }}</div><code>{{ o.ref }}</code><span v-if="o.signal" class="reading">{{ o.signal }} = {{ JSON.stringify(o.value) }}</span></div>
@@ -37,7 +41,7 @@
             <p v-if="!point.observations.length" class="muted">请补充实际操作、响应或数据记录，并注明来源。</p>
             <details class="questions"><summary>候选需求、风险与反例</summary>
               <p v-for="f in reviewFields.slice(0,4)" :key="f.key"><b>{{ f.label }}</b> · {{ point.proposal?.[f.key] }}</p>
-              <el-button v-if="!point.published_at" size="small" @click="useProposal">带入评审草稿</el-button>
+              <el-button v-if="!point.published_at && !point.order_flow" size="small" @click="useProposal">带入评审草稿</el-button>
             </details>
             <details class="questions"><summary>待验证维度与问题（{{ point.assessment.gaps.length }}）</summary>
               <p v-for="g in point.assessment.gaps" :key="g.facet"><b>{{ facets[g.facet] }}</b> · {{ g.question }}</p>
@@ -47,7 +51,7 @@
               <ul><li v-for="q in suggestions.questions" :key="q.text">{{ q.text }} <small>{{ q.refs.join('、') }}</small></li></ul>
             </div>
           </el-tab-pane>
-          <el-tab-pane label="评审与验收" name="review">
+          <el-tab-pane v-if="!point.order_flow" label="评审与验收" name="review">
             <div v-if="point.published_at" class="callout">已由 {{ point.reviewer }} 复核 · {{ new Date(point.published_at).toLocaleString() }}</div>
             <el-form label-position="top" :disabled="!!point.published_at || busy">
               <div class="fields">
@@ -174,7 +178,7 @@ const checkFields = computed(() => draft.value.mode !== 'ui' ? apiFields : [
   {key:'target',label:'状态控件',hint:'CSS 选择器'},
   {key:'expected_text',label:'预期可见文本',hint:'由评审人填写'},
 ])
-function show(p: any) { point.value = p; draft.value = {...p.decision}; suggestions.value = null }
+function show(p: any) { if (p.order_flow) tab.value='evidence'; point.value = p; draft.value = {...p.decision}; suggestions.value = null }
 function message(e: unknown) { return e instanceof Error ? e.message : String(e) }
 async function act(fn: () => Promise<void>) {
   if (busy.value) return

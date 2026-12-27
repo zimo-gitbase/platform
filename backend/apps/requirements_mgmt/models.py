@@ -306,6 +306,7 @@ class RequirementMiningRun(TimeStampedModel):
 class BehaviorReview(TimeStampedModel):
     """一个固定场景的观察与人工验收决定。发布后保留完整输入与产物。"""
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="behavior_reviews")
+    study = models.ForeignKey("FlowStudy", null=True, on_delete=models.CASCADE, related_name="points")
     scenario_key = models.CharField(max_length=96)
     title = models.CharField(max_length=200)
     context = models.TextField()
@@ -320,3 +321,24 @@ class BehaviorReview(TimeStampedModel):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["project", "scenario_key"], name="unique_behavior_scenario")]
+
+
+class FlowStudy(TimeStampedModel):
+    """Source observations, editable decisions and frozen plan for one exploration."""
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="flow_studies")
+    adapter = models.CharField(max_length=24)
+    fingerprint = models.CharField(max_length=64)
+    traces = models.JSONField()
+    sources = models.JSONField(default=list)
+    draft = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+    plan = models.ForeignKey("executions.TestPlan", null=True, on_delete=models.SET_NULL)
+    published_at = models.DateTimeField(null=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+
+
+class FlowCampaign(TimeStampedModel):
+    study = models.ForeignKey(FlowStudy, on_delete=models.CASCADE, related_name="campaigns")
+    results = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)

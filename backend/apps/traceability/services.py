@@ -105,6 +105,7 @@ def trace_for_defect(defect) -> dict:
         failures.append({"result_id": result.pk, "testcase_version": result.testcase_version,
                          "code_version": result.code_version, "plan_id": result.run.plan_id,
                          "replayable": bool(result.run.plan.snapshot.get("cases")),
+                         "flow":next(iter((result.evidence.get("flows") or {}).values()), None),
                          "output": str(result.evidence.get("output", ""))[-2500:]})
     return {"id": defect.id, "project_id": defect.project_id, "failures": failures, "code": defect.code, "title": defect.title, "status": defect.status,
             "severity": defect.severity, "assignee_id": defect.assignee_id,

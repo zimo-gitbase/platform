@@ -1,0 +1,233 @@
+"""Versioned exploration, human review, frozen plan generation and fault experiments."""
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+
+from apps.codegen.models import CodeVersion
+from apps.executions.services import run_code_content
+from apps.projects.models import Project
+from apps.requirements_mgmt import behavior_review as review
+from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaign
+from . import analysis, oracle, probe
+
+
+@transaction.atomic
+def create(project, user, traces, adapter):
+    owned = adapter == "orders"
+    study = FlowStudy.objects.create(project=project, adapter=adapter, traces=traces, created_by=user,
+                                     fingerprint=probe.version() if owned else "observations-v1",
+                                     sources=probe.source_refs() if owned else [])
+    scenarios, draft = [], {}
+    for t in traces:
+        prefix = f"flow-{study.pk}-{t['key']}"
+        suggestion = analysis.propose(t)
+        draft[t["key"]] = {**suggestion, "decision_ref":"", "claim":"", "resolution":"", "rules":[]}
+        scenarios.append({"key":prefix, "title":t["title"],
+                          "context":("隔离订单 · 库存 1 件，单价 3600 分" if owned else "导入的脱敏轨迹")
+                                    + " · " + suggestion["verification"][:1100],
+                          "observations":analysis.observations(t, prefix, study.sources)})
+    points = review.ingest(project, scenarios)
+    BehaviorReview.objects.filter(project=project, pk__in=[p.pk for p in points]).update(study=study)
+    study.draft = draft if owned else {}
+    study.save(update_fields=["draft"])
+    return study
+
+
+def advance(study, revision):
+    if type(revision) is not int or study.adapter != "orders":
+        raise ValueError("需要本地样例和有效的版本号")
+    if not FlowStudy.objects.filter(pk=study.pk, revision=revision, published_at__isnull=True).update(
+            revision=F("revision")+1, updated_at=timezone.now()):
+        raise review.ReviewConflict("流程已发布或有更新，请刷新核对")
+    study.refresh_from_db()
+
+
+@transaction.atomic
+def save(study, revision, changes):
+    advance(study, revision)
+    if not isinstance(changes,dict) or not changes or set(changes) - set(study.draft):
+        raise ValueError("请核对会审场景标识")
+    for trace in study.traces:
+        key = trace["key"]
+        if key not in changes:
+            continue
+        entry = changes[key]
+        if not isinstance(entry,dict) or set(entry) - set(study.draft[key]):
+            raise ValueError("会审仅接受独立规则和复核意见")
+        values = {}
+        for k,v in entry.items():
+            if k == "rules":
+                if v != []:
+                    oracle.validate(trace, v)
+                values[k] = v
+            else:
+                values[k] = review._text(v, k, 1500, False)
+        study.draft[key].update(values)
+    study.save(update_fields=["draft","updated_at"])
+
+
+def indexed_points(study):
+    prefix = f"flow-{study.pk}-"
+    return {p.scenario_key.removeprefix(prefix):p for p in
+            study.points.filter(project=study.project).select_related("reviewed_by","testcase","requirement_version__requirement")}
+
+
+@transaction.atomic
+def publish(study, revision, user):
+    Project.objects.select_for_update().get(pk=study.project_id)
+    advance(study, revision)
+    if study.fingerprint != probe.version():
+        raise review.ReviewConflict("适配器已升级，请重新采集")
+    from .publication import materialize
+    materialize(study, indexed_points(study), user)
+
+
+def frozen_suite(study):
+    if not study.plan_id or not study.published_at or study.adapter != "orders":
+        raise ValueError("请先审批并生成冻结计划")
+    if study.fingerprint != probe.version():
+        raise review.ReviewConflict("执行器版本已变更，请重新采集和复核")
+    items = study.plan.snapshot["cases"]
+    points = indexed_points(study)
+    if len(items) != len(study.traces) or not items or set(points) != {t["key"] for t in study.traces}:
+        raise ValueError("计划与采集场景不一致")
+    versions = {v.artifact_id:v for v in CodeVersion.objects.filter(
+        artifact_id__in=[i["artifact_id"] for i in items], version_no=1, based_on_testcase_version=1,
+        artifact__testcase__project=study.project).select_related("artifact")}
+    scripts = []
+    for item,trace in zip(items,study.traces):
+        point = points[trace["key"]]
+        if point.testcase_id != item["testcase_id"] or not point.testcase_id:
+            raise ValueError("计划的用例关联已变更")
+        req = point.requirement_version
+        if (not req or item.get("blocked_reason") or item.get("code") != point.testcase.code
+                or item.get("requirement_refs") != [{"id":req.requirement_id, "code":req.requirement.code,
+                                                     "version":req.version_no}]):
+            raise ValueError("冻结的需求与用例引用不一致")
+        version = versions.get(item["artifact_id"])
+        if (not version or version.artifact.testcase_id != point.testcase_id or item["code_version"] != 1
+                or item["testcase_version"] != 1 or item["language"] != "py"):
+            raise ValueError("无法还原冻结版本")
+        check = oracle.make_check(trace, study.draft[trace["key"]])
+        if version.content != oracle.render(point.testcase.code,check):
+            raise ValueError("工件与会审快照不符，停止本次执行")
+        scripts.append(version.content)
+    return "\n".join(scripts)
+
+
+def run_frozen_plan(plan, target):
+    """One pytest session, one disposable store and browser context per approved scenario."""
+    from apps.testcases.models import TestCaseVersion
+    items = plan.snapshot["cases"]
+    versions = {v.testcase_id:v for v in TestCaseVersion.objects.filter(
+        testcase__project_id=plan.project_id, testcase_id__in=[i["testcase_id"] for i in items], version_no=1
+    ).select_related("testcase__maintainer","testcase__iteration")}
+    try:
+        study = FlowStudy.objects.get(pk=plan.snapshot["flow_study"], project_id=plan.project_id, plan=plan)
+        study.project, study.plan = plan.project, plan
+        suite = frozen_suite(study)
+        for item,trace in zip(items,study.traces):
+            v = versions.get(item["testcase_id"])
+            if not v or v.test_data.get("reviewed_check") != oracle.make_check(trace,study.draft[trace["key"]]):
+                raise ValueError("无法还原已复核的用例版本")
+        result = run_code_content(suite, target, timeout=100)
+        row = classify(target.removeprefix("order://"),result,[t["key"] for t in study.traces])
+        if row["status"] == "incomplete":
+            raise ValueError("本轮执行记录不完整，未判定业务结果。" + row["note"])
+    except (FlowStudy.DoesNotExist, ValueError, KeyError) as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else "冻结计划或采集记录已缺失"
+        return versions, {key:{"passed":False,"skipped":True,"output":reason,"exit_code":None} for key in versions}
+    outcomes = {}
+    for item,trace in zip(items,study.traces):
+        cell = row["cells"][trace["key"]]
+        failed = bool(cell["differences"])
+        name = item["code"].lower().replace("-","_")
+        outcomes[item["testcase_id"]] = {
+            "passed":not failed, "skipped":False, "exit_code":int(failed), "flows":{name:cell},
+            "output":"AssertionError: "+cell["summary"] if failed else "已执行全部会审断言"}
+    return versions, outcomes
+
+
+def classify(build, outcome, expected_keys):
+    cells = {f["scenario"]:f for f in outcome.get("flows",{}).values()}
+    failures = [k for k,cell in cells.items() if cell["differences"]]
+    if (outcome.get("skipped") or set(cells) != set(expected_keys)
+            or len(cells) != len(outcome.get("flows",{})) or any(c.get("build") != build for c in cells.values()) or
+            outcome.get("exit_code") != (1 if failures else 0)):
+        return {"status":"incomplete", "cells":cells, "note":outcome.get("output","")[-600:] or "执行记录不完整"}
+    if build == "reference":
+        status = "invalid" if failures else "passed"
+    else:
+        status = "detected" if failures else "missed"
+    return {"status":status, "cells":cells, "failures":failures}
+
+
+def uncovered_changes(reference, actual):
+    """Unasserted changes are review leads, never expectations or product defects."""
+    leads = []
+    for key, cell in actual["cells"].items():
+        checked = {(r["step"],r["field"]) for r in cell["rules"]}
+        for i,(base,step) in enumerate(zip(reference["cells"][key]["steps"], cell["steps"]),1):
+            for field in analysis.fields(base):
+                if (i, field) in checked:
+                    continue
+                layer, name = field.split(".")
+                left, right = base[layer][name], step[layer].get(name)
+                if left != right:
+                    leads.append({"scenario":key, "step":i, "field":field, "control":left,
+                                  "observed":right, "concurrent":"successes" in step["api"]})
+    return leads
+
+
+def run_variant(study, campaign, revision, build):
+    if not isinstance(build,str) or build not in probe.shop.BUILDS:
+        raise ValueError("请选择内置的实验版本")
+    if campaign.study_id != study.pk or type(revision) is not int or revision != campaign.revision:
+        raise review.ReviewConflict("实验进度已变化")
+    if build != "reference" and campaign.results.get("reference",{}).get("status") != "passed":
+        raise ValueError("请先让全部用例在正常版通过")
+    if build in campaign.results and campaign.results[build]["status"] != "incomplete":
+        raise review.ReviewConflict("本轮已记录该版本，请创建新一轮再复测")
+    suite = frozen_suite(study)
+    outcome = run_code_content(suite, "order://"+build, timeout=100)
+    row = classify(build, outcome, [t["key"] for t in study.traces])
+    if row["status"] == "missed":
+        row["uncovered"] = uncovered_changes(campaign.results["reference"], row)
+    updated = FlowCampaign.objects.filter(pk=campaign.pk, revision=revision).update(
+        results={**campaign.results,build:row}, revision=F("revision")+1, updated_at=timezone.now())
+    if not updated:
+        raise review.ReviewConflict("另一项实验已写入，请重新载入")
+    campaign.refresh_from_db()
+    from apps.projects.standards import invalidate_report_cache
+    invalidate_report_cache()
+
+
+def experiment_data(campaign):
+    if campaign is None:
+        return None
+    results = campaign.results
+    detected = sum(r["status"] == "detected" for r in results.values())
+    missed = sum(r["status"] == "missed" for r in results.values())
+    score = detected/len(probe.MUTANTS) if detected+missed == len(probe.MUTANTS) else None
+    return {"id":campaign.pk, "revision":campaign.revision, "results":results,
+            "detected":detected, "missed":missed, "total":len(probe.MUTANTS), "score":score}
+
+
+def detail(study):
+    points = indexed_points(study)
+    rows = []
+    for t in study.traces:
+        p = points[t["key"]]
+        rows.append({**t, "point":p.pk, "assessment":review.assessment(p.observations),
+                     "reviewer":p.reviewed_by.get_username() if p.reviewed_by_id else "",
+                     "case_id":p.testcase_id, "proposal":analysis.propose(t),
+                     "steps":[{**s, "title":analysis.title(s), "fields":analysis.fields(s),
+                               "changes":analysis.diff(s)} for s in t["steps"]]})
+    names = {k:analysis.LAYERS[k.split(".")[0]]+" · "+analysis.NAMES[k.split(".")[1]]
+             for k in analysis.FIELD_TYPES}
+    return {"id":study.pk, "adapter":study.adapter, "revision":study.revision, "draft":study.draft,
+            "version":study.fingerprint, "traces":rows, "sources":study.sources, "model":analysis.model(study.traces),
+            "published_at":study.published_at, "plan_id":study.plan_id, "fields":names,
+            "numeric":[k for k,v in analysis.FIELD_TYPES.items() if v is int],
+            "mutants":probe.MUTANTS, "campaign":experiment_data(study.campaigns.order_by("-pk").first()),
+            "history":list(study.campaigns.order_by("-pk").values_list("pk",flat=True)[:30])}

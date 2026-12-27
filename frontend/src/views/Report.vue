@@ -10,6 +10,15 @@
       <el-button type="primary" @click="$router.push('/pipeline/' + r.project.id)"><el-icon><Promotion /></el-icon>{{ t('report.pipeline') }}</el-button>
     </PageHeader>
 
+    <div v-if="r.flow_study" class="panel" style="margin-bottom:16px">
+      <router-link :to="{path:'/flow-lab/'+r.project.id,query:{study:r.flow_study.id,tab:'matrix'}}">
+        订单流程实验 #{{ r.flow_study.id }} · {{ r.flow_study.scenarios }} 个场景
+        <span v-if="r.flow_study.experiment"> · 检出 {{ r.flow_study.experiment.detected }}/{{ r.flow_study.experiment.total }}
+          · 漏检 {{ r.flow_study.experiment.missed }} · {{ r.flow_study.experiment.score === null ? '实验未完成' : '已完成' }}</span>
+        · 查看故障矩阵 →
+      </router-link>
+      <p class="panel-note">隔离实验单独统计。下方报告只计入正式执行。</p>
+    </div>
     <!-- 一眼看到结论 -->
     <div class="verdict" :class="health.tone">
       <div class="v-ico"><el-icon :size="20"><component :is="health.icon" /></el-icon></div>
