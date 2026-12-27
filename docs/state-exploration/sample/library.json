@@ -1,0 +1,2612 @@
+{
+  "id": 1,
+  "adapter": "walk-library",
+  "revision": 2,
+  "draft": {},
+  "exploration": {
+    "depth": 3,
+    "limit": 14,
+    "attempted": 9,
+    "states": 8,
+    "roles": [
+      "会员",
+      "访客"
+    ],
+    "gaps": [
+      {
+        "role": "会员",
+        "path": [],
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "role": "访客",
+        "path": [],
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "role": "会员",
+        "path": [
+          "查看详情",
+          "借用器材",
+          "打开归还单"
+        ],
+        "action": "返回凭证",
+        "reason": "深度上限"
+      },
+      {
+        "role": "会员",
+        "path": [
+          "查看详情",
+          "借用器材",
+          "回到器材架"
+        ],
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "role": "会员",
+        "path": [
+          "查看详情",
+          "借用器材",
+          "回到器材架"
+        ],
+        "action": "查看详情",
+        "reason": "深度上限"
+      },
+      {
+        "role": "会员",
+        "path": [
+          "查看详情",
+          "借用器材",
+          "打开归还单",
+          "确认归还"
+        ],
+        "action": "回到器材架",
+        "reason": "深度上限"
+      }
+    ],
+    "roots": {
+      "会员": {
+        "ui": {
+          "view": "器材架",
+          "text": "可借",
+          "state": "可借"
+        },
+        "controls": [
+          "查看详情"
+        ],
+        "disabled": [
+          "维修登记"
+        ],
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        }
+      },
+      "访客": {
+        "ui": {
+          "view": "器材架",
+          "text": "可借",
+          "state": "可借"
+        },
+        "controls": [
+          "查看详情"
+        ],
+        "disabled": [
+          "维修登记"
+        ],
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        }
+      }
+    }
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": 1,
+        "role": "会员",
+        "view": "器材架",
+        "state": "可借",
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        },
+        "controls": [
+          "查看详情"
+        ],
+        "disabled": [
+          "维修登记"
+        ]
+      },
+      {
+        "id": 2,
+        "role": "会员",
+        "view": "器材详情",
+        "state": "可借",
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        },
+        "controls": [
+          "借用器材",
+          "回到器材架"
+        ],
+        "disabled": []
+      },
+      {
+        "id": 3,
+        "role": "访客",
+        "view": "器材架",
+        "state": "可借",
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        },
+        "controls": [
+          "查看详情"
+        ],
+        "disabled": [
+          "维修登记"
+        ]
+      },
+      {
+        "id": 4,
+        "role": "访客",
+        "view": "器材详情",
+        "state": "可借",
+        "db": {
+          "state": "可借",
+          "available": 1,
+          "returns": 0
+        },
+        "controls": [
+          "借用器材",
+          "回到器材架"
+        ],
+        "disabled": []
+      },
+      {
+        "id": 5,
+        "role": "会员",
+        "view": "借用凭证",
+        "state": "借用中",
+        "db": {
+          "state": "借用中",
+          "available": 0,
+          "returns": 0
+        },
+        "controls": [
+          "回到器材架",
+          "打开归还单"
+        ],
+        "disabled": []
+      },
+      {
+        "id": 6,
+        "role": "会员",
+        "view": "归还单",
+        "state": "借用中",
+        "db": {
+          "state": "借用中",
+          "available": 0,
+          "returns": 0
+        },
+        "controls": [
+          "确认归还",
+          "返回凭证"
+        ],
+        "disabled": []
+      },
+      {
+        "id": 7,
+        "role": "会员",
+        "view": "器材架",
+        "state": "借用中",
+        "db": {
+          "state": "借用中",
+          "available": 0,
+          "returns": 0
+        },
+        "controls": [
+          "查看详情"
+        ],
+        "disabled": [
+          "维修登记"
+        ]
+      },
+      {
+        "id": 8,
+        "role": "会员",
+        "view": "归还结果",
+        "state": "已归还",
+        "db": {
+          "state": "借用中",
+          "available": 1,
+          "returns": 1
+        },
+        "controls": [
+          "回到器材架"
+        ],
+        "disabled": []
+      }
+    ],
+    "edges": [
+      {
+        "key": "path-1",
+        "step": 1,
+        "from": 1,
+        "to": 2,
+        "role": "会员",
+        "action": "查看详情",
+        "status": 200,
+        "source": "器材架",
+        "target": "器材详情",
+        "navigation": true
+      },
+      {
+        "key": "path-2",
+        "step": 1,
+        "from": 3,
+        "to": 4,
+        "role": "访客",
+        "action": "查看详情",
+        "status": 200,
+        "source": "器材架",
+        "target": "器材详情",
+        "navigation": true
+      },
+      {
+        "key": "path-3",
+        "step": 2,
+        "from": 2,
+        "to": 5,
+        "role": "会员",
+        "action": "借用器材",
+        "status": 200,
+        "source": "器材详情",
+        "target": "借用凭证",
+        "navigation": true
+      },
+      {
+        "key": "path-4",
+        "step": 2,
+        "from": 2,
+        "to": 1,
+        "role": "会员",
+        "action": "回到器材架",
+        "status": 200,
+        "source": "器材详情",
+        "target": "器材架",
+        "navigation": true
+      },
+      {
+        "key": "path-5",
+        "step": 2,
+        "from": 4,
+        "to": 4,
+        "role": "访客",
+        "action": "借用器材",
+        "status": 403,
+        "source": "器材详情",
+        "target": "器材详情"
+      },
+      {
+        "key": "path-6",
+        "step": 2,
+        "from": 4,
+        "to": 3,
+        "role": "访客",
+        "action": "回到器材架",
+        "status": 200,
+        "source": "器材详情",
+        "target": "器材架",
+        "navigation": true
+      },
+      {
+        "key": "path-7",
+        "step": 3,
+        "from": 5,
+        "to": 6,
+        "role": "会员",
+        "action": "打开归还单",
+        "status": 200,
+        "source": "借用凭证",
+        "target": "归还单",
+        "navigation": true
+      },
+      {
+        "key": "path-8",
+        "step": 3,
+        "from": 5,
+        "to": 7,
+        "role": "会员",
+        "action": "回到器材架",
+        "status": 200,
+        "source": "借用凭证",
+        "target": "器材架",
+        "navigation": true
+      },
+      {
+        "key": "path-9",
+        "step": 4,
+        "from": 6,
+        "to": 8,
+        "role": "会员",
+        "action": "确认归还",
+        "status": 200,
+        "source": "归还单",
+        "target": "归还结果",
+        "navigation": true
+      }
+    ],
+    "findings": [
+      {
+        "kind": "刷新后变化",
+        "question": "「确认归还」后页面为 已归还，刷新后为 借用中。应该以哪个状态为准，最迟何时一致？",
+        "refs": [
+          {
+            "key": "path-9",
+            "step": 4
+          }
+        ]
+      },
+      {
+        "kind": "跨层冲突",
+        "question": "「确认归还」的可见状态与其他来源不一致。核实响应、事件及数据提交时点。",
+        "refs": [
+          {
+            "key": "path-9",
+            "step": 4
+          }
+        ]
+      },
+      {
+        "kind": "角色差异",
+        "question": "同一前置条件下，「借用器材」对 会员 返回 200，对 访客 返回 403。权限边界是否符合约定？",
+        "refs": [
+          {
+            "key": "path-7",
+            "step": 2
+          },
+          {
+            "key": "path-5",
+            "step": 2
+          }
+        ]
+      }
+    ],
+    "missing": [
+      {
+        "id": 1,
+        "view": "器材架",
+        "state": "可借",
+        "role": "会员",
+        "key": "path-1",
+        "step": 1,
+        "phase": "before",
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 3,
+        "view": "器材架",
+        "state": "可借",
+        "role": "访客",
+        "key": "path-2",
+        "step": 1,
+        "phase": "before",
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 6,
+        "view": "归还单",
+        "state": "借用中",
+        "role": "会员",
+        "key": "path-7",
+        "step": 3,
+        "phase": "after",
+        "action": "返回凭证",
+        "reason": "未记录操作"
+      },
+      {
+        "id": 7,
+        "view": "器材架",
+        "state": "借用中",
+        "role": "会员",
+        "key": "path-8",
+        "step": 3,
+        "phase": "after",
+        "action": "查看详情",
+        "reason": "未记录操作"
+      },
+      {
+        "id": 7,
+        "view": "器材架",
+        "state": "借用中",
+        "role": "会员",
+        "key": "path-8",
+        "step": 3,
+        "phase": "after",
+        "action": "维修登记",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 8,
+        "view": "归还结果",
+        "state": "已归还",
+        "role": "会员",
+        "key": "path-9",
+        "step": 4,
+        "phase": "after",
+        "action": "回到器材架",
+        "reason": "未记录操作"
+      }
+    ],
+    "views": [
+      "借用凭证",
+      "器材架",
+      "器材详情",
+      "归还单",
+      "归还结果"
+    ]
+  },
+  "version": "2700feeeaec30405",
+  "traces": [
+    {
+      "key": "path-1",
+      "title": "会员 · 查看详情",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "reload": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 1,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-1/1/api",
+          "flow-1-path-1/1/ui",
+          "flow-1-path-1/1/db",
+          "flow-1-path-1/1/log",
+          "flow-1-path-1/1/reload"
+        ],
+        "corroborated": [
+          "step1.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 查看详情 后，关联数据应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "会员 · 查看详情 涉及关联数据，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但关联数据仍处于操作前的值。",
+        "verification": "会员 · 查看详情，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-2",
+      "title": "访客 · 查看详情",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "访客",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "reload": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "title": "访客 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 2,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-2/1/api",
+          "flow-1-path-2/1/ui",
+          "flow-1-path-2/1/db",
+          "flow-1-path-2/1/log",
+          "flow-1-path-2/1/reload"
+        ],
+        "corroborated": [
+          "step1.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "访客 · 查看详情 后，关联数据应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "访客 · 查看详情 涉及关联数据，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但关联数据仍处于操作前的值。",
+        "verification": "访客 · 查看详情，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-3",
+      "title": "会员 · 查看详情 → 借用器材",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "借用器材",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/take",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "take",
+            "state": "借用中"
+          },
+          "reload": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "title": "会员 · 借用器材",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": [
+            "state",
+            "available"
+          ]
+        }
+      ],
+      "point": 3,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-3/1/api",
+          "flow-1-path-3/1/ui",
+          "flow-1-path-3/1/db",
+          "flow-1-path-3/1/log",
+          "flow-1-path-3/2/api",
+          "flow-1-path-3/2/ui",
+          "flow-1-path-3/2/db",
+          "flow-1-path-3/2/log",
+          "flow-1-path-3/2/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 借用器材 后，available应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "会员 · 借用器材 涉及available，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但available仍处于操作前的值。",
+        "verification": "会员 · 查看详情 → 会员 · 借用器材，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-4",
+      "title": "会员 · 查看详情 → 回到器材架",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "回到器材架",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/home",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "查看详情"
+          ],
+          "next_disabled": [
+            "维修登记"
+          ],
+          "log": {
+            "event": "home",
+            "state": "可借"
+          },
+          "reload": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "title": "会员 · 回到器材架",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 4,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-4/1/api",
+          "flow-1-path-4/1/ui",
+          "flow-1-path-4/1/db",
+          "flow-1-path-4/1/log",
+          "flow-1-path-4/2/api",
+          "flow-1-path-4/2/ui",
+          "flow-1-path-4/2/db",
+          "flow-1-path-4/2/log",
+          "flow-1-path-4/2/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 回到器材架 后，关联数据应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "会员 · 回到器材架 涉及关联数据，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但关联数据仍处于操作前的值。",
+        "verification": "会员 · 查看详情 → 会员 · 回到器材架，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-5",
+      "title": "访客 · 查看详情 → 借用器材",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "访客",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "访客 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "借用器材",
+          "role": "访客",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 403,
+            "state": "可借",
+            "message": "仅会员可借用"
+          },
+          "requests": [
+            {
+              "path": "/desk/take",
+              "http": 403,
+              "state": "可借",
+              "message": "仅会员可借用"
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "take",
+            "state": "可借"
+          },
+          "reload": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "title": "访客 · 借用器材",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 5,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-5/1/api",
+          "flow-1-path-5/1/ui",
+          "flow-1-path-5/1/db",
+          "flow-1-path-5/1/log",
+          "flow-1-path-5/2/api",
+          "flow-1-path-5/2/ui",
+          "flow-1-path-5/2/db",
+          "flow-1-path-5/2/log",
+          "flow-1-path-5/2/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "访客 · 借用器材 需要什么权限？拒绝后哪些数据必须保持原样？",
+        "risk": "访客 · 借用器材 涉及关联数据，可能发生跨模块状态不一致。",
+        "counterexample": "页面报告无权操作，关联记录仍发生变更。",
+        "verification": "访客 · 查看详情 → 访客 · 借用器材，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-6",
+      "title": "访客 · 查看详情 → 回到器材架",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "访客",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "访客 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "回到器材架",
+          "role": "访客",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/home",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "查看详情"
+          ],
+          "next_disabled": [
+            "维修登记"
+          ],
+          "log": {
+            "event": "home",
+            "state": "可借"
+          },
+          "reload": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "title": "访客 · 回到器材架",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 6,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-6/1/api",
+          "flow-1-path-6/1/ui",
+          "flow-1-path-6/1/db",
+          "flow-1-path-6/1/log",
+          "flow-1-path-6/2/api",
+          "flow-1-path-6/2/ui",
+          "flow-1-path-6/2/db",
+          "flow-1-path-6/2/log",
+          "flow-1-path-6/2/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "访客 · 回到器材架 后，关联数据应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "访客 · 回到器材架 涉及关联数据，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但关联数据仍处于操作前的值。",
+        "verification": "访客 · 查看详情 → 访客 · 回到器材架，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-7",
+      "title": "会员 · 查看详情 → 借用器材 → 打开归还单",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "借用器材",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/take",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "take",
+            "state": "借用中"
+          },
+          "title": "会员 · 借用器材",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": [
+            "state",
+            "available"
+          ]
+        },
+        {
+          "action": "打开归还单",
+          "role": "会员",
+          "before": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/form",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "归还单",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "确认归还",
+            "返回凭证"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "form",
+            "state": "借用中"
+          },
+          "reload": {
+            "view": "归还单",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "title": "会员 · 打开归还单",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 7,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-7/1/api",
+          "flow-1-path-7/1/ui",
+          "flow-1-path-7/1/db",
+          "flow-1-path-7/1/log",
+          "flow-1-path-7/2/api",
+          "flow-1-path-7/2/ui",
+          "flow-1-path-7/2/db",
+          "flow-1-path-7/2/log",
+          "flow-1-path-7/3/api",
+          "flow-1-path-7/3/ui",
+          "flow-1-path-7/3/db",
+          "flow-1-path-7/3/log",
+          "flow-1-path-7/3/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 打开归还单 后，available应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "会员 · 打开归还单 涉及available，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但available仍处于操作前的值。",
+        "verification": "会员 · 查看详情 → 会员 · 借用器材 → 会员 · 打开归还单，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-8",
+      "title": "会员 · 查看详情 → 借用器材 → 回到器材架",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "借用器材",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/take",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "take",
+            "state": "借用中"
+          },
+          "title": "会员 · 借用器材",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": [
+            "state",
+            "available"
+          ]
+        },
+        {
+          "action": "回到器材架",
+          "role": "会员",
+          "before": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/home",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材架",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "查看详情"
+          ],
+          "next_disabled": [
+            "维修登记"
+          ],
+          "log": {
+            "event": "home",
+            "state": "借用中"
+          },
+          "reload": {
+            "view": "器材架",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "title": "会员 · 回到器材架",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 8,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-path-8/1/api",
+          "flow-1-path-8/1/ui",
+          "flow-1-path-8/1/db",
+          "flow-1-path-8/1/log",
+          "flow-1-path-8/2/api",
+          "flow-1-path-8/2/ui",
+          "flow-1-path-8/2/db",
+          "flow-1-path-8/2/log",
+          "flow-1-path-8/3/api",
+          "flow-1-path-8/3/ui",
+          "flow-1-path-8/3/db",
+          "flow-1-path-8/3/log",
+          "flow-1-path-8/3/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 回到器材架 后，available应如何变化？页面、响应与持久化结果需要何时一致？",
+        "risk": "会员 · 回到器材架 涉及available，可能发生跨模块状态不一致。",
+        "counterexample": "界面显示完成，但available仍处于操作前的值。",
+        "verification": "会员 · 查看详情 → 会员 · 借用器材 → 会员 · 回到器材架，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "path-9",
+      "title": "会员 · 查看详情 → 借用器材 → 打开归还单 → 确认归还",
+      "steps": [
+        {
+          "action": "查看详情",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材架",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "查看详情"
+          ],
+          "disabled": [
+            "维修登记"
+          ],
+          "api": {
+            "http": 200,
+            "state": "可借",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/details",
+              "http": 200,
+              "state": "可借",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "db": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "next_controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "details",
+            "state": "可借"
+          },
+          "title": "会员 · 查看详情",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "借用器材",
+          "role": "会员",
+          "before": {
+            "state": "可借",
+            "available": 1,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "器材详情",
+            "text": "可借",
+            "state": "可借"
+          },
+          "controls": [
+            "借用器材",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/take",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "take",
+            "state": "借用中"
+          },
+          "title": "会员 · 借用器材",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": [
+            "state",
+            "available"
+          ]
+        },
+        {
+          "action": "打开归还单",
+          "role": "会员",
+          "before": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "借用凭证",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "controls": [
+            "打开归还单",
+            "回到器材架"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "借用中",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/form",
+              "http": 200,
+              "state": "借用中",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "归还单",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "next_controls": [
+            "确认归还",
+            "返回凭证"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "form",
+            "state": "借用中"
+          },
+          "title": "会员 · 打开归还单",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": []
+        },
+        {
+          "action": "确认归还",
+          "role": "会员",
+          "before": {
+            "state": "借用中",
+            "available": 0,
+            "returns": 0
+          },
+          "before_ui": {
+            "view": "归还单",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "controls": [
+            "确认归还",
+            "返回凭证"
+          ],
+          "disabled": [],
+          "api": {
+            "http": 200,
+            "state": "已归还",
+            "message": ""
+          },
+          "requests": [
+            {
+              "path": "/desk/give",
+              "http": 200,
+              "state": "已归还",
+              "message": ""
+            }
+          ],
+          "ui": {
+            "view": "归还结果",
+            "text": "已归还",
+            "state": "已归还"
+          },
+          "db": {
+            "state": "借用中",
+            "available": 1,
+            "returns": 1
+          },
+          "next_controls": [
+            "回到器材架"
+          ],
+          "next_disabled": [],
+          "log": {
+            "event": "give",
+            "state": "已归还"
+          },
+          "reload": {
+            "view": "归还结果",
+            "text": "借用中",
+            "state": "借用中"
+          },
+          "title": "会员 · 确认归还",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "ui.text",
+            "db.state"
+          ],
+          "changes": [
+            "available",
+            "returns"
+          ]
+        }
+      ],
+      "point": 9,
+      "assessment": {
+        "classification": "conflict",
+        "facts": [
+          "flow-1-path-9/1/api",
+          "flow-1-path-9/1/ui",
+          "flow-1-path-9/1/db",
+          "flow-1-path-9/1/log",
+          "flow-1-path-9/2/api",
+          "flow-1-path-9/2/ui",
+          "flow-1-path-9/2/db",
+          "flow-1-path-9/2/log",
+          "flow-1-path-9/3/api",
+          "flow-1-path-9/3/ui",
+          "flow-1-path-9/3/db",
+          "flow-1-path-9/3/log",
+          "flow-1-path-9/4/api",
+          "flow-1-path-9/4/ui",
+          "flow-1-path-9/4/db",
+          "flow-1-path-9/4/log",
+          "flow-1-path-9/4/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state"
+        ],
+        "conflicts": [
+          {
+            "signal": "step4.state",
+            "refs": [
+              "flow-1-path-9/4/api",
+              "flow-1-path-9/4/ui",
+              "flow-1-path-9/4/db",
+              "flow-1-path-9/4/log",
+              "flow-1-path-9/4/reload"
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "concurrency",
+            "question": "两个操作同时到达时应保留哪一种业务结果？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "会员 · 确认归还 后刷新，哪个业务状态应被保留？哪些关联写入需要同时生效？",
+        "risk": "会员 · 确认归还 涉及available、returns，可能发生跨模块状态不一致。",
+        "counterexample": "即时显示已归还，刷新显示借用中，两次读取结果不同。",
+        "verification": "会员 · 查看详情 → 会员 · 借用器材 → 会员 · 打开归还单 → 会员 · 确认归还，逐步核对接口、可见状态与读库结果。"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "ref": "library.py:107",
+      "note": "db.execute(\"UPDATE device SET status='借用中', available=0\")"
+    },
+    {
+      "ref": "library.py:111",
+      "note": "db.execute(\"UPDATE device SET available=1, returns=returns+1\")"
+    },
+    {
+      "ref": "library.py:113",
+      "note": "db.execute(\"UPDATE device SET status='已归还'\")"
+    },
+    {
+      "ref": "library.py:117",
+      "note": "db.execute(\"INSERT INTO audit VALUES(?,?)\", (verb, reported))"
+    }
+  ],
+  "model": {
+    "edges": [
+      {
+        "ref": "path-1/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-2/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "访客",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-3/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-3/2",
+        "from": "可借",
+        "action": "借用器材",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [
+          "state",
+          "available"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "path-4/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-4/2",
+        "from": "可借",
+        "action": "回到器材架",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-5/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "访客",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-5/2",
+        "from": "可借",
+        "action": "借用器材",
+        "role": "访客",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 403
+      },
+      {
+        "ref": "path-6/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "访客",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-6/2",
+        "from": "可借",
+        "action": "回到器材架",
+        "role": "访客",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-7/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-7/2",
+        "from": "可借",
+        "action": "借用器材",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [
+          "state",
+          "available"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "path-7/3",
+        "from": "借用中",
+        "action": "打开归还单",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-8/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-8/2",
+        "from": "可借",
+        "action": "借用器材",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [
+          "state",
+          "available"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "path-8/3",
+        "from": "借用中",
+        "action": "回到器材架",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-9/1",
+        "from": "可借",
+        "action": "查看详情",
+        "role": "会员",
+        "to": "可借",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-9/2",
+        "from": "可借",
+        "action": "借用器材",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [
+          "state",
+          "available"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "path-9/3",
+        "from": "借用中",
+        "action": "打开归还单",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "path-9/4",
+        "from": "借用中",
+        "action": "确认归还",
+        "role": "会员",
+        "to": "借用中",
+        "outage": false,
+        "changed": [
+          "available",
+          "returns"
+        ],
+        "status": 200
+      }
+    ],
+    "questions": [
+      {
+        "action": "查看详情",
+        "refs": [
+          "path-1/1",
+          "path-2/1",
+          "path-3/1",
+          "path-4/1",
+          "path-5/1",
+          "path-6/1",
+          "path-7/1",
+          "path-8/1",
+          "path-9/1"
+        ],
+        "gaps": [
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "借用器材",
+        "refs": [
+          "path-3/2",
+          "path-5/2",
+          "path-7/2",
+          "path-8/2",
+          "path-9/2"
+        ],
+        "gaps": [
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "回到器材架",
+        "refs": [
+          "path-4/2",
+          "path-6/2",
+          "path-8/3"
+        ],
+        "gaps": [
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "打开归还单",
+        "refs": [
+          "path-7/3",
+          "path-9/3"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "确认归还",
+        "refs": [
+          "path-9/4"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      }
+    ]
+  },
+  "published_at": null,
+  "plan_id": null,
+  "fields": {
+    "api.http": "接口 · HTTP",
+    "api.statuses": "接口 · 响应码组合",
+    "api.state": "接口 · 状态",
+    "api.successes": "接口 · 成功数",
+    "ui.state": "页面 · 状态",
+    "ui.text": "页面 · 可见文本",
+    "db.state": "数据库 · 状态",
+    "db.stock": "数据库 · 库存",
+    "db.orders": "数据库 · 订单数",
+    "db.paid": "数据库 · 实付分",
+    "db.refunds": "数据库 · 退款笔数",
+    "db.refunded": "数据库 · 退款分",
+    "db.net": "数据库 · 净收分"
+  },
+  "numeric": [
+    "api.http",
+    "api.successes",
+    "db.stock",
+    "db.orders",
+    "db.paid",
+    "db.refunds",
+    "db.refunded",
+    "db.net"
+  ],
+  "mutants": {
+    "stock": "取消后库存未恢复",
+    "double": "重复退款",
+    "lost": "接口成功但事务未写入",
+    "projection": "页面已取消但订单未更新",
+    "oversell": "并发超卖"
+  },
+  "campaign": null,
+  "history": []
+}

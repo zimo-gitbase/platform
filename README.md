@@ -15,6 +15,8 @@ working tool for real projects, not a demo.
 
 在「测试管理 → 流程验证」采集多步订单流程，或导入其他产品的脱敏轨迹。对照每一步的页面、响应和数据库，再用独立会审规则验证重复退款、库存、并发和异常恢复。[复跑订单实验、查看缺陷和证据](docs/order-flow/README.md)。
 
+选择「自主探索」可从可见控件逐层发现路径，按角色对照同一操作，并从状态地图补探未覆盖分支。其他应用的脱敏观察也能生成地图和待核实假设。[查看器材归还冲突、两种应用的探索记录和复跑步骤](docs/state-exploration/README.md)。
+
 ## What it does
 
 - **Requirements → test cases → bugs, fully traceable.** Import Word / PDF /
