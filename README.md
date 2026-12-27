@@ -9,6 +9,10 @@ executable tests, runs them, files the bugs it finds, and tells you whether
 the build is shippable. Built by a solo developer (ex-software-tester) as a
 working tool for real projects, not a demo.
 
+## 无说明书的需求复核
+
+在「测试管理 → 行为证据复核」对照 UI、接口、数据和源码线索，依据独立业务决定生成可运行的用例与冻结计划。[查看本地复跑步骤、差距矩阵和实测截图](docs/evidence-review/README.md)。
+
 ## What it does
 
 - **Requirements → test cases → bugs, fully traceable.** Import Word / PDF /

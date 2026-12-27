@@ -1,0 +1,60 @@
+{
+  "full": {
+    "path": "/api/sessions/full",
+    "status": 200,
+    "body": {
+      "availability": "open"
+    },
+    "remaining": 0,
+    "visible_text": "已满",
+    "button_disabled": true
+  },
+  "available": {
+    "path": "/api/sessions/available",
+    "status": 200,
+    "body": {
+      "availability": "open"
+    },
+    "remaining": 1,
+    "visible_text": "可预订",
+    "button_disabled": false
+  },
+  "missing": {
+    "status": 404,
+    "body": {
+      "code": "unknown_session"
+    }
+  },
+  "before": {
+    "remaining": 1,
+    "bookings": 0
+  },
+  "guest": {
+    "status": 403,
+    "body": {
+      "code": "guest_read_only"
+    }
+  },
+  "after_guest": {
+    "remaining": 1,
+    "bookings": 0
+  },
+  "concurrent": [
+    {
+      "status": 409,
+      "body": {
+        "code": "no_seats"
+      }
+    },
+    {
+      "status": 201,
+      "body": {
+        "code": "booked"
+      }
+    }
+  ],
+  "after": {
+    "remaining": 0,
+    "bookings": 1
+  }
+}

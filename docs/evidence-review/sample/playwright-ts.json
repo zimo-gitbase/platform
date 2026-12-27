@@ -1,0 +1,10 @@
+{
+  "faulty": {
+    "api": "failed",
+    "ui": "passed"
+  },
+  "fixed": {
+    "api": "passed",
+    "ui": "passed"
+  }
+}
