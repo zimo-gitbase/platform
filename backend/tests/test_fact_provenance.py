@@ -197,3 +197,14 @@ class ProvenanceTests(SimpleTestCase):
                           "not_independently_matched","temporal_context_only"])
         self.assertFalse(assessments[0]["fact_ids"])
         self.assertFalse(assessments[-1]["fact_ids"])
+
+    def test_ambiguous_external_route_binding_does_not_erase_precise_source_line(self):
+        rule=dict(kind="guard",condition="limit < 0",http_status=422,line_number=9,outcome_line=10)
+        g=source(1,"v1",backend_routes=[route(conditions=[rule])],contracts=[spec(response="200")])
+        candidate=claim(rule=rule,evidences=[dict(source_id=1,file_path="app.py",line_number=9)])
+        report={"endpoints":[dict(method="GET",path="/items",path_ambiguous=True)]}
+        d,fs,issues,_=assess([g],candidate=candidate,report=report)
+        self.assertEqual({fs[i]["kind"] for i in d["direct_fact_ids"]},{"源码分支"})
+        self.assertEqual(d["evidence_assessment"]["route_binding"],"ambiguous")
+        self.assertEqual(d["review_state"],"unknown")
+        self.assertFalse(any(i["category"]=="contradiction" for i in issues))

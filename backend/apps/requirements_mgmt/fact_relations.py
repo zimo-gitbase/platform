@@ -140,7 +140,7 @@ def relate_candidates(records, drafts, report):
                 for f in matches:
                     # Two matches at identical source coordinates across revisions/repositories
                     # cannot be distinguished unless the evidence selected their provenance.
-                    exact = len(matches) == 1 and method != "ANY" and (method, path) not in ambiguous
+                    exact = len(matches) == 1 and method != "ANY"
                     link(f, "source_anchor" if exact else "ambiguous_source", exact)
                 if not anchors and len(candidates) == 1 and (method, path) not in ambiguous:
                     link(candidates[0], "branch_reference")
@@ -221,6 +221,7 @@ def relate_candidates(records, drafts, report):
         if "confidence" in d and d["review_state"] != "inference":
             d["confidence"] = "low"
         d["evidence_assessment"] = dict(coverage_kind=coverage, business_verified=False,
+                route_binding=("ambiguous" if any((m, path) in ambiguous for m in methods) else "not_disputed"),
                 claim_scope=("source_branch" if d.get("rule") else "operation" if methods
                              else "schema" if target.startswith("table:") else "ui_context"),
                 direct_kinds=sorted(kinds))

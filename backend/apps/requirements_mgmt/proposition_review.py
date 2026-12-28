@@ -79,6 +79,9 @@ def review_claims(drafts, index):
             else:
                 flag("no_evidence", "无法唯一定位当前分支的来源及版本，不能用同名接口替代", *linked)
             compare = branches + branch_refs
+            if compare and draft.get("evidence_assessment", {}).get("route_binding") == "ambiguous":
+                flag("scenario_gap", "能定位本源码分支，但路径模板对应关系未确定，不跨来源比对契约或运行结果", *compare)
+                compare = []
         elif not direct:
             flag("no_evidence", "现有界面、契约或测试引用只是上下文，未定位该候选描述的具体行为", *linked[:8])
             continue
