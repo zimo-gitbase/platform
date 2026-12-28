@@ -362,47 +362,98 @@ def _rule_drafts(endpoint, base, roots):
 
 
 def _attach_service_context(endpoint, base, roots):
-    """Keep service evidence under its business entry; never inflate requirement rows."""
+    """Render a bounded, diverse sample of service rules at the business operation.
+
+    A source expression is an implementation hypothesis, not expected behaviour.
+    Never treat a method-unknown route or an unexecuted branch as an observed result.
+    """
     unique = {}
     for impl in endpoint.get("implementations", []):
         for fact in impl.get("service_facts", []):
             if fact.get("kind") not in ("service_persistence", "service_calculation", "service_raise", "service_return"):
                 continue
-            if fact.get("kind") == "service_return" and not fact.get("condition"):
+            flow = fact.get("dataflow") or {}
+            if fact.get("kind") == "service_return" and not (fact.get("condition") or flow.get("return_anchors")):
                 continue
             file, line = fact.get("file_path"), fact.get("line_number")
             if not file or type(line) is not int or line < 1:
                 continue
-            key = (impl.get("source_id"), file, line, fact.get("kind"), fact.get("condition"), fact.get("detail"))
+            key = (impl.get("source_id"), impl.get("method"), file, line, fact.get("kind"),
+                   fact.get("condition"), fact.get("detail"))
             unique.setdefault(key, (impl, fact))
     if not unique:
         return
     priority = {"service_persistence":0, "service_raise":1, "service_return":2, "service_calculation":3}
     ordered = sorted(unique.values(), key=lambda row: (
-        priority.get(row[1]["kind"], 9), not bool(row[1].get("condition")),
-        row[1]["file_path"], row[1]["line_number"]))
-    # This is a preview budget, not a discovery limit: the complete fact
-    # index still contains all extracted service observations and gaps.
+        priority.get(row[1]["kind"], 9),
+        not bool((row[1].get("dataflow") or {}).get("return_anchors")),
+        not bool(row[1].get("condition")), row[1]["file_path"], row[1]["line_number"]))
+    # A single write-heavy service must not crowd every other distinct kind or
+    # method out of the preview. The complete fact index remains authoritative.
+    groups = defaultdict(list)
+    for impl, fact in ordered:
+        groups[(impl.get("method"), fact["kind"])].append((impl, fact))
+    preview = []
+    while groups and len(preview) < 12:
+        for key in list(groups):
+            preview.append(groups[key].pop(0))
+            if not groups[key]:
+                del groups[key]
+            if len(preview) == 12:
+                break
     anchors = {(e.get("source_id"), e.get("file_path"), e.get("line_number")) for e in base["evidences"]}
-    lines = []
-    for impl, fact in ordered[:12]:
+    lines, checks = [], []
+    for impl, fact in preview:
         sid, role = impl.get("source_id"), impl.get("repo_role") or "backend"
         method = impl.get("method", "ANY")
         fp, line, detail = fact["file_path"], fact["line_number"], fact.get("detail", "")
         condition = fact.get("condition") or "前置条件待确认"
-        lines.append(f"- {fp}:{line} · 条件：{condition} · {detail}")
+        ref = f"{fp}:{line}"
+        lines.append(f"- {ref} · {method} · 条件：{condition} · {detail}")
+
+        def anchor(file, number, snippet):
+            key = (sid,file,number)
+            if not file or type(number) is not int or number < 1 or key in anchors:
+                return
+            fingerprint = _safe_hash_file_line(roots,sid if sid is not None else role,file,number)
+            if not fingerprint:
+                return
+            anchors.add(key)
+            base["evidences"].append({"source_type":"code_ast","source_id":sid,"repo_role":role,
+                "source_ref":f"{file}:{number}","file_path":file,"line_number":number,
+                "snippet":str(snippet)[:350],"confidence":"low","content_hash":fingerprint})
+
+        anchor(fp,line,detail)
         base["observations"].append({"kind":"service_source","detail":detail,"condition":condition,
             "method":method,"path":endpoint["path"],"source_id":sid,"repo_role":role,
             "file_path":fp,"line_number":line,"execution_state":"unknown"})
-        key = (sid,fp,line)
-        if key not in anchors:
-            anchors.add(key)
-            base["evidences"].append({"source_type":"code_ast","source_id":sid,"repo_role":role,
-                "source_ref":f"{fp}:{line}","file_path":fp,"line_number":line,"snippet":str(detail)[:350],
-                "confidence":"low","content_hash":_safe_hash_file_line(roots,sid or role,fp,line)})
+        # These are data origins, not values at runtime. Preserve the exact
+        # supporting condition and return/assignment locations, if resolved.
+        flow = fact.get("dataflow") or {}
+        supporting = list(flow.get("source_anchors") or []) + list(flow.get("return_anchors") or [])
+        supporting += list(fact.get("condition_sources") or [])
+        for origin in (fact.get("field_origins") or {}).values():
+            if isinstance(origin, dict):
+                supporting.extend(origin.get("source_anchors") or [])
+                supporting.extend(origin.get("return_anchors") or [])
+        for item in supporting[:8]:
+            if isinstance(item, dict):
+                anchor(item.get("file_path"),item.get("line_number"),"静态数据/条件来源（非实际执行）")
+
+        if fact["kind"] == "service_persistence":
+            question = "分别记录操作前、条件满足及不满足后的独立对象状态，复查写入、影响范围及失败时是否保留原状态"
+        elif fact["kind"] == "service_calculation":
+            question = "用可独立计算的不同输入（含边界与空值）对照输出，核查单位、舍入和计算来源"
+        elif fact["kind"] == "service_raise":
+            question = "分别触发和解除该条件，检查实际异常提示、事务状态及恢复路径"
+        else:
+            question = "分别构造条件成立及不成立的输入，核对调用方实际返回字段和值及可见状态"
+        gate = "先确认调用方法、入口与可达性；" if method == "ANY" else ""
+        checks.append(f"- 〔{ref}〕{gate}{question}；预期由独立业务规则确定，未授权不执行副作用操作。")
     base["service_observation_count"] = len(unique)
     base["content"] += ("\n\n**关联服务源码（未执行）**\n" + "\n".join(lines) +
-        f"\n\n共 {len(unique)} 个不同服务源码位置/条件线索，以上预览 {len(lines)} 项；完整链路和未定位调用在证据索引中。")
+        f"\n\n共 {len(unique)} 个不同服务源码位置/条件线索，以上分类交替预览 {len(lines)} 项；完整链路和未定位调用在证据索引中。")
+    base["acceptance_criteria"] += "\n\n**服务链独立核对建议（不是已确认的验收标准）**\n" + "\n".join(checks)
     if base.get("semantic_kind") == "technical_lead":
         base.setdefault("open_questions", []).append("确认关联服务的业务目的、适用前置条件和预期数据变化；不因静态调用启用需求。")
 
