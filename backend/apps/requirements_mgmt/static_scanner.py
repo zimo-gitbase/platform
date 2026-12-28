@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -387,6 +388,50 @@ def _extract_request_response_contract(text: str) -> dict[str, Any]:
     }
 
 
+def _python_route_declarations(rel: str, text: str):
+    """定位真实 Python 调用和装饰器，绝不把注释/字符串内示例当作声明。"""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return
+
+    def dotted(node):
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute):
+            base = dotted(node.value)
+            return f"{base}.{node.attr}" if base else ""
+        return ""
+
+    def literal_path(call):
+        value = call.args[0] if call.args else None
+        return value.value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
+
+    decorators = {id(dec) for node in ast.walk(tree)
+                  if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                  for dec in node.decorator_list}
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call):
+            continue
+        path = literal_path(call)
+        if not path:
+            continue
+        name = dotted(call.func)
+        if name.rsplit(".", 1)[-1] in {"path", "re_path"} and len(call.args) >= 2:
+            handler = dotted(call.args[1])
+            clean = path.lstrip("^").rstrip("$")
+            if not handler or "admin/" in clean and not clean.startswith("api/"):
+                continue
+            if clean.startswith(("api/", "/api/")) or "urls.py" in rel:
+                yield "ANY", "/" + clean.lstrip("/"), call.lineno, handler, "django"
+        if id(call) in decorators and "." in name:
+            owner, _, verb = name.rpartition(".")
+            if owner.lower() in {"app", "router", "bp", "api"} and verb.lower() in {
+                "get", "post", "put", "delete", "patch", "route"
+            }:
+                yield "ANY" if verb.lower() == "route" else verb.upper(), path, call.lineno, "", "python_api"
+
+
 def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str, Any]]:
     """跨语言提取后端 HTTP / Serverless / IPC 路由定义（多路由文件按局部窗口提取契约，防跨路由串味）。"""
     routes: list[dict[str, Any]] = []
@@ -439,6 +484,13 @@ def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str
     for sr in _infer_serverless_route(rel, text):
         _add(sr["method"], sr["path"], sr["line"], handler=Path(rel).stem, platform=sr["platform"])
 
+    if Path(rel).suffix.lower() == ".py":
+        for method, path, lineno, handler, platform in _python_route_declarations(rel, text):
+            _add(method, path, lineno, handler, platform)
+        from .conditions import localize_handlers
+        localize_handlers(rel, text, lines, routes, _extract_request_response_contract)
+        return routes
+
     # 2. JS/TS Express / Fastify / Hono / Koa / Router
     for m in re.finditer(r"""\b(?:app|router|server|api|fastify|hono)\.(get|post|put|delete|patch|all|use)\s*\(\s*["'`](/(?:[^"'`]|\\.)*)["'`]""", text, re.I):
         meth = "ANY" if m.group(1).lower() in ("all", "use") else m.group(1).upper()
@@ -459,17 +511,6 @@ def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str
         handler = m.group(2)
         if handler.lower() not in ("true", "false", "null", "none"):
             _add("ANY", path, _line_of(text, m.start()), handler=handler, platform="http_table")
-
-    # 4. Python Django / DRF / FastAPI / Flask
-    for m in re.finditer(r"""\b(?:re_)?path\(\s*["']([^"']+)["']\s*,\s*([A-Za-z0-9_.]+)""", text):
-        p = m.group(1).lstrip("^").rstrip("$")
-        if "admin/" in p and not p.startswith("api/"):
-            continue
-        if p.startswith(("api/", "/api/")) or "urls.py" in rel:
-            _add("ANY", "/" + p.lstrip("/"), _line_of(text, m.start()), handler=m.group(2), platform="django")
-    for m in re.finditer(r"""@(?:app|router|bp|api)\.(get|post|put|delete|patch|route)\(\s*["']([^"']+)["']""", text, re.I):
-        meth = "ANY" if m.group(1).lower() == "route" else m.group(1).upper()
-        _add(meth, m.group(2), _line_of(text, m.start()), platform="python_api")
 
     # 5. Go (Gin / Echo / Chi / Fiber / net/http)
     for m in re.finditer(r"""\b(?:[a-zA-Z_]\w*\.)?(GET|POST|PUT|DELETE|PATCH|HandleFunc|Handle)\s*\(\s*["'](/[^"']+)["']""", text):

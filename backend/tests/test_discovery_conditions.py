@@ -48,4 +48,4 @@ router.get('/api/work', (req,res)=>res.send([]))"""
 
     def test_invalid_syntax_does_not_create_branch_observations(self):
         text = '@app.get("/api/list")\ndef list_items(\n'
-        self.assertFalse(_extract_code_routes("main.py",text,text.splitlines())[0].get("conditions"))
+        self.assertEqual(_extract_code_routes("main.py",text,text.splitlines()), [])
