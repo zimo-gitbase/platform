@@ -237,24 +237,27 @@
           </el-radio-group>
           <div class="m-inline" style="flex-wrap: wrap;">
             <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库多源匹配项</el-checkbox>
-            <small>保留已有需求。归档请在单条需求详情中复核。</small>
+            <small>在清单中勾选入库项。表头只选本页，跨页保留选择。</small>
             <el-button size="small" @click="openPrdForRun(activeRun)">全屏阅读</el-button>
             <el-button size="small" @click="downloadMiningPrd(activeRun!.id)">下载 (.md)</el-button>
-            <el-button size="small" type="primary" :loading="applying" data-testid="mining-apply-btn" @click="applyRun">
-              幂等入库（{{ selectedKeys.length ? `已选 ${selectedKeys.length} 条` : '全部' }}）
+            <el-button size="small" type="primary" :loading="applying" :disabled="!selectedKeys.length" data-testid="mining-apply-btn" @click="applyRun">
+              入库已选 {{ selectedKeys.length }} 条
             </el-button>
           </div>
         </div>
 
         <el-table
-          v-if="prdViewMode === 'reqs'"
-          :data="activeRun?.draft_requirements || []"
+          v-show="prdViewMode === 'reqs'"
+          :key="selectionSession"
+          row-key="origin_key"
+          :data="pagedDrafts"
+          data-testid="mining-drafts"
           size="small"
           stripe
           max-height="380"
           @selection-change="onSelectionChange"
         >
-          <el-table-column type="selection" width="42" />
+          <el-table-column type="selection" width="42" :reserve-selection="true" />
           <el-table-column type="expand">
             <template #default="{row}">
               <section style="padding:6px 40px;white-space:pre-wrap;overflow-wrap:anywhere">
@@ -288,6 +291,9 @@
           </el-table-column>
         </el-table>
 
+        <el-pagination v-if="prdViewMode === 'reqs'" v-model:current-page="draftPage"
+          :page-size="pageSize" :total="activeRun?.draft_requirements?.length || 0"
+          layout="total, prev, pager, next" />
         <div v-else class="m-prd-reader-box">
           <PrdMarkdownView :content="fullPrdMarkdown || activeRun?.prd_preview || ''" />
         </div>
@@ -372,6 +378,16 @@ const crossFilter = ref('all')
 const prdViewMode = ref<'reqs' | 'markdown'>('markdown')
 const fullPrdMarkdown = ref('')
 const selectedKeys = ref<string[]>([])
+const pageSize = 30
+const draftPage = ref(1)
+const selectionSession = ref(0)
+const pagedDrafts = computed(() => (activeRun.value?.draft_requirements || [])
+  .slice((draftPage.value - 1) * pageSize, draftPage.value * pageSize))
+function resetSelection() {
+  selectedKeys.value = []
+  draftPage.value = 1
+  selectionSession.value++
+}
 const applyOnlyConfirmed = ref(false)
 
 const addOpen = ref(false)
@@ -482,7 +498,7 @@ async function refreshRuns() {
     if (detail.status === 'done' && (prevStatus !== 'done' || !fullPrdMarkdown.value)) {
       await loadFullPrd(detail.id)
       subTab.value = 'prd'
-      prdViewMode.value = 'markdown'
+      prdViewMode.value = 'reqs'
     }
     if (detail.status !== 'running' && detail.status !== 'pending') {
       stopPolling()
@@ -520,7 +536,7 @@ function openPrdForDoc(row: any) {
 async function selectRun(row: any) {
   try {
     activeRun.value = await api.miningRunDetail(row.id)
-    selectedKeys.value = []
+    resetSelection()
     fullPrdMarkdown.value = ''
     if (activeRun.value.status === 'done') {
       await loadFullPrd(activeRun.value.id)
@@ -581,7 +597,7 @@ async function startRun() {
   try {
     const created: any = await api.startRequirementMining(props.projectId, { ...runForm })
     runForm.login_password = ''
-    selectedKeys.value = []
+    resetSelection()
     activeRun.value = await api.miningRunDetail(created.id)
     subTab.value = 'runs'
     await refreshRuns()
@@ -608,17 +624,18 @@ function onSelectionChange(rows: any[]) {
 }
 
 async function applyRun() {
-  if (!activeRun.value) return
+  if (!activeRun.value || !selectedKeys.value.length) return
   applying.value = true
   try {
     const res: any = await api.applyMiningRun(activeRun.value.id, {
-      ...(selectedKeys.value.length ? { selected_origin_keys: selectedKeys.value } : {}),
+      selected_origin_keys: selectedKeys.value,
       only_confirmed: applyOnlyConfirmed.value,
     })
     ElMessage.success(
       `入库完成：新增 ${res.created_count}、更新 ${res.updated_count}、跳过未变 ${res.skipped_unchanged_count}、保护人工 ${res.skipped_manual_count}` +
       (res.skipped_archived_count ? `、保留归档 ${res.skipped_archived_count}` : ''),
     )
+    resetSelection()
     await refreshRuns()
     emit('applied')
   } catch (e: any) {

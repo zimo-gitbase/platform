@@ -191,7 +191,7 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> li
     status = ep.get("status", "backend_only")
     methods = sorted(set((ep.get("be_methods") or []) + (ep.get("fe_methods") or []) + (ep.get("rt_methods") or [])) - {"ANY"}) or ["HTTP"]
     evidences: list[dict[str, Any]] = []
-    for impl in (ep.get("implementations") or [])[:3]:
+    for impl in (ep.get("implementations") or []):
         fp = impl.get("file_path", "")
         ln = impl.get("line_number")
         evidences.append({
@@ -205,7 +205,7 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> li
             "confidence": "high" if status == "verified_triple" else "medium",
             "content_hash": _safe_hash_file_line(root_map, impl.get("source_id") or impl.get("repo_role") or "backend", fp, ln),
         })
-    for cs in (ep.get("call_sites") or [])[:2]:
+    for cs in (ep.get("call_sites") or []):
         fp = cs.get("file_path", "")
         ln = cs.get("line_number")
         evidences.append({
@@ -258,7 +258,7 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
         user_story, summary, "入口的可达性及实际结果尚未采集。",
         ["以不同授权角色打开页面，记录可见控件和操作前后的状态，交由评审人核对。"], questions)
     evidences = []
-    for f in files[:4]:
+    for f in files:
         fp = f["file_path"]
         evidences.append({
             "source_type": "code_ast",
@@ -414,7 +414,7 @@ def synthesize_requirements(
 
         # 仅在前端实际引用该数据表且尚未被同名 /rest/v1/<table> 覆盖时补充数据实体需求
         covered_tbls = {_endpoint_slug(e["path"]) for e in http_eps if str(e.get("path", "")).startswith("/rest/v1/")}
-        for tbl in tbls[:6]:
+        for tbl in tbls:
             tname = str(tbl.get("name") or "").lower()
             if tname in covered_tbls:
                 continue
@@ -428,7 +428,6 @@ def synthesize_requirements(
         if include_unconfirmed and mod.get("files") and mod.get("ui_labels"):
             drafts.append(_build_module_feature_requirement(mname, mod, root_map))
 
-    drafts = drafts[:120]
     mode = "rule"
     if use_llm and drafts:
         by_mod: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -532,7 +531,7 @@ def verify_and_review_drafts(
             issues.append({"origin_key": d["origin_key"], "module": d["module"], "category": "untestable", "description": "验收标准缺少可验证断言句式"})
             by_cat["untestable"] += 1
 
-    for mm in (cross_report.get("mismatches") or [])[:20]:
+    for mm in (cross_report.get("mismatches") or []):
         issues.append({
             "origin_key": "",
             "module": "技术对账",
@@ -544,7 +543,7 @@ def verify_and_review_drafts(
     return {
         "total_issues": len(issues),
         "by_category": dict(by_cat),
-        "issues": issues[:80],
+        "issues": issues,
     }
 
 
@@ -602,7 +601,7 @@ def assemble_prd_markdown(
     by_mod: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for d in drafts:
         by_mod[d["module"]].append(d)
-    active_modules = [m for m in modules if by_mod.get(m["module"])]
+    active_modules = [{"module": name} for name in by_mod]
 
     commit_refs = [f"`{s.get('commit_sha')}`" for s in sources_meta if s.get("commit_sha")]
     baseline_ver = " / ".join(commit_refs) if commit_refs else "当前版本"
@@ -638,7 +637,7 @@ def assemble_prd_markdown(
         "flowchart LR",
         f'  user["目标用户"] --> app["{_mermaid_label(project_name)}"]',
     ]
-    for idx, mod in enumerate(active_modules[:12]):
+    for idx, mod in enumerate(active_modules):
         mid = _mermaid_safe_id(f"m{idx}", idx)
         cnt = len(by_mod[mod["module"]])
         lines.append(f'  app --> {mid}["{_mermaid_label(mod["module"])} ({cnt})"]')
@@ -747,18 +746,18 @@ def assemble_prd_markdown(
         "> 本附录列出来源关联，不能证明业务正确性。",
         "",
         f"- 验证范围：共扫描 {sum(int(g.get('scanned_files') or 0) for g in repo_graphs)} 个源码文件；交叉对账接口 {summary.get('total_endpoints', 0)} 个（多源匹配 {summary.get('verified_total', 0)} 个，对齐率 {summary.get('alignment_rate', 0)}%）；运行态抓包地址：{runtime_url or '未启用'}。",
-        f"- 已按规则从正文过滤未闭环/底层单端项：{0 if include_unconfirmed else filtered_out} 项。",
+        "本次包含单源线索。" if include_unconfirmed else f"单源接口线索中有 {filtered_out} 项仅来自前端或后端。",
         "",
         "| 需求编号 | 业务模块 | 功能名称 | 来源范围 | 证据位置 |",
         "|---|---|---|---|---|",
     ])
-    for row in appendix_rows[:120]:
+    for row in appendix_rows:
         lines.append(f"| {row[0]} | {row[1]} | {row[2]} | {row[3]} | `{row[4]}` |")
 
     mismatches = cross_report.get("mismatches") or []
     if mismatches:
         lines.extend(["", "### 附：需核对的技术差异", ""])
-        for mm in mismatches[:10]:
+        for mm in mismatches:
             lines.append(f"- `{mm.get('path')}`：{mm.get('detail')}")
 
     lines.append("")

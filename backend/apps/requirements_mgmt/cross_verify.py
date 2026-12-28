@@ -337,11 +337,11 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "has_range": bool(be and be["has_range"]),
             "has_fallback": bool(be and be["has_fallback"]),
             "platforms": sorted(be["platforms"]) if be else (["supabase_sql"] if db_match else []),
-            "implementations": (be["implementations"][:6] if be else []) + (
+            "implementations": (be["implementations"] if be else []) + (
                 [{"file_path": db_match["file_path"], "line_number": db_match["line_number"], "method": "SQL", "handler": db_match["name"], "platform": "supabase_sql", "repo_role": db_match["repo_role"], "snippet": db_match.get("snippet", "")}]
                 if db_match else []
             ),
-            "call_sites": fe["call_sites"][:6] if fe else [],
+            "call_sites": fe["call_sites"] if fe else [],
             "issues": issue_notes,
         })
 
@@ -386,8 +386,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "db_tables_count": len(table_summary),
         },
         "endpoints": endpoints,
-        "mismatches": mismatches[:80],
-        "db_tables": table_summary[:80],
+        "mismatches": mismatches,
+        "db_tables": table_summary,
     }
 
 
@@ -452,7 +452,7 @@ def cluster_modules(
         uniq_files, seen_f = [], set()
         for f in b["files"]:
             fp = f.get("file_path", "")
-            key = (f.get("repo_role"), fp)
+            key = (f.get("source_id"), f.get("repo_role"), fp)
             if fp and key not in seen_f:
                 seen_f.add(key)
                 uniq_files.append(f)
@@ -478,12 +478,12 @@ def cluster_modules(
             "file_count": len(uniq_files),
             "endpoint_count": len(uniq_eps),
             "table_count": len(uniq_tbls),
-            "files": uniq_files[:30],
-            "endpoints": uniq_eps[:40],
-            "tables": uniq_tbls[:20],
+            "files": uniq_files,
+            "endpoints": uniq_eps,
+            "tables": uniq_tbls,
             "ui_labels": [k for k, _ in label_counts.most_common(12)],
             "summaries": uniq_sums[:8],
         })
 
     modules.sort(key=lambda m: (-(m["endpoint_count"] * 3 + m["table_count"] * 2 + min(m["file_count"], 12)), m["module"]))
-    return modules[:24]
+    return modules
