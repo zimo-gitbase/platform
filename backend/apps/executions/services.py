@@ -41,7 +41,8 @@ def _validated_flow(data):
         if (not isinstance(adapter,str) or adapter not in journeys.ADAPTERS or data["build"] not in checks.TARGETS
                 or data["version"] != journeys.version(adapter)):
             return False
-    elif data["build"] not in probe.shop.BUILDS or data["version"] != probe.version():
+    elif (data.get("mode") not in (None, "flow") or data.get("adapter") not in (None, "orders")
+          or data["build"] not in probe.shop.BUILDS or data["version"] != probe.version()):
         return False
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps or len(steps) > 20:
@@ -53,6 +54,9 @@ def _validated_flow(data):
             return False
     try:
         if journey:
+            if adapter == journeys.tickets.ADAPTER:
+                from apps.flow_lab.crossmodule.evidence import validate_run
+                validate_run(steps, data["scenario"], checks.TARGETS[data["build"]])
             if adapter == journeys.driver.ADAPTER and not journeys.valid_form(data):
                 return False
             if (data.get("actions") != [s.get("action") for s in steps]
@@ -62,16 +66,24 @@ def _validated_flow(data):
             checks.validate(data, data.get("rules"))
         else:
             oracle.validate(data, data.get("rules"))
-    except ValueError:
+        diffs = oracle.compare(steps, data["rules"])
+    except (ValueError, TypeError, KeyError, IndexError):
         return False
-    diffs = oracle.compare(steps, data["rules"])
-    return (data.get("differences") == diffs
+    # Plain Python equality would accept True in place of the amount 1 in
+    # an otherwise plausible difference. Preserve JSON types in reported facts.
+    return (json.dumps(data.get("differences"), sort_keys=True) == json.dumps(diffs, sort_keys=True)
             and data.get("summary") == "\n".join(oracle.describe(d) for d in diffs))
 
 
 def _flow_outcome(directory, cases, code, output):
-    evidence = {}
+    evidence, reasons = {}, []
     for test in cases:
+        for tag in ("skipped", "error"):
+            entry = test.find(tag)
+            if entry is not None:
+                message = (entry.get("message") or "").strip()
+                if message and message not in reasons:
+                    reasons.append(message[:240])
         name = test.get("name", "").removeprefix("test_")
         if not name.replace("_","").isalnum():
             continue
@@ -87,7 +99,8 @@ def _flow_outcome(directory, cases, code, output):
     summaries = [ev["summary"] for ev in evidence.values() if ev["differences"]]
     complete = complete and code == int(bool(summaries))
     if not complete:
-        output = "[隔离流程未完整执行，请检查执行环境和版本] " + output
+        detail = "；".join(reasons[:3])
+        output = "[隔离流程未完整执行，请检查执行环境和版本] " + (detail + "\n" if detail else "") + output
     elif summaries:
         output = "AssertionError: " + "\n".join(summaries)
     return {"passed":complete and code == 0 and not summaries, "skipped":not complete,

@@ -6,21 +6,25 @@
       <el-button type="primary" :disabled="!!busy" @click="dialog=true">自主探索</el-button>
     </PageHeader>
     <el-dialog v-model="dialog" title="自主探索" width="min(510px,95vw)">
-      <p>从可见按钮开始逐层探索，按角色、页面、可用控件和数据区分状态。每条路径使用独立的本机临时库。</p>
+      <p v-if="ticketMode">用两笔同时发出的请求争抢最后一张票，再跟踪支付、退票和同一退款事件的再次投递。每条路径使用全新的隔离票务库。</p>
+      <p v-else>从可见按钮开始逐层探索，按角色、页面、可用控件和数据区分状态。每条路径使用独立的本机临时库。</p>
       <label>隔离应用
         <select aria-label="隔离应用" v-model="config.adapter">
           <option value="walk-library">器材借用 · 会员与访客</option>
           <option value="walk-orders">订单 · 买家与访客</option>
           <option value="walk-museum">科技馆预约 · 表单与反例</option>
+          <option value="walk-tickets">票务 · 并发购票与退款重投</option>
         </select>
       </label>
       <div class="pair">
-        <label v-if="!formMode">探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
-        <label>路径上限（1–{{ formMode?32:24 }} 条）<input type="number" aria-label="路径上限" min="1" :max="formMode?32:24" v-model.number="config.limit"></label>
+        <label v-if="!formMode && !ticketMode">探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
+        <label>路径上限（1–{{ maxPaths }} 条）<input type="number" aria-label="路径上限" min="1" :max="maxPaths" v-model.number="config.limit"></label>
       </div>
-      <p v-if="formMode">切换表单条件，试填整数边界，分别操作弹窗并读回凭证。校验拦截单独计数。上限 24 可覆盖样例的计划组合。</p>
+      <p v-if="ticketMode">共 4 条预设路径。第一条走完整个退款重投流程，其余路径分别停在出票、支付和丢回执处；路径上限不是重试次数。</p>
+      <p v-else-if="formMode">切换表单条件，试填整数边界，分别操作弹窗并读回凭证。校验拦截单独计数。上限 24 可覆盖样例的计划组合。</p>
       <p v-else>达到上限后保留未走到的分支，可按需继续。不会将实测值填入业务预期。</p>
-      <template #footer><el-button type="primary" @click="explore">开始探索</el-button></template>
+      <p v-if="!validConfig" role="alert" class="danger">请输入范围内的整数。</p>
+      <template #footer><el-button type="primary" :disabled="!validConfig || !!busy" @click="explore">开始探索</el-button></template>
     </el-dialog>
     <input ref="traceFile" hidden type="file" aria-label="脱敏轨迹文件" accept=".json" @change="upload($event,false)">
     <input ref="ruleFile" hidden type="file" aria-label="独立会审文件" accept=".json" @change="upload($event,true)">
@@ -35,7 +39,7 @@
     <template v-if="study">
       <div class="topline panel">
         <select aria-label="历史采集" :value="study.id" :disabled="!!busy" @change="switchStudy">
-          <option v-for="h in history" :value="h.id" :key="h.id">#{{ h.id }} · {{ names[h.adapter] }} · {{ new Date(h.created_at).toLocaleString() }}</option>
+          <option v-for="h in history" :value="h.id" :key="h.id">#{{ h.id }} · {{ names[h.adapter] || h.adapter }} · {{ new Date(h.created_at).toLocaleString() }}</option>
         </select>
         <span>{{ study.traces.length }} 条流程</span>
         <span>{{ study.model.edges.length }} 步操作</span>
@@ -59,7 +63,7 @@
           <h3>操作场景</h3>
           <button v-for="(trace,i) in study.traces" :key="trace.key" class="scenario" :class="{active:i===idx}" @click="idx=i">
             <strong>{{ i+1 }}　{{ trace.title }}</strong>
-            <small>{{ trace.steps.length }} 步 · {{ trace.assessment.conflicts.length ? '证据冲突' : trace.assessment.classification==='inferred' ? '多源印证' : '已观察' }}
+            <small>{{ trace.steps.length }} 步 · {{ traceLabel(trace) }}
               <span v-if="local"> · {{ study.draft[trace.key].rules.length }} 项断言</span>
             </small>
           </button>
@@ -70,18 +74,19 @@
             <router-link :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">证据 #{{ active.point }} ↗</router-link>
           </div>
           <div class="path">
-            <span class="node">{{ active.steps[0].before?.state ?? '未读库' }}</span>
+            <span class="node">{{ active.steps[0]?.before?.state ?? '未读库' }}</span>
             <template v-for="(s,n) in active.steps" :key="n">
               <span class="edge">{{ s.title }} →</span><span class="node">{{ s.db?.state ?? '未读库' }}</span>
             </template>
           </div>
-          <div v-if="active.assessment.conflicts.length" class="callout danger">存在跨层分歧，请在评审时说明冲突处理依据。</div>
+          <div v-if="!isTicketPath && active.assessment.conflicts.length" class="callout danger">存在跨层分歧，请在评审时说明冲突处理依据。</div>
           <template v-if="tab==='model'">
             <div class="actions" v-if="study.comparisons">
               <span v-for="(v,k) in active.steps[0].inputs" :key="k">{{ k }} {{ v }}</span>
-              <el-button @click="tab='compare'">返回反例检索</el-button>
+              <el-button @click="tab='compare'">{{ isTicketPath?'对比跨层读数':'返回反例检索' }}</el-button>
             </div>
-            <div class="scroll">
+            <TicketCheckpoints v-if="isTicketPath" :steps="active.steps" :key="study.id+'-'+active.key" />
+            <div v-else class="scroll">
               <table aria-label="逐步观察">
                 <thead><tr><th>操作与角色</th><th>接口</th><th>页面</th><th>数据库变化</th></tr></thead>
                 <tbody>
@@ -94,7 +99,7 @@
                       <small v-if="s.ui.人数!=null">人数 {{ s.ui.人数 }}<span v-if="s.reload">　刷新后 {{ s.reload.人数 }}</span></small>
                       <small v-if="s.log">事件 · {{ s.log.event }} {{ s.log.state }}</small>
                     </td>
-                    <td><div v-for="k in s.changes" :key="k">{{ study.fields['db.'+k]?.split(' · ')[1] || k }}　{{ s.before[k] }} → {{ s.db[k] }}</div>
+                    <td><div v-for="k in s.changes" :key="k">{{ study.fields['db.'+k]?.split(' · ')[1] || k }}　{{ s.before?.[k] ?? '未观测' }} → {{ s.db?.[k] ?? '未观测' }}</div>
                       <span v-if="s.storage==='unobserved'">未读库 · 未知</span>
                       <span v-else-if="!s.changes.length">共同采集的字段未变化</span></td>
                   </tr>
@@ -102,7 +107,7 @@
               </table>
             </div>
             <div v-if="walk" class="actions">
-              <el-button @click="tab='map'">返回状态地图</el-button>
+              <el-button @click="tab='map'">{{ isTicketPath?'查看状态地图':'返回状态地图' }}</el-button>
               <router-link :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">复核本条路径 →</router-link>
               <router-link v-if="active.plan_id" :to="{path:'/plans/'+pid,query:{plan:active.plan_id}}">运行冻结计划 #{{ active.plan_id }}</router-link>
             </div>
@@ -214,11 +219,13 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onMounted, ref} from 'vue'
+import {computed, onMounted, ref, watch} from 'vue'
 import {useRoute, useRouter, onBeforeRouteLeave} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
+import TicketCheckpoints from '../components/TicketCheckpoints.vue'
+import { hasTickets, traceState } from '../components/ticketEvidence.js'
 import PathMap from '../components/PathMap.vue'
 import Counterexamples from '../components/Counterexamples.vue'
 import {api} from '../api'
@@ -231,8 +238,25 @@ const local=computed(()=>study.value?.adapter==='orders'), locked=computed(()=>!
 const walk=computed(()=>study.value?.adapter?.startsWith('walk-'))
 const dialog=ref(false), config=ref({adapter:'walk-library',depth:4,limit:14})
 const formMode=computed(()=>config.value.adapter==='walk-museum')
-const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单','walk-museum':'表单探索 · 科技馆',orders:'订单样例',import:'轨迹导入'}
+const ticketMode=computed(()=>config.value.adapter==='walk-tickets')
+const maxPaths=computed(()=>ticketMode.value?4:formMode.value?32:24)
+const validConfig=computed(()=>Number.isInteger(config.value.limit) && config.value.limit>=1 && config.value.limit<=maxPaths.value
+  && (ticketMode.value || formMode.value || (Number.isInteger(config.value.depth) && config.value.depth>=1 && config.value.depth<=6)))
+const limits:Record<string,number>={'walk-tickets':4}
+watch(()=>config.value.adapter,(value,old)=>{
+  limits[old]=config.value.limit
+  config.value.limit=limits[value] ?? 14
+})
+const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单','walk-museum':'表单探索 · 科技馆','walk-tickets':'跨模块 · 票务退款',orders:'订单样例',import:'轨迹导入'}
 const active=computed(()=>study.value?.traces[idx.value])
+const isTicketPath=computed(()=>hasTickets(study.value?.adapter,active.value?.steps))
+function traceLabel(t:any){
+  if(hasTickets(study.value?.adapter,t.steps)){
+    const state=traceState(t.steps)
+    return state==='insufficient'?'证据不足':state==='conflict'?'待复核差异':state==='unclassified'?'未分类观察':'待独立判定'
+  }
+  return t.assessment.conflicts.length ? '证据冲突' : t.assessment.classification==='inferred' ? '多源印证' : '已观察'
+}
 const decision=computed(()=>study.value?.draft[active.value.key])
 const count=computed(()=>study.value?.traces.reduce((n:number,t:any)=>n+(study.value.draft[t.key]?.rules.length||0),0))
 const ready=computed(()=>study.value.traces.filter((t:any)=>{const d=study.value.draft[t.key];return d.claim && d.decision_ref && d.rules.length}).length)
@@ -261,6 +285,10 @@ function show(data:any, reset=false){
     idx.value=Math.max(0,data.traces.findIndex((t:any)=>String(t.point)===route.query.point))
     tab.value=local.value && route.query.tab==='matrix'?'matrix':walk.value && !route.query.point?'map':'model'
     if (data.adapter==='walk-museum' && !route.query.point) tab.value='compare'
+    if (data.adapter==='walk-tickets' && !route.query.point) {
+      idx.value=Math.max(0,data.traces.findIndex((t:any)=>t.key==='ticket-redelivery'))
+      tab.value='model'
+    }
   }
 }
 async function select(data:any){
@@ -285,9 +313,11 @@ async function capture(){
   if(await leave())await act('采集',async()=>select(await api.flows(pid,'',{adapter:'orders'})))
 }
 async function explore(){
+  if (!validConfig.value) return
   dialog.value=false
-  const {adapter,limit}=config.value
-  if(await leave())await act('逐层探索',async()=>select(await api.flows(pid,'',formMode.value?{adapter,limit}:config.value)))
+  const {adapter,limit,depth}=config.value
+  const options=formMode.value || ticketMode.value ? {adapter,limit} : {adapter,limit,depth}
+  if(await leave())await act(ticketMode.value?'采集票务路径':'逐层探索',async()=>select(await api.flows(pid,'',options)))
 }
 async function challenge(spec:any){
   await act('核对反例',async()=>show(await flow('/challenge',{revision:study.value.revision,spec})))

@@ -50,8 +50,11 @@ def run_testcase_view(request, case_id: int):
     current = artifact.versions.filter(version_no=artifact.current_version).first()
     if not current or current.based_on_testcase_version != case.current_version:
         return fail("代码与当前用例版本不一致，请重新生成代码", status=409)
-    error = _check_execution(request, case.project, data, current.content.startswith(services.MARKER),
-                             current.content.startswith(services.checks.MARKER))
+    from .reviewed_replay import binding, run_bound
+    case_version = case.versions.filter(version_no=case.current_version).first()
+    bound = binding(case, case_version, current.content)
+    error = _check_execution(request, case.project, data, bool(bound and bound.mode == "flow"),
+                             bool(bound and bound.mode == "journey"))
     if error is not None:
         return error
     operator = current_operator(request)
@@ -65,13 +68,15 @@ def run_testcase_view(request, case_id: int):
                                       environment=data.get("environment", "test"))
     try:
         with trace_span("execution.run", {"case_id": case.id, "project_id": case.project_id}):
-            outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
+            target = data.get("base_url", "")
+            outcome = run_bound(case, bound, current.content, artifact.language, target,
+                                lambda: services.run_artifact_code(artifact, current.content, base_url=target))
         from .plans import requirement_refs
         req_refs = requirement_refs(case, case.current_version)
         from .evaluation import record_result
         result = record_result(run=run, case=case, case_version=case.current_version,
                                code_version=artifact.current_version, refs=req_refs, scope=scope,
-                               outcome=outcome, log=data.get("log"))
+                               outcome=outcome, log=data.get("log"), loaded_version=case_version)
         attribution = result.attribution
     except Exception:
         run.status = "error"

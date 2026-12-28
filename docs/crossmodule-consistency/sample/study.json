@@ -1,0 +1,2888 @@
+{
+  "id": 1,
+  "adapter": "walk-tickets",
+  "revision": 3,
+  "draft": {},
+  "comparisons": {
+    "fields": [
+      {
+        "key": "api.amount_cents",
+        "label": "末步响应 · amount_cents"
+      },
+      {
+        "key": "api.build",
+        "label": "末步响应 · build"
+      },
+      {
+        "key": "api.event_id",
+        "label": "末步响应 · event_id"
+      },
+      {
+        "key": "api.http",
+        "label": "末步响应 · http"
+      },
+      {
+        "key": "api.overlap_us",
+        "label": "末步响应 · overlap_us"
+      },
+      {
+        "key": "api.paid_cents",
+        "label": "末步响应 · paid_cents"
+      },
+      {
+        "key": "api.result",
+        "label": "末步响应 · result"
+      },
+      {
+        "key": "api.statuses",
+        "label": "末步响应 · statuses"
+      },
+      {
+        "key": "api.successes",
+        "label": "末步响应 · successes"
+      },
+      {
+        "key": "api.ticket_id",
+        "label": "末步响应 · ticket_id"
+      },
+      {
+        "key": "before.checkpoint",
+        "label": "初始数据 · checkpoint"
+      },
+      {
+        "key": "before.deliveries",
+        "label": "初始数据 · deliveries"
+      },
+      {
+        "key": "before.event_id",
+        "label": "初始数据 · event_id"
+      },
+      {
+        "key": "before.paid_cents",
+        "label": "初始数据 · paid_cents"
+      },
+      {
+        "key": "before.receipt_cents",
+        "label": "初始数据 · receipt_cents"
+      },
+      {
+        "key": "before.refund_cents",
+        "label": "初始数据 · refund_cents"
+      },
+      {
+        "key": "before.refund_count",
+        "label": "初始数据 · refund_count"
+      },
+      {
+        "key": "before.remaining",
+        "label": "初始数据 · remaining"
+      },
+      {
+        "key": "before.state",
+        "label": "初始数据 · state"
+      },
+      {
+        "key": "before.tickets",
+        "label": "初始数据 · tickets"
+      },
+      {
+        "key": "db.checkpoint",
+        "label": "末步数据 · checkpoint"
+      },
+      {
+        "key": "db.deliveries",
+        "label": "末步数据 · deliveries"
+      },
+      {
+        "key": "db.event_id",
+        "label": "末步数据 · event_id"
+      },
+      {
+        "key": "db.paid_cents",
+        "label": "末步数据 · paid_cents"
+      },
+      {
+        "key": "db.receipt_cents",
+        "label": "末步数据 · receipt_cents"
+      },
+      {
+        "key": "db.refund_cents",
+        "label": "末步数据 · refund_cents"
+      },
+      {
+        "key": "db.refund_count",
+        "label": "末步数据 · refund_count"
+      },
+      {
+        "key": "db.remaining",
+        "label": "末步数据 · remaining"
+      },
+      {
+        "key": "db.state",
+        "label": "末步数据 · state"
+      },
+      {
+        "key": "db.tickets",
+        "label": "末步数据 · tickets"
+      },
+      {
+        "key": "first_api.overlap_us",
+        "label": "首步响应 · overlap_us"
+      },
+      {
+        "key": "first_api.statuses",
+        "label": "首步响应 · statuses"
+      },
+      {
+        "key": "first_api.successes",
+        "label": "首步响应 · successes"
+      },
+      {
+        "key": "first_ui.build",
+        "label": "首步页面 · build"
+      },
+      {
+        "key": "first_ui.checkpoint",
+        "label": "首步页面 · checkpoint"
+      },
+      {
+        "key": "first_ui.paid_cents",
+        "label": "首步页面 · paid_cents"
+      },
+      {
+        "key": "first_ui.receipt_cents",
+        "label": "首步页面 · receipt_cents"
+      },
+      {
+        "key": "first_ui.state",
+        "label": "首步页面 · state"
+      },
+      {
+        "key": "first_ui.text",
+        "label": "首步页面 · text"
+      },
+      {
+        "key": "first_ui.view",
+        "label": "首步页面 · view"
+      },
+      {
+        "key": "reload.build",
+        "label": "刷新后 · build"
+      },
+      {
+        "key": "reload.checkpoint",
+        "label": "刷新后 · checkpoint"
+      },
+      {
+        "key": "reload.paid_cents",
+        "label": "刷新后 · paid_cents"
+      },
+      {
+        "key": "reload.receipt_cents",
+        "label": "刷新后 · receipt_cents"
+      },
+      {
+        "key": "reload.state",
+        "label": "刷新后 · state"
+      },
+      {
+        "key": "reload.text",
+        "label": "刷新后 · text"
+      },
+      {
+        "key": "reload.view",
+        "label": "刷新后 · view"
+      },
+      {
+        "key": "ui.build",
+        "label": "末步页面 · build"
+      },
+      {
+        "key": "ui.checkpoint",
+        "label": "末步页面 · checkpoint"
+      },
+      {
+        "key": "ui.paid_cents",
+        "label": "末步页面 · paid_cents"
+      },
+      {
+        "key": "ui.receipt_cents",
+        "label": "末步页面 · receipt_cents"
+      },
+      {
+        "key": "ui.state",
+        "label": "末步页面 · state"
+      },
+      {
+        "key": "ui.text",
+        "label": "末步页面 · text"
+      },
+      {
+        "key": "ui.view",
+        "label": "末步页面 · view"
+      }
+    ],
+    "actions": [
+      "重投退款事件",
+      "并发购票",
+      "支付票款",
+      "取消并观察回执丢失"
+    ],
+    "roles": [
+      "票务运营"
+    ],
+    "suggestions": [
+      {
+        "spec": {
+          "role": "票务运营",
+          "action": "重投退款事件",
+          "outcome": "success",
+          "left": "ui.receipt_cents",
+          "right": "db.refund_cents"
+        },
+        "count": 1
+      }
+    ],
+    "history": [
+      {
+        "spec": {
+          "left": "reload.receipt_cents",
+          "right": "db.refund_cents",
+          "role": "票务运营",
+          "action": "重投退款事件",
+          "outcome": "success"
+        },
+        "support": [],
+        "unknown": [],
+        "counterexamples": [
+          {
+            "key": "ticket-redelivery",
+            "inputs": {},
+            "left": 3600,
+            "right": 7200,
+            "control": null
+          }
+        ],
+        "excluded": 3
+      },
+      {
+        "spec": {
+          "left": "reload.receipt_cents",
+          "right": "db.refund_cents",
+          "role": "票务运营",
+          "action": "取消并观察回执丢失",
+          "outcome": "success"
+        },
+        "support": [],
+        "unknown": [
+          {
+            "key": "ticket-lost-ack",
+            "reason": "已观察同一事件记账及回执丢失；尚未取得重投后的最终回执，不能判定最终一致。"
+          }
+        ],
+        "counterexamples": [],
+        "excluded": 3
+      }
+    ]
+  },
+  "exploration": {
+    "limit": 4,
+    "scheduled": 4,
+    "remaining": 0,
+    "roles": [
+      "票务运营"
+    ],
+    "scenarios": [
+      {
+        "key": "ticket-redelivery",
+        "title": "丢失回执后重投退款事件",
+        "actions": [
+          "并发购票",
+          "支付票款",
+          "取消并观察回执丢失",
+          "重投退款事件"
+        ]
+      },
+      {
+        "key": "ticket-overlap",
+        "title": "最后一张票的两个同时请求",
+        "actions": [
+          "并发购票"
+        ]
+      },
+      {
+        "key": "ticket-paid",
+        "title": "购票成功后付款",
+        "actions": [
+          "并发购票",
+          "支付票款"
+        ]
+      },
+      {
+        "key": "ticket-lost-ack",
+        "title": "已记账、回执未到达",
+        "actions": [
+          "并发购票",
+          "支付票款",
+          "取消并观察回执丢失"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "left": "reload.receipt_cents",
+        "right": "db.refund_cents",
+        "role": "票务运营",
+        "action": "重投退款事件",
+        "outcome": "success"
+      },
+      {
+        "left": "reload.receipt_cents",
+        "right": "db.refund_cents",
+        "role": "票务运营",
+        "action": "取消并观察回执丢失",
+        "outcome": "success"
+      }
+    ]
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": 1,
+        "role": "票务运营",
+        "view": "最后一张票",
+        "state": "待购票",
+        "db": {
+          "checkpoint": "open",
+          "deliveries": 0,
+          "event_id": "",
+          "paid_cents": 0,
+          "receipt_cents": 0,
+          "refund_cents": 0,
+          "refund_count": 0,
+          "remaining": 1,
+          "state": "待购票",
+          "tickets": 0
+        },
+        "controls": [
+          "并发购票"
+        ],
+        "disabled": [
+          "取消并观察回执丢失",
+          "支付票款",
+          "重投退款事件"
+        ]
+      },
+      {
+        "id": 2,
+        "role": "票务运营",
+        "view": "最后一张票",
+        "state": "待支付",
+        "db": {
+          "checkpoint": "sold",
+          "deliveries": 0,
+          "event_id": "",
+          "paid_cents": 0,
+          "receipt_cents": 0,
+          "refund_cents": 0,
+          "refund_count": 0,
+          "remaining": 0,
+          "state": "待支付",
+          "tickets": 1
+        },
+        "controls": [
+          "支付票款"
+        ],
+        "disabled": [
+          "取消并观察回执丢失",
+          "并发购票",
+          "重投退款事件"
+        ]
+      },
+      {
+        "id": 3,
+        "role": "票务运营",
+        "view": "最后一张票",
+        "state": "已支付",
+        "db": {
+          "checkpoint": "paid",
+          "deliveries": 0,
+          "event_id": "",
+          "paid_cents": 3600,
+          "receipt_cents": 0,
+          "refund_cents": 0,
+          "refund_count": 0,
+          "remaining": 0,
+          "state": "已支付",
+          "tickets": 1
+        },
+        "controls": [
+          "取消并观察回执丢失"
+        ],
+        "disabled": [
+          "并发购票",
+          "支付票款",
+          "重投退款事件"
+        ]
+      },
+      {
+        "id": 4,
+        "role": "票务运营",
+        "view": "最后一张票",
+        "state": "退款待回执",
+        "db": {
+          "checkpoint": "retry_pending",
+          "deliveries": 1,
+          "event_id": "refund-T1",
+          "paid_cents": 3600,
+          "receipt_cents": 0,
+          "refund_cents": 3600,
+          "refund_count": 1,
+          "remaining": 1,
+          "state": "退款待回执",
+          "tickets": 1
+        },
+        "controls": [
+          "重投退款事件"
+        ],
+        "disabled": [
+          "取消并观察回执丢失",
+          "并发购票",
+          "支付票款"
+        ]
+      },
+      {
+        "id": 5,
+        "role": "票务运营",
+        "view": "最后一张票",
+        "state": "已确认退款",
+        "db": {
+          "checkpoint": "settled",
+          "deliveries": 2,
+          "event_id": "refund-T1",
+          "paid_cents": 3600,
+          "receipt_cents": 3600,
+          "refund_cents": 7200,
+          "refund_count": 2,
+          "remaining": 1,
+          "state": "已确认退款",
+          "tickets": 1
+        },
+        "controls": [],
+        "disabled": [
+          "取消并观察回执丢失",
+          "并发购票",
+          "支付票款",
+          "重投退款事件"
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "key": "ticket-redelivery",
+        "step": 1,
+        "from": 1,
+        "to": 2,
+        "role": "票务运营",
+        "action": "并发购票",
+        "status": "201,409",
+        "source": "最后一张票",
+        "target": "最后一张票"
+      },
+      {
+        "key": "ticket-redelivery",
+        "step": 2,
+        "from": 2,
+        "to": 3,
+        "role": "票务运营",
+        "action": "支付票款",
+        "status": 200,
+        "source": "最后一张票",
+        "target": "最后一张票"
+      },
+      {
+        "key": "ticket-redelivery",
+        "step": 3,
+        "from": 3,
+        "to": 4,
+        "role": "票务运营",
+        "action": "取消并观察回执丢失",
+        "status": 202,
+        "source": "最后一张票",
+        "target": "最后一张票"
+      },
+      {
+        "key": "ticket-redelivery",
+        "step": 4,
+        "from": 4,
+        "to": 5,
+        "role": "票务运营",
+        "action": "重投退款事件",
+        "status": 202,
+        "source": "最后一张票",
+        "target": "最后一张票"
+      },
+      {
+        "key": "ticket-overlap",
+        "step": 1,
+        "from": 1,
+        "to": 2,
+        "role": "票务运营",
+        "action": "并发购票",
+        "status": "409,201",
+        "source": "最后一张票",
+        "target": "最后一张票"
+      }
+    ],
+    "findings": [
+      {
+        "kind": "结果分叉",
+        "question": "同一可见前置条件下出现不同结果，是否还有隐藏条件、并发或同步延迟？",
+        "refs": [
+          {
+            "key": "ticket-redelivery",
+            "step": 1
+          },
+          {
+            "key": "ticket-overlap",
+            "step": 1
+          }
+        ]
+      }
+    ],
+    "missing": [
+      {
+        "id": 1,
+        "view": "最后一张票",
+        "state": "待购票",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "before",
+        "action": "取消并观察回执丢失",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 1,
+        "view": "最后一张票",
+        "state": "待购票",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "before",
+        "action": "支付票款",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 1,
+        "view": "最后一张票",
+        "state": "待购票",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "before",
+        "action": "重投退款事件",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 2,
+        "view": "最后一张票",
+        "state": "待支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "after",
+        "action": "取消并观察回执丢失",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 2,
+        "view": "最后一张票",
+        "state": "待支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "after",
+        "action": "并发购票",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 2,
+        "view": "最后一张票",
+        "state": "待支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 1,
+        "phase": "after",
+        "action": "重投退款事件",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 3,
+        "view": "最后一张票",
+        "state": "已支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 2,
+        "phase": "after",
+        "action": "并发购票",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 3,
+        "view": "最后一张票",
+        "state": "已支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 2,
+        "phase": "after",
+        "action": "支付票款",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 3,
+        "view": "最后一张票",
+        "state": "已支付",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 2,
+        "phase": "after",
+        "action": "重投退款事件",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 4,
+        "view": "最后一张票",
+        "state": "退款待回执",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 3,
+        "phase": "after",
+        "action": "取消并观察回执丢失",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 4,
+        "view": "最后一张票",
+        "state": "退款待回执",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 3,
+        "phase": "after",
+        "action": "并发购票",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 4,
+        "view": "最后一张票",
+        "state": "退款待回执",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 3,
+        "phase": "after",
+        "action": "支付票款",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 5,
+        "view": "最后一张票",
+        "state": "已确认退款",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 4,
+        "phase": "after",
+        "action": "取消并观察回执丢失",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 5,
+        "view": "最后一张票",
+        "state": "已确认退款",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 4,
+        "phase": "after",
+        "action": "并发购票",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 5,
+        "view": "最后一张票",
+        "state": "已确认退款",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 4,
+        "phase": "after",
+        "action": "支付票款",
+        "reason": "控件禁用"
+      },
+      {
+        "id": 5,
+        "view": "最后一张票",
+        "state": "已确认退款",
+        "role": "票务运营",
+        "key": "ticket-redelivery",
+        "step": 4,
+        "phase": "after",
+        "action": "重投退款事件",
+        "reason": "控件禁用"
+      }
+    ],
+    "views": [
+      "最后一张票"
+    ]
+  },
+  "version": "85e96a931ea10bfb",
+  "traces": [
+    {
+      "key": "ticket-redelivery",
+      "title": "丢失回执后重投退款事件",
+      "steps": [
+        {
+          "role": "票务运营",
+          "action": "并发购票",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待购票",
+            "state": "待购票",
+            "build": "observed",
+            "checkpoint": "open",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "open",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 1,
+            "state": "待购票",
+            "tickets": 0
+          },
+          "controls": [
+            "并发购票"
+          ],
+          "disabled": [
+            "支付票款",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/tickets",
+              "http": 201,
+              "build": "observed",
+              "request_id": "buy-A",
+              "result": "accepted",
+              "ticket_id": "T1"
+            },
+            {
+              "path": "/tickets",
+              "http": 409,
+              "build": "observed",
+              "request_id": "buy-B",
+              "result": "sold_out",
+              "ticket_id": ""
+            }
+          ],
+          "api": {
+            "successes": 1,
+            "statuses": "201,409",
+            "overlap_us": 76277
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "支付票款"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "sold",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 317836,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 240479,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 318843,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 241559,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 并发购票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.overlap_us"
+          ],
+          "changes": [
+            "checkpoint",
+            "remaining",
+            "state",
+            "tickets"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "sold",
+            "overlap_us": 76277,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "支付票款",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "controls": [
+            "支付票款"
+          ],
+          "disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/pay",
+              "http": 200,
+              "build": "observed",
+              "paid_cents": 3600,
+              "result": "paid",
+              "ticket_id": "T1"
+            }
+          ],
+          "api": {
+            "http": 200,
+            "build": "observed",
+            "paid_cents": 3600,
+            "result": "paid",
+            "ticket_id": "T1"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "paid",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "已支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "取消并观察回执丢失"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "paid",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 317836,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 240479,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 318843,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 241559,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 支付票款",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.ticket_id",
+            "api.paid_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "paid_cents",
+            "state"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "paid",
+            "overlap_us": 76277,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "取消并观察回执丢失",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "paid",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "已支付",
+            "tickets": 1
+          },
+          "controls": [
+            "取消并观察回执丢失"
+          ],
+          "disabled": [
+            "并发购票",
+            "支付票款",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/cancel",
+              "http": 202,
+              "amount_cents": 3600,
+              "build": "observed",
+              "event_id": "refund-T1",
+              "result": "enqueued"
+            }
+          ],
+          "api": {
+            "http": 202,
+            "amount_cents": 3600,
+            "build": "observed",
+            "event_id": "refund-T1",
+            "result": "enqueued"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "退款待回执",
+            "state": "退款待回执",
+            "build": "observed",
+            "checkpoint": "retry_pending",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "retry_pending",
+            "deliveries": 1,
+            "event_id": "refund-T1",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 3600,
+            "refund_count": 1,
+            "remaining": 1,
+            "state": "退款待回执",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "退款待回执",
+            "state": "退款待回执",
+            "build": "observed",
+            "checkpoint": "retry_pending",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "重投退款事件"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "取消并观察回执丢失"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "retry_pending",
+            "event_id": "refund-T1",
+            "requests": [
+              {
+                "end_us": 317836,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 240479,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 318843,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 241559,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [
+              {
+                "amount_cents": 3600,
+                "attempt": 1,
+                "event_id": "refund-T1",
+                "outcome": "lost_ack"
+              }
+            ],
+            "refund_entries": [
+              {
+                "amount_cents": 3600,
+                "entry_id": 1,
+                "event_id": "refund-T1"
+              }
+            ]
+          },
+          "title": "票务运营 · 取消并观察回执丢失",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.event_id",
+            "api.amount_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "deliveries",
+            "event_id",
+            "refund_cents",
+            "refund_count",
+            "remaining",
+            "state"
+          ],
+          "consistency": {
+            "status": "insufficient",
+            "reasons": [
+              "已观察同一事件记账及回执丢失；尚未取得重投后的最终回执，不能判定最终一致。"
+            ],
+            "phase": "retry_pending",
+            "overlap_us": 76277,
+            "event_id": "refund-T1",
+            "duplicate_refund": false,
+            "refund_count": 1,
+            "refund_cents": 3600,
+            "receipt_cents": 0,
+            "ack": "lost_ack"
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "重投退款事件",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "退款待回执",
+            "state": "退款待回执",
+            "build": "observed",
+            "checkpoint": "retry_pending",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "retry_pending",
+            "deliveries": 1,
+            "event_id": "refund-T1",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 3600,
+            "refund_count": 1,
+            "remaining": 1,
+            "state": "退款待回执",
+            "tickets": 1
+          },
+          "controls": [
+            "重投退款事件"
+          ],
+          "disabled": [
+            "并发购票",
+            "支付票款",
+            "取消并观察回执丢失"
+          ],
+          "requests": [
+            {
+              "path": "/retry",
+              "http": 202,
+              "amount_cents": 3600,
+              "build": "observed",
+              "event_id": "refund-T1",
+              "result": "redelivered"
+            }
+          ],
+          "api": {
+            "http": 202,
+            "amount_cents": 3600,
+            "build": "observed",
+            "event_id": "refund-T1",
+            "result": "redelivered"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "已确认退款",
+            "state": "已确认退款",
+            "build": "observed",
+            "checkpoint": "settled",
+            "paid_cents": 3600,
+            "receipt_cents": 3600
+          },
+          "db": {
+            "checkpoint": "settled",
+            "deliveries": 2,
+            "event_id": "refund-T1",
+            "paid_cents": 3600,
+            "receipt_cents": 3600,
+            "refund_cents": 7200,
+            "refund_count": 2,
+            "remaining": 1,
+            "state": "已确认退款",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "已确认退款",
+            "state": "已确认退款",
+            "build": "observed",
+            "checkpoint": "settled",
+            "paid_cents": 3600,
+            "receipt_cents": 3600
+          },
+          "next_controls": [],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "settled",
+            "event_id": "refund-T1",
+            "requests": [
+              {
+                "end_us": 317836,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 240479,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 318843,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 241559,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [
+              {
+                "amount_cents": 3600,
+                "attempt": 1,
+                "event_id": "refund-T1",
+                "outcome": "lost_ack"
+              },
+              {
+                "amount_cents": 3600,
+                "attempt": 2,
+                "event_id": "refund-T1",
+                "outcome": "acknowledged"
+              }
+            ],
+            "refund_entries": [
+              {
+                "amount_cents": 3600,
+                "entry_id": 1,
+                "event_id": "refund-T1"
+              },
+              {
+                "amount_cents": 3600,
+                "entry_id": 2,
+                "event_id": "refund-T1"
+              }
+            ]
+          },
+          "title": "票务运营 · 重投退款事件",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.event_id",
+            "api.amount_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "deliveries",
+            "receipt_cents",
+            "refund_cents",
+            "refund_count",
+            "state"
+          ],
+          "consistency": {
+            "status": "conflict",
+            "reasons": [
+              "同一退款事件出现多条等于派发全额的独立流水；应由业务方确认是否允许重复入账。",
+              "同一事件的派发金额、投递记录金额或实际入账合计不一致。",
+              "已确认阶段的页面、刷新回执或持久化回执金额与独立退款流水不一致。"
+            ],
+            "phase": "settled",
+            "overlap_us": 76277,
+            "event_id": "refund-T1",
+            "duplicate_refund": true,
+            "refund_count": 2,
+            "refund_cents": 7200,
+            "receipt_cents": 3600,
+            "ack": "acknowledged"
+          }
+        }
+      ],
+      "point": 1,
+      "assessment": {
+        "classification": "conflict",
+        "facts": [
+          "flow-1-ticket-redelivery/1/api",
+          "flow-1-ticket-redelivery/1/ui",
+          "flow-1-ticket-redelivery/1/db",
+          "flow-1-ticket-redelivery/1/reload",
+          "flow-1-ticket-redelivery/2/api",
+          "flow-1-ticket-redelivery/2/ui",
+          "flow-1-ticket-redelivery/2/db",
+          "flow-1-ticket-redelivery/2/reload",
+          "flow-1-ticket-redelivery/3/api",
+          "flow-1-ticket-redelivery/3/ui",
+          "flow-1-ticket-redelivery/3/db",
+          "flow-1-ticket-redelivery/3/reload",
+          "flow-1-ticket-redelivery/4/api",
+          "flow-1-ticket-redelivery/4/ui",
+          "flow-1-ticket-redelivery/4/db",
+          "flow-1-ticket-redelivery/4/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [
+          {
+            "signal": "step4.settled_refund_cents",
+            "refs": [
+              "flow-1-ticket-redelivery/4/ui",
+              "flow-1-ticket-redelivery/4/db",
+              "flow-1-ticket-redelivery/4/reload"
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "同一事件重投后，独立支付流水与公开回执应按什么业务口径核对？允许分笔退款吗？",
+        "risk": "票务运营 · 重投退款事件 涉及事件标识、余票、回执金额（分）、实际退款合计（分）、投递次数、支付金额（分）、检查点、票数、退款流水笔数，可能发生跨模块状态不一致。",
+        "counterexample": "同一退款事件出现多条等于派发全额的独立流水；应由业务方确认是否允许重复入账。 同一事件的派发金额、投递记录金额或实际入账合计不一致。 已确认阶段的页面、刷新回执或持久化回执金额与独立退款流水不一致。",
+        "verification": "票务运营 · 并发购票 → 票务运营 · 支付票款 → 票务运营 · 取消并观察回执丢失 → 票务运营 · 重投退款事件，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "ticket-overlap",
+      "title": "最后一张票的两个同时请求",
+      "steps": [
+        {
+          "role": "票务运营",
+          "action": "并发购票",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待购票",
+            "state": "待购票",
+            "build": "observed",
+            "checkpoint": "open",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "open",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 1,
+            "state": "待购票",
+            "tickets": 0
+          },
+          "controls": [
+            "并发购票"
+          ],
+          "disabled": [
+            "支付票款",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/tickets",
+              "http": 201,
+              "build": "observed",
+              "request_id": "buy-B",
+              "result": "accepted",
+              "ticket_id": "T1"
+            },
+            {
+              "path": "/tickets",
+              "http": 409,
+              "build": "observed",
+              "request_id": "buy-A",
+              "result": "sold_out",
+              "ticket_id": ""
+            }
+          ],
+          "api": {
+            "successes": 1,
+            "statuses": "409,201",
+            "overlap_us": 75872
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "支付票款"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "sold",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 238183,
+                "http": 409,
+                "request_id": "buy-A",
+                "result": "sold_out",
+                "start_us": 160948,
+                "ticket_id": ""
+              },
+              {
+                "end_us": 237058,
+                "http": 201,
+                "request_id": "buy-B",
+                "result": "accepted",
+                "start_us": 161186,
+                "ticket_id": "T1"
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 并发购票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.overlap_us"
+          ],
+          "changes": [
+            "checkpoint",
+            "remaining",
+            "state",
+            "tickets"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "sold",
+            "overlap_us": 75872,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        }
+      ],
+      "point": 2,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-ticket-overlap/1/api",
+          "flow-1-ticket-overlap/1/ui",
+          "flow-1-ticket-overlap/1/db",
+          "flow-1-ticket-overlap/1/reload"
+        ],
+        "corroborated": [
+          "step1.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "flow",
+            "question": "前一步操作、重载后的状态和用户看到的结果是否一致？"
+          },
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "两个服务端请求区间重叠时，各个请求结果和已售票数应满足什么约束？",
+        "risk": "票务运营 · 并发购票 涉及余票、检查点、票数，可能发生跨模块状态不一致。",
+        "counterexample": "同批响应的成功数与持久化票数不同，或只看到客户端同时发送而没有服务端重叠。",
+        "verification": "票务运营 · 并发购票，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "ticket-paid",
+      "title": "购票成功后付款",
+      "steps": [
+        {
+          "role": "票务运营",
+          "action": "并发购票",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待购票",
+            "state": "待购票",
+            "build": "observed",
+            "checkpoint": "open",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "open",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 1,
+            "state": "待购票",
+            "tickets": 0
+          },
+          "controls": [
+            "并发购票"
+          ],
+          "disabled": [
+            "支付票款",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/tickets",
+              "http": 201,
+              "build": "observed",
+              "request_id": "buy-A",
+              "result": "accepted",
+              "ticket_id": "T1"
+            },
+            {
+              "path": "/tickets",
+              "http": 409,
+              "build": "observed",
+              "request_id": "buy-B",
+              "result": "sold_out",
+              "ticket_id": ""
+            }
+          ],
+          "api": {
+            "successes": 1,
+            "statuses": "201,409",
+            "overlap_us": 77022
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "支付票款"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "sold",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 231303,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 153816,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 233456,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 154281,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 并发购票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.overlap_us"
+          ],
+          "changes": [
+            "checkpoint",
+            "remaining",
+            "state",
+            "tickets"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "sold",
+            "overlap_us": 77022,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "支付票款",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "controls": [
+            "支付票款"
+          ],
+          "disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/pay",
+              "http": 200,
+              "build": "observed",
+              "paid_cents": 3600,
+              "result": "paid",
+              "ticket_id": "T1"
+            }
+          ],
+          "api": {
+            "http": 200,
+            "build": "observed",
+            "paid_cents": 3600,
+            "result": "paid",
+            "ticket_id": "T1"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "paid",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "已支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "取消并观察回执丢失"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "paid",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 231303,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 153816,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 233456,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 154281,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 支付票款",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.ticket_id",
+            "api.paid_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "paid_cents",
+            "state"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "paid",
+            "overlap_us": 77022,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        }
+      ],
+      "point": 3,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-ticket-paid/1/api",
+          "flow-1-ticket-paid/1/ui",
+          "flow-1-ticket-paid/1/db",
+          "flow-1-ticket-paid/1/reload",
+          "flow-1-ticket-paid/2/api",
+          "flow-1-ticket-paid/2/ui",
+          "flow-1-ticket-paid/2/db",
+          "flow-1-ticket-paid/2/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "支付确认对应哪张票？支付回执与独立支付记录应如何核对？",
+        "risk": "票务运营 · 支付票款 涉及余票、支付金额（分）、检查点、票数，可能发生跨模块状态不一致。",
+        "counterexample": "页面显示支付成功，但找不到该票的支付记录。",
+        "verification": "票务运营 · 并发购票 → 票务运营 · 支付票款，逐步核对接口、可见状态与读库结果。"
+      }
+    },
+    {
+      "key": "ticket-lost-ack",
+      "title": "已记账、回执未到达",
+      "steps": [
+        {
+          "role": "票务运营",
+          "action": "并发购票",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待购票",
+            "state": "待购票",
+            "build": "observed",
+            "checkpoint": "open",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "open",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 1,
+            "state": "待购票",
+            "tickets": 0
+          },
+          "controls": [
+            "并发购票"
+          ],
+          "disabled": [
+            "支付票款",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/tickets",
+              "http": 201,
+              "build": "observed",
+              "request_id": "buy-A",
+              "result": "accepted",
+              "ticket_id": "T1"
+            },
+            {
+              "path": "/tickets",
+              "http": 409,
+              "build": "observed",
+              "request_id": "buy-B",
+              "result": "sold_out",
+              "ticket_id": ""
+            }
+          ],
+          "api": {
+            "successes": 1,
+            "statuses": "201,409",
+            "overlap_us": 75869
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "支付票款"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "sold",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 224530,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 148145,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 225577,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 148661,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 并发购票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.overlap_us"
+          ],
+          "changes": [
+            "checkpoint",
+            "remaining",
+            "state",
+            "tickets"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "sold",
+            "overlap_us": 75869,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "支付票款",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "待支付",
+            "state": "待支付",
+            "build": "observed",
+            "checkpoint": "sold",
+            "paid_cents": 0,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "sold",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 0,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "待支付",
+            "tickets": 1
+          },
+          "controls": [
+            "支付票款"
+          ],
+          "disabled": [
+            "并发购票",
+            "取消并观察回执丢失",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/pay",
+              "http": 200,
+              "build": "observed",
+              "paid_cents": 3600,
+              "result": "paid",
+              "ticket_id": "T1"
+            }
+          ],
+          "api": {
+            "http": 200,
+            "build": "observed",
+            "paid_cents": 3600,
+            "result": "paid",
+            "ticket_id": "T1"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "paid",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "已支付",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "取消并观察回执丢失"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "重投退款事件"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "paid",
+            "event_id": "",
+            "requests": [
+              {
+                "end_us": 224530,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 148145,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 225577,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 148661,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [],
+            "refund_entries": []
+          },
+          "title": "票务运营 · 支付票款",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.ticket_id",
+            "api.paid_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "paid_cents",
+            "state"
+          ],
+          "consistency": {
+            "status": "observed",
+            "reasons": [],
+            "phase": "paid",
+            "overlap_us": 75869,
+            "event_id": null,
+            "duplicate_refund": null,
+            "refund_count": 0,
+            "refund_cents": 0,
+            "receipt_cents": 0,
+            "ack": null
+          }
+        },
+        {
+          "role": "票务运营",
+          "action": "取消并观察回执丢失",
+          "before_ui": {
+            "view": "最后一张票",
+            "text": "已支付",
+            "state": "已支付",
+            "build": "observed",
+            "checkpoint": "paid",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "before": {
+            "checkpoint": "paid",
+            "deliveries": 0,
+            "event_id": "",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 0,
+            "refund_count": 0,
+            "remaining": 0,
+            "state": "已支付",
+            "tickets": 1
+          },
+          "controls": [
+            "取消并观察回执丢失"
+          ],
+          "disabled": [
+            "并发购票",
+            "支付票款",
+            "重投退款事件"
+          ],
+          "requests": [
+            {
+              "path": "/cancel",
+              "http": 202,
+              "amount_cents": 3600,
+              "build": "observed",
+              "event_id": "refund-T1",
+              "result": "enqueued"
+            }
+          ],
+          "api": {
+            "http": 202,
+            "amount_cents": 3600,
+            "build": "observed",
+            "event_id": "refund-T1",
+            "result": "enqueued"
+          },
+          "ui": {
+            "view": "最后一张票",
+            "text": "退款待回执",
+            "state": "退款待回执",
+            "build": "observed",
+            "checkpoint": "retry_pending",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "db": {
+            "checkpoint": "retry_pending",
+            "deliveries": 1,
+            "event_id": "refund-T1",
+            "paid_cents": 3600,
+            "receipt_cents": 0,
+            "refund_cents": 3600,
+            "refund_count": 1,
+            "remaining": 1,
+            "state": "退款待回执",
+            "tickets": 1
+          },
+          "reload": {
+            "view": "最后一张票",
+            "text": "退款待回执",
+            "state": "退款待回执",
+            "build": "observed",
+            "checkpoint": "retry_pending",
+            "paid_cents": 3600,
+            "receipt_cents": 0
+          },
+          "next_controls": [
+            "重投退款事件"
+          ],
+          "next_disabled": [
+            "并发购票",
+            "支付票款",
+            "取消并观察回执丢失"
+          ],
+          "checkpoint": {
+            "complete": true,
+            "build": "observed",
+            "phase": "retry_pending",
+            "event_id": "refund-T1",
+            "requests": [
+              {
+                "end_us": 224530,
+                "http": 201,
+                "request_id": "buy-A",
+                "result": "accepted",
+                "start_us": 148145,
+                "ticket_id": "T1"
+              },
+              {
+                "end_us": 225577,
+                "http": 409,
+                "request_id": "buy-B",
+                "result": "sold_out",
+                "start_us": 148661,
+                "ticket_id": ""
+              }
+            ],
+            "deliveries": [
+              {
+                "amount_cents": 3600,
+                "attempt": 1,
+                "event_id": "refund-T1",
+                "outcome": "lost_ack"
+              }
+            ],
+            "refund_entries": [
+              {
+                "amount_cents": 3600,
+                "entry_id": 1,
+                "event_id": "refund-T1"
+              }
+            ]
+          },
+          "title": "票务运营 · 取消并观察回执丢失",
+          "fields": [
+            "api.http",
+            "ui.state",
+            "ui.text",
+            "db.state",
+            "db.remaining",
+            "db.tickets",
+            "db.paid_cents",
+            "db.refund_count",
+            "db.refund_cents",
+            "db.receipt_cents",
+            "db.deliveries",
+            "db.event_id",
+            "db.checkpoint",
+            "ui.paid_cents",
+            "ui.receipt_cents",
+            "reload.paid_cents",
+            "reload.receipt_cents",
+            "api.result",
+            "api.event_id",
+            "api.amount_cents"
+          ],
+          "changes": [
+            "checkpoint",
+            "deliveries",
+            "event_id",
+            "refund_cents",
+            "refund_count",
+            "remaining",
+            "state"
+          ],
+          "consistency": {
+            "status": "insufficient",
+            "reasons": [
+              "已观察同一事件记账及回执丢失；尚未取得重投后的最终回执，不能判定最终一致。"
+            ],
+            "phase": "retry_pending",
+            "overlap_us": 75869,
+            "event_id": "refund-T1",
+            "duplicate_refund": false,
+            "refund_count": 1,
+            "refund_cents": 3600,
+            "receipt_cents": 0,
+            "ack": "lost_ack"
+          }
+        }
+      ],
+      "point": 4,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-ticket-lost-ack/1/api",
+          "flow-1-ticket-lost-ack/1/ui",
+          "flow-1-ticket-lost-ack/1/db",
+          "flow-1-ticket-lost-ack/1/reload",
+          "flow-1-ticket-lost-ack/2/api",
+          "flow-1-ticket-lost-ack/2/ui",
+          "flow-1-ticket-lost-ack/2/db",
+          "flow-1-ticket-lost-ack/2/reload",
+          "flow-1-ticket-lost-ack/3/api",
+          "flow-1-ticket-lost-ack/3/ui",
+          "flow-1-ticket-lost-ack/3/db",
+          "flow-1-ticket-lost-ack/3/reload"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "error",
+            "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "还缺哪个独立来源或后续检查点，才能区分尚未完成、回执丢失和未记账？",
+        "risk": "票务运营 · 取消并观察回执丢失 涉及事件标识、余票、实际退款合计（分）、投递次数、支付金额（分）、检查点、票数、退款流水笔数，可能发生跨模块状态不一致。",
+        "counterexample": "已观察同一事件记账及回执丢失；尚未取得重投后的最终回执，不能判定最终一致。",
+        "verification": "票务运营 · 并发购票 → 票务运营 · 支付票款 → 票务运营 · 取消并观察回执丢失，逐步核对接口、可见状态与读库结果。"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "ref": "crossmodule/fixture.py",
+      "note": "隔离票务应用的事务、事件投递与退款流水实现；仅供定位，不能替代独立业务规则。"
+    }
+  ],
+  "model": {
+    "edges": [
+      {
+        "ref": "ticket-redelivery/1",
+        "from": "待购票",
+        "action": "并发购票",
+        "role": "票务运营",
+        "to": "待支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "remaining",
+          "state",
+          "tickets"
+        ],
+        "status": "201,409"
+      },
+      {
+        "ref": "ticket-redelivery/2",
+        "from": "待支付",
+        "action": "支付票款",
+        "role": "票务运营",
+        "to": "已支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "paid_cents",
+          "state"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "ticket-redelivery/3",
+        "from": "已支付",
+        "action": "取消并观察回执丢失",
+        "role": "票务运营",
+        "to": "退款待回执",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "deliveries",
+          "event_id",
+          "refund_cents",
+          "refund_count",
+          "remaining",
+          "state"
+        ],
+        "status": 202
+      },
+      {
+        "ref": "ticket-redelivery/4",
+        "from": "退款待回执",
+        "action": "重投退款事件",
+        "role": "票务运营",
+        "to": "已确认退款",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "deliveries",
+          "receipt_cents",
+          "refund_cents",
+          "refund_count",
+          "state"
+        ],
+        "status": 202
+      },
+      {
+        "ref": "ticket-overlap/1",
+        "from": "待购票",
+        "action": "并发购票",
+        "role": "票务运营",
+        "to": "待支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "remaining",
+          "state",
+          "tickets"
+        ],
+        "status": "409,201"
+      },
+      {
+        "ref": "ticket-paid/1",
+        "from": "待购票",
+        "action": "并发购票",
+        "role": "票务运营",
+        "to": "待支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "remaining",
+          "state",
+          "tickets"
+        ],
+        "status": "201,409"
+      },
+      {
+        "ref": "ticket-paid/2",
+        "from": "待支付",
+        "action": "支付票款",
+        "role": "票务运营",
+        "to": "已支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "paid_cents",
+          "state"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "ticket-lost-ack/1",
+        "from": "待购票",
+        "action": "并发购票",
+        "role": "票务运营",
+        "to": "待支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "remaining",
+          "state",
+          "tickets"
+        ],
+        "status": "201,409"
+      },
+      {
+        "ref": "ticket-lost-ack/2",
+        "from": "待支付",
+        "action": "支付票款",
+        "role": "票务运营",
+        "to": "已支付",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "paid_cents",
+          "state"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "ticket-lost-ack/3",
+        "from": "已支付",
+        "action": "取消并观察回执丢失",
+        "role": "票务运营",
+        "to": "退款待回执",
+        "outage": false,
+        "changed": [
+          "checkpoint",
+          "deliveries",
+          "event_id",
+          "refund_cents",
+          "refund_count",
+          "remaining",
+          "state"
+        ],
+        "status": 202
+      }
+    ],
+    "questions": [
+      {
+        "action": "并发购票",
+        "refs": [
+          "ticket-redelivery/1",
+          "ticket-overlap/1",
+          "ticket-paid/1",
+          "ticket-lost-ack/1"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "支付票款",
+        "refs": [
+          "ticket-redelivery/2",
+          "ticket-paid/2",
+          "ticket-lost-ack/2"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "取消并观察回执丢失",
+        "refs": [
+          "ticket-redelivery/3",
+          "ticket-lost-ack/3"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "重投退款事件",
+        "refs": [
+          "ticket-redelivery/4"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      }
+    ]
+  },
+  "published_at": null,
+  "plan_id": null,
+  "fields": {
+    "api.http": "接口 · HTTP",
+    "api.statuses": "接口 · 响应码组合",
+    "api.state": "接口 · 状态",
+    "api.successes": "接口 · 成功数",
+    "ui.state": "页面 · 状态",
+    "ui.text": "页面 · 可见文本",
+    "db.state": "数据库 · 状态",
+    "db.stock": "数据库 · 库存",
+    "db.orders": "数据库 · 订单数",
+    "db.paid": "数据库 · 实付分",
+    "db.refunds": "数据库 · 退款笔数",
+    "db.refunded": "数据库 · 退款分",
+    "db.net": "数据库 · 净收分",
+    "db.remaining": "数据库 · 余票",
+    "db.tickets": "数据库 · 票数",
+    "db.paid_cents": "数据库 · 支付金额（分）",
+    "db.refund_count": "数据库 · 退款流水笔数",
+    "db.refund_cents": "数据库 · 实际退款合计（分）",
+    "db.receipt_cents": "数据库 · 回执金额（分）",
+    "db.deliveries": "数据库 · 投递次数",
+    "db.event_id": "数据库 · 事件标识",
+    "db.checkpoint": "数据库 · 检查点",
+    "ui.paid_cents": "页面 · 支付金额（分）",
+    "ui.receipt_cents": "页面 · 回执金额（分）",
+    "reload.paid_cents": "刷新后 · 支付金额（分）",
+    "reload.receipt_cents": "刷新后 · 回执金额（分）",
+    "api.overlap_us": "接口 · 服务端处理重叠（微秒）",
+    "api.result": "接口 · 响应结果",
+    "api.ticket_id": "接口 · 票号",
+    "api.event_id": "接口 · 事件标识",
+    "api.paid_cents": "接口 · 支付金额（分）",
+    "api.amount_cents": "接口 · 派发金额（分）"
+  },
+  "numeric": [
+    "api.http",
+    "api.successes",
+    "db.stock",
+    "db.orders",
+    "db.paid",
+    "db.refunds",
+    "db.refunded",
+    "db.net",
+    "db.remaining",
+    "db.tickets",
+    "db.paid_cents",
+    "db.refund_count",
+    "db.refund_cents",
+    "db.receipt_cents",
+    "db.deliveries",
+    "ui.paid_cents",
+    "ui.receipt_cents",
+    "reload.paid_cents",
+    "reload.receipt_cents",
+    "api.overlap_us",
+    "api.paid_cents",
+    "api.amount_cents"
+  ],
+  "mutants": {
+    "stock": "取消后库存未恢复",
+    "double": "重复退款",
+    "lost": "接口成功但事务未写入",
+    "projection": "页面已取消但订单未更新",
+    "oversell": "并发超卖"
+  },
+  "campaign": null,
+  "history": []
+}

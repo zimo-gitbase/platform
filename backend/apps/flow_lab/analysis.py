@@ -3,27 +3,36 @@ from collections import defaultdict
 import json
 
 from .probe import LABEL, ROLES
+from .crossmodule import evidence
 
 NAMES = {"state":"状态", "stock":"库存", "orders":"订单数", "paid":"实付分", "refunds":"退款笔数",
-         "refunded":"退款分", "net":"净收分", "http":"HTTP", "statuses":"响应码组合", "successes":"成功数", "text":"可见文本"}
-LAYERS = {"api":"接口", "ui":"页面", "db":"数据库"}
+         "refunded":"退款分", "net":"净收分", "http":"HTTP", "statuses":"响应码组合", "successes":"成功数", "text":"可见文本",
+         "remaining":"余票", "tickets":"票数", "paid_cents":"支付金额（分）", "refund_count":"退款流水笔数",
+         "refund_cents":"实际退款合计（分）", "receipt_cents":"回执金额（分）", "deliveries":"投递次数",
+         "event_id":"事件标识", "checkpoint":"检查点", "overlap_us":"服务端处理重叠（微秒）",
+         "result":"响应结果", "ticket_id":"票号", "amount_cents":"派发金额（分）"}
+LAYERS = {"api":"接口", "ui":"页面", "db":"数据库", "reload":"刷新后"}
 FIELD_TYPES = {"api.http":int, "api.statuses":str, "api.state":str, "api.successes":int,
                "ui.state":str, "ui.text":str, "db.state":str,
-               **{"db."+k:int for k in ("stock", "orders", "paid", "refunds", "refunded", "net")}}
+               **{"db."+k:int for k in ("stock", "orders", "paid", "refunds", "refunded", "net")},
+               **{"db."+k:int for k in evidence.DB_COUNTS}, "db.event_id":str, "db.checkpoint":str,
+               **{layer+"."+k:int for layer in ("ui","reload") for k in ("paid_cents","receipt_cents")},
+               "api.overlap_us":int, "api.result":str, "api.ticket_id":str, "api.event_id":str,
+               "api.paid_cents":int, "api.amount_cents":int}
 
 
 def title(step):
     action = LABEL.get(step["action"], step["action"])
     role = ROLES.get(step["role"], step["role"])
-    return f"{role} · {action}" + ("（退款服务不可用）" if step.get("outage") else "")
+    return f"{role} · {action}" + ("（退款服务不可用）" if step.get("outage") and "checkpoint" not in step else "")
 
 
 def fields(step):
-    return [key for key in FIELD_TYPES if key.split(".")[1] in step.get(key.split(".")[0],{})]
+    return [key for key,typ in FIELD_TYPES.items() if type(step.get(key.split(".")[0],{}).get(key.split(".")[1])) is typ]
 
 
 def diff(step):
-    return [k for k,v in step.get("db",{}).items() if k in step["before"] and step["before"][k] != v]
+    return [k for k,v in step.get("db",{}).items() if k in step.get("before",{}) and step["before"][k] != v]
 
 
 def propose(trace):
@@ -33,7 +42,22 @@ def propose(trace):
     changed = sorted({NAMES.get(x, x) for s in steps for x in diff(s) if x != "state"})
     impact = "、".join(changed) or "关联数据"
     last = steps[-1]
-    if last.get("storage")=="unobserved":
+    if "checkpoint" in last:
+        observed = evidence.summarize(last)
+        reasons = " ".join(observed["reasons"])
+        if observed["status"] == "insufficient":
+            question = "还缺哪个独立来源或后续检查点，才能区分尚未完成、回执丢失和未记账？"
+            counter = reasons
+        elif observed["phase"] == "settled":
+            question = "同一事件重投后，独立支付流水与公开回执应按什么业务口径核对？允许分笔退款吗？"
+            counter = reasons or "应尝试寻找重复入账、流水遗漏或回执金额不同的对照轨迹。"
+        elif observed["phase"] == "sold":
+            question = "两个服务端请求区间重叠时，各个请求结果和已售票数应满足什么约束？"
+            counter = "同批响应的成功数与持久化票数不同，或只看到客户端同时发送而没有服务端重叠。"
+        else:
+            question = "支付确认对应哪张票？支付回执与独立支付记录应如何核对？"
+            counter = "页面显示支付成功，但找不到该票的支付记录。"
+    elif last.get("storage")=="unobserved":
         question = f"{trigger} 后页面和接口是否表达同一结果？持久化状态仍需独立核查。"
         counter = "接口与页面的提示相同，但后续读取不能复现该状态。"
     elif ("choice" in trace and last["api"].get("http")==201
@@ -116,6 +140,7 @@ def observations(trace, prefix, sources=()):
                          "note":"实际输入 " + json.dumps(step["inputs"],ensure_ascii=False)[:950]})
         facet = ("concurrency" if "successes" in step["api"] else "permission" if step["role"] == "guest"
                  else "error" if step.get("outage") or step["api"].get("http", 0) >= 400 else "flow")
+        summary = evidence.summarize(step) if "checkpoint" in step else None
         for group, kind in (("api","api"),("ui","ui"),("db","data"),("log","log"),("reload","ui")):
             if group not in step:
                 continue
@@ -123,8 +148,23 @@ def observations(trace, prefix, sources=()):
             label = {"reload":"刷新后", "log":"事件记录"}.get(group,"")
             row = {"ref":f"{prefix}/{i}/{group}", "kind":kind, "facet":"data" if group == "db" else facet,
                    "note":f"第 {i} 步 {title(step)} · {label}" + json.dumps(payload, ensure_ascii=False)[:950]}
-            if "state" in payload:
+            if summary and summary["status"] == "insufficient":
+                row["note"] += "；证据边界：" + " ".join(summary["reasons"])[:190]
+            elif (summary and summary["phase"] == "settled" and group in ("ui", "reload", "db")):
+                # Compare *actual* receipt projections to the independent journal, not to an inferred rule.
+                amount = summary["refund_cents"] if group == "db" else payload["receipt_cents"]
+                row.update(signal=f"step{i}.settled_refund_cents", value=amount)
+            elif "state" in payload:
                 row.update(signal=f"step{i}.state", value=payload["state"])
+            if summary and summary["phase"] in evidence.PHASES:
+                if group == "db" and summary["event_id"]:
+                    cp = step["checkpoint"]
+                    row["note"] += "；同一事件的投递与独立账本 " + json.dumps(
+                        {k:cp[k] for k in ("event_id", "deliveries", "refund_entries")}, ensure_ascii=False)
+                if group == "api" and summary["phase"] == "sold":
+                    row["note"] += "；按编号关联实际响应与服务端起止时间（微秒） " + json.dumps(
+                        step["checkpoint"]["requests"], ensure_ascii=False)
+            row["note"] = row["note"][:1199]
             rows.append(row)
     changed = {k for step in trace["steps"] for k in diff(step)}
     for source in sources:
@@ -158,7 +198,7 @@ def import_traces(raw):
             if isinstance(step,dict) and step.get("storage")=="unobserved":
                 required = {"action","role","api","ui","storage"}
             inventories = {"controls","disabled","next_controls","next_disabled"}
-            optional = {"outage","before_ui","log","reload","inputs"} | inventories
+            optional = {"outage","before_ui","log","reload","inputs","checkpoint","requests"} | inventories
             if not isinstance(step,dict) or not required <= set(step) <= required | optional:
                 raise ValueError("每步需要 action、role、api、ui，并提供 before 和 db 或标记 storage 为 unobserved")
             for key in inventories.intersection(step):
@@ -190,6 +230,19 @@ def import_traces(raw):
                     raise ValueError("缺少前后状态")
                 if "view" in payload and not isinstance(payload["view"],str):
                     raise ValueError("页面名需要文本")
-            if type(step["api"].get("http")) is not int or not 100 <= step["api"]["http"] <= 599:
+            if "checkpoint" in step:
+                evidence.validate_shape(step)
+            elif "requests" in step:
+                raise ValueError("分项响应需要对应的检查点")
+            http = step["api"].get("http")
+            if http is None and "checkpoint" in step and "http" not in step["api"]:
+                # A concurrent batch has *two* actual status codes, not one aggregate HTTP.
+                api = step["api"]
+                if (not {"statuses", "successes"} <= api.keys()
+                        or not isinstance(api["statuses"],str)
+                        or not re.fullmatch(r"[1-5][0-9]{2},[1-5][0-9]{2}",api["statuses"])
+                        or not evidence.integer(api["successes"], 0, 2)):
+                    raise ValueError("并发阶段需要有界的响应码组合和成功数")
+            elif not evidence.integer(http, 100, 599):
                 raise ValueError("缺少实际 HTTP 状态")
     return raw

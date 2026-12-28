@@ -11,10 +11,13 @@ from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaig
 from . import analysis, oracle, probe, journeys
 from .forms import compare, driver, museum
 from .exploration import browser, checks, graph, search
+from .crossmodule import driver as ticket_driver, evidence as ticket_evidence
 
 
 def source_notes(adapter):
     # Read only the registered sample after exploration, never to choose actions or assertions.
+    if adapter == ticket_driver.ADAPTER:
+        return [{"ref":"crossmodule/fixture.py", "note":"隔离票务应用的事务、事件投递与退款流水实现；仅供定位，不能替代独立业务规则。"}]
     if adapter == driver.ADAPTER:
         import inspect
         lines,start = inspect.getsourcelines(museum.Desk.do_POST)
@@ -82,8 +85,8 @@ def add_paths(study, traces):
 
 
 def challenge(study, revision, spec):
-    if study.adapter not in ("import",driver.ADAPTER):
-        raise ValueError("请选择表单或导入轨迹")
+    if study.adapter not in ("import",driver.ADAPTER,ticket_driver.ADAPTER):
+        raise ValueError("请选择表单、票务或导入轨迹")
     if type(revision) is not int or revision!=study.revision:
         raise review.ReviewConflict("观察记录已有更新，请刷新后重试")
     # Store only validated questions. Compute witnesses from immutable raw observations.
@@ -229,6 +232,11 @@ def run_frozen_plan(plan, target):
         row = classify(target.removeprefix("order://"),result,[t["key"] for t in study.traces])
         if row["status"] == "incomplete":
             raise ValueError("本轮执行记录不完整，未判定业务结果。" + row["note"])
+        from apps.executions.reviewed_replay import matches_cell
+        if any(not matches_cell(versions[item["testcase_id"]].test_data["reviewed_check"],
+                                row["cells"][trace["key"]], target)
+               for item, trace in zip(items, study.traces)):
+            raise ValueError("实际执行记录与冻结的订单路径、断言或目标不一致")
     except (FlowStudy.DoesNotExist, ValueError, KeyError) as exc:
         reason = str(exc) if isinstance(exc, ValueError) else "冻结计划或采集记录已缺失"
         return versions, {key:{"passed":False,"skipped":True,"output":reason,"exit_code":None} for key in versions}
@@ -286,6 +294,13 @@ def run_variant(study, campaign, revision, build):
     suite = frozen_suite(study)
     outcome = run_code_content(suite, "order://"+build, timeout=100)
     row = classify(build, outcome, [t["key"] for t in study.traces])
+    if row["status"] != "incomplete":
+        from apps.executions.reviewed_replay import matches_cell
+        if any(not matches_cell(oracle.make_check(t, study.draft[t["key"]]),
+                                row["cells"][t["key"]], "order://"+build)
+               for t in study.traces):
+            row = {"status":"incomplete", "cells":row["cells"],
+                   "note":"实验记录与已复核的路径、断言或目标不一致"}
     if row["status"] == "missed":
         row["uncovered"] = uncovered_changes(campaign.results["reference"], row)
     updated = FlowCampaign.objects.filter(pk=campaign.pk, revision=revision).update(
@@ -317,11 +332,13 @@ def detail(study):
                      "reviewer":p.reviewed_by.get_username() if p.reviewed_by_id else "",
                      "case_id":p.testcase_id, "plan_id":p.plan_id, "proposal":analysis.propose(t),
                      "steps":[{**s, "title":analysis.title(s), "fields":analysis.fields(s),
-                               "changes":analysis.diff(s)} for s in t["steps"]]})
-    names = {k:analysis.LAYERS[k.split(".")[0]]+" · "+analysis.NAMES[k.split(".")[1]]
+                               "changes":analysis.diff(s),
+                               **({"consistency":ticket_evidence.summarize(s)} if "checkpoint" in s else {})}
+                              for s in t["steps"]]})
+    names = {k:analysis.LAYERS[k.split(".")[0]]+" · "+analysis.NAMES.get(k.split(".")[1],k.split(".")[1])
              for k in analysis.FIELD_TYPES}
     comparisons = None
-    if study.adapter in ("import",driver.ADAPTER):
+    if study.adapter in ("import",driver.ADAPTER,ticket_driver.ADAPTER):
         comparisons = {**compare.catalog(study.traces),"suggestions":compare.suggestions(study.traces),
                        "history":[compare.compare(study.traces,s) for s in study.exploration.get("questions",[])]}
     return {"id":study.pk, "adapter":study.adapter, "revision":study.revision, "draft":study.draft,

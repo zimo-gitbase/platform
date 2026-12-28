@@ -9,6 +9,7 @@ from apps.requirements_mgmt.behavior_review import ReviewConflict
 from . import analysis, probe, services
 from .exploration import browser, search
 from .forms import driver
+from .crossmodule import driver as ticket_driver
 
 
 def capture():
@@ -60,12 +61,14 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
                 traces = capture()
             elif set(data)=={"adapter","limit"} and data["adapter"]==driver.ADAPTER:
                 traces,meta = run_walk(driver.explore,data["limit"])
+            elif set(data)=={"adapter","limit"} and data["adapter"]==ticket_driver.ADAPTER:
+                traces,meta = run_walk(ticket_driver.explore,data["limit"])
             elif set(data) == {"adapter","depth","limit"}:
                 traces,meta = run_walk(search.explore,data["adapter"],data["depth"],data["limit"])
             elif set(data) == {"adapter","traces"} and data["adapter"] == "import":
                 traces = analysis.import_traces(data["traces"])
             else:
-                return fail("请选择内置订单样例或上传脱敏流程")
+                return fail("请选择已注册的隔离应用或上传脱敏流程")
             study = services.create(project,user,traces,data["adapter"],meta)
         elif action == "challenge":
             if set(data)!={"revision","spec"}:

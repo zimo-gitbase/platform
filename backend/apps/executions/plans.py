@@ -102,16 +102,22 @@ def _execute_snapshot(plan, run, base_url, user, matrix):
             version, reason = frozen, ""
             outcome = outcomes[case.pk]
         else:
+            from .reviewed_replay import binding, run_bound
             version, reason = _frozen_code(case, item)
+            frozen = case.versions.filter(version_no=case_version).first()
             if version:
-                outcome = run_artifact_code(version.artifact, version.content, base_url=base_url, matrix=matrix,
-                                            language=item.get("language"))
+                language = item.get("language") or version.artifact.language
+                bound = binding(case, frozen, version.content, journey_study=plan.snapshot.get("journey"),
+                                plan_item=item)
+                outcome = run_bound(case, bound, version.content, language, base_url, lambda:
+                    run_artifact_code(version.artifact, version.content, base_url=base_url, matrix=matrix,
+                                      language=item.get("language")))
             else:
                 outcome = {"passed": False, "skipped": True, "output": reason, "exit_code": None}
         refs = item["requirement_refs"] if "requirement_refs" in item else requirement_refs(case, case_version)
         result = record_result(run=run, case=case, case_version=case_version,
                                code_version=item.get("code_version"), refs=refs, outcome=outcome, scope=scope,
-                               loaded_version=frozen if batch else None)
+                               loaded_version=frozen)
         status = result.status
         is_flaky = (case.id, case_version, result.code_version) in unstable
         summary[status] += 1

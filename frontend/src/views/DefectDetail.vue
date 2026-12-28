@@ -11,11 +11,11 @@
 
     <div v-if="d.failures?.length" class="panel failure-evidence">
       <h3>失败执行与复现</h3>
-      <details v-for="f in d.failures" :key="f.result_id">
+      <details v-for="(f,i) in d.failures" :key="f.result_id" :open="i===0 && f.flow?.adapter==='walk-tickets'">
         <summary>结果 #{{ f.result_id }} · 用例 v{{ f.testcase_version }} · 代码 v{{ f.code_version ?? '—' }}</summary>
+        <router-link v-if="f.replayable" :to="{ path: '/plans/' + d.project_id, query: { plan: f.plan_id } }">按原计划复跑 #{{ f.plan_id }}</router-link>
         <FlowEvidence v-if="f.flow" :cell="f.flow" />
         <pre v-else>{{ f.output }}</pre>
-        <router-link v-if="f.replayable" :to="{ path: '/plans/' + d.project_id, query: { plan: f.plan_id } }">按原计划复跑 #{{ f.plan_id }}</router-link>
       </details>
     </div>
     <div class="cols">

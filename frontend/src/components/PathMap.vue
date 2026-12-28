@@ -44,7 +44,11 @@
           <button v-for="r in f.refs" :key="r.key+'-'+r.step" @click="emit('open',r.key)">{{ r.key }} · 第 {{ r.step }} 步 ↗</button>
         </article>
       </section>
-      <section class="panel" v-if="meta.gaps">
+      <section class="panel" v-if="study.adapter==='walk-tickets'">
+        <h2>票务路径覆盖</h2>
+        <p>已采集 {{ study.traces.length }} / 4 条预设路径。完整路径从并发购票走到退款重投，较短路径用于单独复核中途的状态。需要更多路径时，可从「自主探索」重新选择路径上限。</p>
+      </section>
+      <section class="panel" v-else-if="meta?.gaps">
         <h2>未探索操作 · {{ meta.gaps.length }}</h2>
         <p>初始深度 {{ meta.depth }} 步，上限 {{ meta.limit }} 条。禁用和同名操作不执行。补探最多 6 步，每组最多 32 条路径。</p>
         <article v-for="(g,i) in meta.gaps" :key="i">

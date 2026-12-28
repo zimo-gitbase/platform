@@ -165,7 +165,10 @@
         </el-table-column>
         <el-table-column :label="t('plans.colProjects')" min-width="260">
           <template #default="s">
-            <FlowEvidence v-if="s.row.flow" :cell="s.row.flow" />
+            <button v-if="ticketRow(s.row)" type="button" class="inspect" :aria-pressed="ticketResult===s.row" @click="inspectTicket(s.row)">
+              查看跨模块检查点{{ s.row.flow.differences?.length?' · 第 '+s.row.flow.differences[0].step+' 步偏差':'' }} →
+            </button>
+            <FlowEvidence v-else-if="s.row.flow" :cell="s.row.flow" />
             <span v-if="s.row.reason">{{ s.row.reason }}</span>
             <span v-for="(v, k) in s.row.projects || {}" :key="k" class="pchip" :class="v">
               {{ k }} {{ v === 'passed' ? '✓' : v === 'failed' ? '✗' : '—' }}
@@ -185,6 +188,11 @@
           </template>
         </el-table-column>
       </el-table>
+      <div v-if="ticketResult" class="ticket-result">
+        <h3 tabindex="-1" ref="ticketHeading">正式重放证据 · {{ ticketResult.code }}</h3>
+        <FlowEvidence :cell="ticketResult.flow" />
+        <EntityRef v-if="ticketResult.defect" type="defect" :id="ticketResult.defect.id" :code="ticketResult.defect.code" compact />
+      </div>
     </div>
   </div>
 </template>
@@ -193,7 +201,8 @@
 import OrderBuild from '../components/OrderBuild.vue'
 import PathBuild from '../components/PathBuild.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
-import { computed, ref, onMounted } from 'vue'
+import { computed, nextTick, ref, onMounted, watch } from 'vue'
+import {hasTickets} from '../components/ticketEvidence.js'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusLabel } from '../status'
@@ -216,6 +225,19 @@ function toggle(id: number) {
 
 const name = ref(''); const planId = ref(''); const baseUrl = ref('')
 const summary = ref<any>(null); const running = ref(false); const runErr = ref('')
+const ticketHeading=ref<HTMLElement>()
+const ticketCode=ref('')
+const ticketRow=(r:any)=>!!r?.flow && hasTickets(r.flow.adapter,r.flow.steps)
+const ticketResult=computed(()=>{
+  const rows=(summary.value?.details || []).filter(ticketRow)
+  return rows.find((r:any)=>r.code===ticketCode.value) || rows.find((r:any)=>r.status==='failed') || rows[0]
+})
+watch(summary,()=>{ticketCode.value=''})
+async function inspectTicket(row:any){
+  ticketCode.value=row.code
+  await nextTick()
+  ticketHeading.value?.focus()
+}
 const matrixBrowsers = ref<string[]>([]); const matrixDevices = ref<string[]>([])
 
 const createErr = ref('')
@@ -231,7 +253,7 @@ async function create() {
   } catch (e:any) { createErr.value = e.message }
 }
 async function run() {
-  running.value = true; runErr.value = ''
+  running.value = true; runErr.value = ''; summary.value = null
   try { summary.value = await api.runPlan(Number(planId.value), pathId.value ? {base_url:pathBuild.value} : studyId.value ? {base_url:orderBuild.value} : { base_url: baseUrl.value, browsers: matrixBrowsers.value, devices: matrixDevices.value }) }
   catch (e: any) { runErr.value = e.message }
   finally { running.value = false }
@@ -271,6 +293,10 @@ onMounted(async () => { const r = await api.listTestcases(pid); cases.value = r.
 </script>
 
 <style scoped>
+.ticket-result {margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.ticket-result h3 {font-size:15px;margin:0 0 8px}
+.inspect {font:inherit;border:1px solid var(--line);border-radius:5px;padding:3px 7px;color:var(--brand-ink);background:var(--brand-soft);cursor:pointer}
+
 .cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .step-badge {

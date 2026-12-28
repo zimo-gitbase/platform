@@ -1,5 +1,6 @@
 """Test an explicitly stated equality against witnessed traces without inferring an oracle."""
 from ..exploration.graph import canonical
+from ..crossmodule import evidence
 
 LABELS = {"inputs":"输入", "before":"初始数据", "first_ui":"首步页面", "first_api":"首步响应",
           "api":"末步响应","db":"末步数据","ui":"末步页面","reload":"刷新后"}
@@ -15,8 +16,13 @@ def values(trace):
 
 
 def catalog(traces):
-    options = sorted({key for t in traces for key in values(t)})
-    return {"fields":[{"key":key,"label":LABELS[key.split(".")[0]]+" · "+key.split(".")[1]} for key in options],
+    observed = {key for t in traces for key in values(t)}
+    # Named evidence channels are available as *questions* even in a redacted export.
+    # Never manufacture a scalar reading to offer the question.
+    known = ({"db.refund_cents", "ui.receipt_cents", "reload.receipt_cents"}
+             if any("checkpoint" in s for t in traces for s in t["steps"]) else set())
+    options = sorted(observed | known)
+    return {"fields":[{"key":key,"label":LABELS[key.split(".")[0]]+" · "+key.split(".")[1]+("（未观测）" if key not in observed else "")} for key in options],
             "actions":list(dict.fromkeys(t["steps"][-1]["action"] for t in traces)),
             "roles":list(dict.fromkeys(t["steps"][-1]["role"] for t in traces))}
 
@@ -26,10 +32,20 @@ def suggestions(traces):
     candidates = {}
     for trace in traces:
         last = trace["steps"][-1]
-        http = last["api"]["http"]
-        if not (200<=http<300 or http>=400):
+        http = last["api"].get("http")
+        if type(http) is not int or not (200<=http<300 or http>=400):
             continue
         readings = values(trace)
+        if "checkpoint" in last:
+            summary = evidence.summarize(last)
+            # Only contemporaneous, settled observations; comparing the initial page
+            # to the final ledger would merely rediscover a normal state transition.
+            if (summary["phase"] == "settled" and summary["status"] != "insufficient"
+                    and readings.get("ui.receipt_cents") != readings.get("db.refund_cents")):
+                definition = (last["role"], last["action"], "success" if http<300 else "rejected",
+                              "ui.receipt_cents", "db.refund_cents")
+                candidates[definition] = candidates.get(definition, 0) + 1
+            continue
         groups = [("first_ui","db"), ("inputs","db"), ("api","ui"), ("api","db"), ("ui","reload")]
         if http>=400:
             groups.insert(0,("before","db"))
@@ -94,6 +110,14 @@ def compare(traces, spec):
             continue
         if not (200<=code<300 if spec["outcome"]=="success" else 400<=code<=599):
             continue
+        if "checkpoint" in last:
+            summary = evidence.summarize(last)
+            relation = {spec["left"].split(".")[1], spec["right"].split(".")[1]}
+            if (summary["status"] == "insufficient"
+                    or (relation == {"refund_cents","receipt_cents"} and summary["phase"] != "settled")):
+                reason = " ".join(summary["reasons"]) or "尚未到最终确认检查点，不能核对最终回执"
+                unknown.append({"key":trace["key"], "reason":reason})
+                continue
         data = values(trace)
         left,right = data.get(spec["left"]), data.get(spec["right"])
         if left is None or right is None or type(left) is not type(right):

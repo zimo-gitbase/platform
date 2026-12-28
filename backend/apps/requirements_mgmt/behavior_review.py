@@ -329,7 +329,12 @@ def publish(project, point_id, revision, user):
         ])
     req = version.requirement
     from apps.testcases.standard import compose_title
-    title = compose_title(point.title[:100], action[:80], assertion[:100])
+    if check.get("mode") == "journey":
+        # Keep case/defect lists readable. The complete steps, independent rules and
+        # originating decision remain in versioned evidence, not in a truncated title.
+        title = compose_title(journeys.ADAPTERS[check["adapter"]], point.title[:48], d["claim"][:72])
+    else:
+        title = compose_title(point.title[:100], action[:80], assertion[:100])
     case = create_testcase(project, title, kind=kind, user=user, requirement=req, preconditions=point.context,
                            steps=steps if check.get("mode")=="journey" else [{"action":action,"expected":assertion}],
                            tags=["证据复核"], module=req.module,
