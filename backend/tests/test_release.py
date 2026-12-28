@@ -1,4 +1,5 @@
 """阶段 4 判断器：发布结论规则、证据、AI 摘要。"""
+from unittest.mock import patch
 from django.test import TestCase, Client
 from django.contrib.auth import get_user_model
 
@@ -63,7 +64,10 @@ class ReleaseDecisionTest(TestCase):
         original = llm.chat_json
         llm.chat_json = lambda *a, **k: {"summary": "仅依据证据：无 critical，建议发布", "risks": []}
         self.addCleanup(setattr, llm, "chat_json", original)
-        out = release.decide(self.project, use_llm=True)
+        with patch.object(llm, "configured", return_value=False):
+            self.assertEqual(release.decide(self.project, use_llm=True)["source"], "rule")
+        with patch.object(llm, "configured", return_value=True):
+            out = release.decide(self.project, use_llm=True)
         self.assertEqual(out["source"], "llm")
         self.assertIn("建议发布", out["summary"])
 

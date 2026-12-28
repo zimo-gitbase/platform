@@ -130,11 +130,16 @@ def env_recipes_view(request, project_id: int):
     from .models import EnvRecipe
     if request.method == "POST":
         data = parse_body(request)
-        name = (data.get("name") or "").strip()
-        compose_yaml = data.get("compose_yaml") or ""
-        if not name or not compose_yaml.strip():
-            raise ValueError("需要 name 与 compose_yaml")
-        services = envrecipes.parse_services(compose_yaml)
+        if not isinstance(data,dict) or not all(isinstance(data.get(k),str) and data[k].strip()
+                                                for k in ("name","compose_yaml")):
+            return fail("请填写配方名称和 compose 文件内容")
+        name, compose_yaml = data["name"].strip(), data["compose_yaml"]
+        if len(name)>120:
+            return fail("配方名称最多 120 个字符")
+        try:
+            services = envrecipes.parse_services(compose_yaml)
+        except ValueError as exc:
+            return fail(str(exc))
         recipe = EnvRecipe.objects.create(project=project, name=name, compose_yaml=compose_yaml,
                                           services=services, created_by=current_operator(request))
         return ok(envrecipes.serialize(recipe), status=201)

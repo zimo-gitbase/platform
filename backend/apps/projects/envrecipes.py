@@ -25,10 +25,15 @@ def parse_services(compose_yaml: str) -> list[str]:
         raise ValueError("后端环境缺少 PyYAML，无法解析 compose：请 pip install pyyaml")
     try:
         doc = yaml.safe_load(compose_yaml)
-    except Exception as exc:
-        raise ValueError(f"compose YAML 解析失败：{exc}")
+    except (yaml.YAMLError, RecursionError, ValueError) as exc:
+        mark = getattr(exc,"problem_mark",None)
+        location = f"（第 {mark.line+1} 行，第 {mark.column+1} 列）" if mark else ""
+        raise ValueError(f"compose YAML 解析失败{location}") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("services"), dict) or not doc["services"]:
         raise ValueError("compose 必须包含非空的 services 段")
+    if any(not isinstance(k,str) or not k.strip() or not isinstance(v,dict)
+           for k,v in doc["services"].items()):
+        raise ValueError("compose services 必须以服务名为键，每个服务需要配置对象")
     return sorted(doc["services"].keys())
 
 
