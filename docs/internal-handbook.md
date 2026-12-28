@@ -6,6 +6,8 @@
 
 选择「自主探索」可从可见控件逐层发现路径，按角色对照同一操作，并从状态地图补探未覆盖分支。其他应用的脱敏观察也能生成地图和待核实假设。[查看器材归还冲突、两种应用的探索记录和复跑步骤](state-exploration/README.md)。
 
+选择「科技馆预约」可检查条件字段、整数边界和确认弹窗。在「反例检索」对照两个业务读数，查看差异及相邻输入。没有读库权限时也能使用自己的 Playwright 用例采集脱敏记录。[接入方法、反例截图及验收结果](form-counterexamples/README.md)。
+
 # 全自动智能测试平台 platform
 
 > 本地路径（Steven 本机 Mac）：`/Users/mac/projects/platform` · GitHub：https://github.com/zimo-gitbase/platform

@@ -1,0 +1,878 @@
+{
+  "entry": "/flow-lab/1?study=1",
+  "decision": {
+    "id": 15,
+    "study_id": 1,
+    "path_fields": [
+      {
+        "step": 1,
+        "field": "ui.view",
+        "numeric": false,
+        "label": "第 1 步 · 页面 · 页面名"
+      },
+      {
+        "step": 1,
+        "field": "ui.人数",
+        "numeric": true,
+        "label": "第 1 步 · 页面 · 人数"
+      },
+      {
+        "step": 1,
+        "field": "api.http",
+        "numeric": true,
+        "label": "第 1 步 · 响应 · HTTP"
+      },
+      {
+        "step": 1,
+        "field": "api.时段",
+        "numeric": false,
+        "label": "第 1 步 · 响应 · 时段"
+      },
+      {
+        "step": 1,
+        "field": "api.交通",
+        "numeric": false,
+        "label": "第 1 步 · 响应 · 交通"
+      },
+      {
+        "step": 1,
+        "field": "api.人数",
+        "numeric": true,
+        "label": "第 1 步 · 响应 · 人数"
+      },
+      {
+        "step": 1,
+        "field": "api.state",
+        "numeric": false,
+        "label": "第 1 步 · 响应 · 状态"
+      },
+      {
+        "step": 1,
+        "field": "db.state",
+        "numeric": false,
+        "label": "第 1 步 · 数据库 · 状态"
+      },
+      {
+        "step": 1,
+        "field": "db.人数",
+        "numeric": true,
+        "label": "第 1 步 · 数据库 · 人数"
+      },
+      {
+        "step": 1,
+        "field": "db.余位",
+        "numeric": true,
+        "label": "第 1 步 · 数据库 · 余位"
+      },
+      {
+        "step": 1,
+        "field": "db.预约单",
+        "numeric": true,
+        "label": "第 1 步 · 数据库 · 预约单"
+      },
+      {
+        "step": 2,
+        "field": "ui.view",
+        "numeric": false,
+        "label": "第 2 步 · 页面 · 页面名"
+      },
+      {
+        "step": 2,
+        "field": "ui.state",
+        "numeric": false,
+        "label": "第 2 步 · 页面 · 状态"
+      },
+      {
+        "step": 2,
+        "field": "ui.人数",
+        "numeric": true,
+        "label": "第 2 步 · 页面 · 人数"
+      },
+      {
+        "step": 2,
+        "field": "ui.余位",
+        "numeric": true,
+        "label": "第 2 步 · 页面 · 余位"
+      },
+      {
+        "step": 2,
+        "field": "api.http",
+        "numeric": true,
+        "label": "第 2 步 · 响应 · HTTP"
+      },
+      {
+        "step": 2,
+        "field": "api.state",
+        "numeric": false,
+        "label": "第 2 步 · 响应 · 状态"
+      },
+      {
+        "step": 2,
+        "field": "api.人数",
+        "numeric": true,
+        "label": "第 2 步 · 响应 · 人数"
+      },
+      {
+        "step": 2,
+        "field": "db.state",
+        "numeric": false,
+        "label": "第 2 步 · 数据库 · 状态"
+      },
+      {
+        "step": 2,
+        "field": "db.人数",
+        "numeric": true,
+        "label": "第 2 步 · 数据库 · 人数"
+      },
+      {
+        "step": 2,
+        "field": "db.余位",
+        "numeric": true,
+        "label": "第 2 步 · 数据库 · 余位"
+      },
+      {
+        "step": 2,
+        "field": "db.预约单",
+        "numeric": true,
+        "label": "第 2 步 · 数据库 · 预约单"
+      },
+      {
+        "step": 2,
+        "field": "reload.view",
+        "numeric": false,
+        "label": "第 2 步 · 刷新后 · 页面名"
+      },
+      {
+        "step": 2,
+        "field": "reload.state",
+        "numeric": false,
+        "label": "第 2 步 · 刷新后 · 状态"
+      },
+      {
+        "step": 2,
+        "field": "reload.人数",
+        "numeric": true,
+        "label": "第 2 步 · 刷新后 · 人数"
+      },
+      {
+        "step": 2,
+        "field": "reload.余位",
+        "numeric": true,
+        "label": "第 2 步 · 刷新后 · 余位"
+      }
+    ],
+    "order_flow": false,
+    "key": "flow-1-form-15",
+    "title": "下午 · 接驳 · 5 · 确认预约",
+    "context": "科技馆团体预约 · 团体领队 · 核对预约 → 团体领队 · 确认预约，逐步核对接口、可见状态与读库结果。 输入时段=下午、交通=接驳、人数=5",
+    "observations": [
+      {
+        "kind": "ui",
+        "facet": "boundary",
+        "ref": "flow-1-form-15/1/inputs",
+        "note": "实际输入 {\"时段\": \"下午\", \"交通\": \"接驳\", \"人数\": 5}"
+      },
+      {
+        "kind": "api",
+        "facet": "flow",
+        "ref": "flow-1-form-15/1/api",
+        "note": "第 1 步 团体领队 · 核对预约 · {\"http\": 200, \"时段\": \"下午\", \"交通\": \"接驳\", \"人数\": 5, \"state\": \"未预约\"}",
+        "signal": "step1.state",
+        "value": "未预约"
+      },
+      {
+        "kind": "ui",
+        "facet": "flow",
+        "ref": "flow-1-form-15/1/ui",
+        "note": "第 1 步 团体领队 · 核对预约 · {\"view\": \"核对参观信息\", \"人数\": 5}"
+      },
+      {
+        "kind": "data",
+        "facet": "data",
+        "ref": "flow-1-form-15/1/db",
+        "note": "第 1 步 团体领队 · 核对预约 · {\"state\": \"未预约\", \"人数\": 0, \"余位\": 10, \"预约单\": 0}",
+        "signal": "step1.state",
+        "value": "未预约"
+      },
+      {
+        "kind": "api",
+        "facet": "flow",
+        "ref": "flow-1-form-15/2/api",
+        "note": "第 2 步 团体领队 · 确认预约 · {\"http\": 201, \"state\": \"已预约\", \"人数\": 5}",
+        "signal": "step2.state",
+        "value": "已预约"
+      },
+      {
+        "kind": "ui",
+        "facet": "flow",
+        "ref": "flow-1-form-15/2/ui",
+        "note": "第 2 步 团体领队 · 确认预约 · {\"view\": \"预约凭证\", \"state\": \"已预约\", \"人数\": 4, \"余位\": 5}",
+        "signal": "step2.state",
+        "value": "已预约"
+      },
+      {
+        "kind": "data",
+        "facet": "data",
+        "ref": "flow-1-form-15/2/db",
+        "note": "第 2 步 团体领队 · 确认预约 · {\"state\": \"已预约\", \"人数\": 4, \"余位\": 5, \"预约单\": 1}",
+        "signal": "step2.state",
+        "value": "已预约"
+      },
+      {
+        "kind": "ui",
+        "facet": "flow",
+        "ref": "flow-1-form-15/2/reload",
+        "note": "第 2 步 团体领队 · 确认预约 · 刷新后{\"view\": \"预约凭证\", \"state\": \"已预约\", \"人数\": 4, \"余位\": 5}",
+        "signal": "step2.state",
+        "value": "已预约"
+      },
+      {
+        "kind": "ui",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/填报",
+        "note": "填报人数 5",
+        "signal": "预约人数",
+        "value": 5
+      },
+      {
+        "kind": "ui",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/弹窗",
+        "note": "弹窗人数 5",
+        "signal": "预约人数",
+        "value": 5
+      },
+      {
+        "kind": "api",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/确认响应",
+        "note": "确认响应人数 5",
+        "signal": "预约人数",
+        "value": 5
+      },
+      {
+        "kind": "ui",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/凭证",
+        "note": "凭证人数 4",
+        "signal": "预约人数",
+        "value": 4
+      },
+      {
+        "kind": "data",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/预约表",
+        "note": "预约表人数 4",
+        "signal": "预约人数",
+        "value": 4
+      },
+      {
+        "kind": "ui",
+        "facet": "data",
+        "ref": "flow-1-form-15/人数/刷新后",
+        "note": "刷新后人数 4",
+        "signal": "预约人数",
+        "value": 4
+      },
+      {
+        "kind": "code",
+        "facet": "dependency",
+        "ref": "museum.py:98",
+        "note": "db.execute(\"INSERT INTO bookings VALUES(?)\", (saved,))"
+      },
+      {
+        "kind": "code",
+        "facet": "dependency",
+        "ref": "museum.py:99",
+        "note": "db.execute(\"UPDATE slots SET remaining=remaining-?\", (size,))"
+      }
+    ],
+    "assessment": {
+      "classification": "conflict",
+      "facts": [
+        "flow-1-form-15/1/inputs",
+        "flow-1-form-15/1/api",
+        "flow-1-form-15/1/ui",
+        "flow-1-form-15/1/db",
+        "flow-1-form-15/2/api",
+        "flow-1-form-15/2/ui",
+        "flow-1-form-15/2/db",
+        "flow-1-form-15/2/reload",
+        "flow-1-form-15/人数/填报",
+        "flow-1-form-15/人数/弹窗",
+        "flow-1-form-15/人数/确认响应",
+        "flow-1-form-15/人数/凭证",
+        "flow-1-form-15/人数/预约表",
+        "flow-1-form-15/人数/刷新后"
+      ],
+      "corroborated": [
+        "step1.state",
+        "step2.state"
+      ],
+      "conflicts": [
+        {
+          "signal": "预约人数",
+          "refs": [
+            "flow-1-form-15/人数/填报",
+            "flow-1-form-15/人数/弹窗",
+            "flow-1-form-15/人数/确认响应",
+            "flow-1-form-15/人数/凭证",
+            "flow-1-form-15/人数/预约表",
+            "flow-1-form-15/人数/刷新后"
+          ]
+        }
+      ],
+      "gaps": [
+        {
+          "facet": "permission",
+          "question": "不同业务角色在同一前置状态下应看到什么？"
+        },
+        {
+          "facet": "concurrency",
+          "question": "两个操作同时到达时应保留哪一种业务结果？"
+        },
+        {
+          "facet": "error",
+          "question": "依赖失败或重试后应显示什么，数据应处于什么状态？"
+        },
+        {
+          "facet": "dependency",
+          "question": "哪个上游状态决定本模块结果，下游何时可见？"
+        }
+      ]
+    },
+    "proposal": {
+      "claim": "待复核：下午 · 接驳 · 5 · 确认预约的 预约人数 在不同来源中应如何对应？",
+      "risk": "依赖 预约人数 的调用方和用户可能得出不同的业务判断。",
+      "counterexample": "flow-1-form-15/人数/填报 记录 5；flow-1-form-15/人数/弹窗 记录 5；flow-1-form-15/人数/确认响应 记录 5；flow-1-form-15/人数/凭证 记录 4；flow-1-form-15/人数/预约表 记录 4",
+      "verification": "复现「科技馆团体预约 · 团体领队 · 核对预约 → 团体领队 · 确认预约，逐步核对接口、可见状态与读库结果。 输入时段=下午、交通=接驳、人数=5」，同时记录 预约人数 各来源的值，对照独立业务决定。"
+    },
+    "revision": 3,
+    "decision": {
+      "path_rules": [
+        {
+          "step": 1,
+          "field": "ui.人数",
+          "expected": 5
+        },
+        {
+          "step": 2,
+          "field": "api.http",
+          "expected": 201
+        },
+        {
+          "step": 2,
+          "field": "api.人数",
+          "expected": 5
+        },
+        {
+          "step": 2,
+          "field": "ui.人数",
+          "expected": 5
+        },
+        {
+          "step": 2,
+          "field": "db.人数",
+          "expected": 5
+        },
+        {
+          "step": 2,
+          "field": "db.余位",
+          "expected": 5
+        },
+        {
+          "step": 2,
+          "field": "db.预约单",
+          "expected": 1
+        },
+        {
+          "step": 2,
+          "field": "reload.人数",
+          "expected": 5
+        }
+      ],
+      "claim": "团体预约确认成功后，凭证、预约记录和刷新后的参观人数必须等于领队核对的人数。每人占用一个名额。",
+      "risk": "登记人数偏小会造成乘车名单缺人，可入馆名额和预约单无法核平。",
+      "counterexample": "同为下午接驳，4 人时登记 4 人，改为 5 人后接口称成功，预约表仍只有 4 人。",
+      "verification": "从 10 个空位开始，逐项核对确认弹窗、成功响应、入馆凭证、预约表和刷新后读数。",
+      "decision_ref": "合成评审 VISIT-08，接驳与入馆使用相同参观名单，每位访客均需登记。",
+      "resolution": "确认成功即生效，不能用接口成功替代凭证和预约记录验证。",
+      "question": "实际产品是否将接驳领队单独登记？"
+    },
+    "published_at": "2026-12-28T02:06:29.819Z",
+    "reviewer": "steven",
+    "requirement_id": 1,
+    "requirement_version": 1,
+    "testcase_id": 1,
+    "plan_id": 1
+  },
+  "failure_run": {
+    "run_id": 1,
+    "total": 1,
+    "passed": 0,
+    "failed": 1,
+    "skipped": 0,
+    "details": [
+      {
+        "code": "TC-001",
+        "testcase_id": 1,
+        "result_id": 1,
+        "status": "failed",
+        "engine": "pytest",
+        "flaky": false,
+        "flow": {
+          "mode": "journey",
+          "adapter": "walk-museum",
+          "version": "a9e252d0b0b383e8",
+          "scenario": "form-15",
+          "role": "团体领队",
+          "inputs": {
+            "时段": "下午",
+            "交通": "接驳",
+            "人数": 5
+          },
+          "choice": 0,
+          "actions": [
+            "核对预约",
+            "确认预约"
+          ],
+          "decision_ref": "合成评审 VISIT-08，接驳与入馆使用相同参观名单，每位访客均需登记。",
+          "rules": [
+            {
+              "step": 1,
+              "field": "ui.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "api.http",
+              "expected": 201
+            },
+            {
+              "step": 2,
+              "field": "api.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "ui.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.余位",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.预约单",
+              "expected": 1
+            },
+            {
+              "step": 2,
+              "field": "reload.人数",
+              "expected": 5
+            }
+          ],
+          "build": "lab://observed",
+          "steps": [
+            {
+              "role": "团体领队",
+              "action": "核对预约",
+              "before": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "before_ui": {
+                "view": "预约参观"
+              },
+              "inputs": {
+                "时段": "下午",
+                "交通": "接驳",
+                "人数": 5
+              },
+              "controls": [
+                "核对预约"
+              ],
+              "api": {
+                "http": 200,
+                "时段": "下午",
+                "交通": "接驳",
+                "人数": 5,
+                "state": "未预约"
+              },
+              "requests": [
+                {
+                  "path": "/preview",
+                  "http": 200,
+                  "时段": "下午",
+                  "交通": "接驳",
+                  "人数": 5,
+                  "state": "未预约"
+                }
+              ],
+              "ui": {
+                "view": "核对参观信息",
+                "人数": 5
+              },
+              "db": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "next_controls": [
+                "确认预约",
+                "取消预约"
+              ]
+            },
+            {
+              "role": "团体领队",
+              "action": "确认预约",
+              "before": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "before_ui": {
+                "view": "核对参观信息",
+                "人数": 5
+              },
+              "controls": [
+                "确认预约",
+                "取消预约"
+              ],
+              "api": {
+                "http": 201,
+                "state": "已预约",
+                "人数": 5
+              },
+              "requests": [
+                {
+                  "path": "/confirm",
+                  "http": 201,
+                  "state": "已预约",
+                  "人数": 5
+                }
+              ],
+              "db": {
+                "state": "已预约",
+                "人数": 4,
+                "余位": 5,
+                "预约单": 1
+              },
+              "ui": {
+                "view": "预约凭证",
+                "state": "已预约",
+                "人数": 4,
+                "余位": 5
+              },
+              "reload": {
+                "view": "预约凭证",
+                "state": "已预约",
+                "人数": 4,
+                "余位": 5
+              }
+            }
+          ],
+          "differences": [
+            {
+              "step": 2,
+              "field": "ui.人数",
+              "expected": 5,
+              "actual": 4,
+              "missing": false
+            },
+            {
+              "step": 2,
+              "field": "db.人数",
+              "expected": 5,
+              "actual": 4,
+              "missing": false
+            },
+            {
+              "step": 2,
+              "field": "reload.人数",
+              "expected": 5,
+              "actual": 4,
+              "missing": false
+            }
+          ],
+          "summary": "第 2 步 ui.人数 预期 5，实际 4\n第 2 步 db.人数 预期 5，实际 4\n第 2 步 reload.人数 预期 5，实际 4"
+        },
+        "attribution": {
+          "category": "product",
+          "reason": "第 2 步 ui.人数 预期 5，实际 4\n第 2 步 db.人数 预期 5，实际 4\n第 2 步 reload.人数 预期 5，实际 4",
+          "source": "reviewed_flow",
+          "action": "对照首个不一致步骤的操作、响应与持久化记录，按原计划复跑"
+        },
+        "defect": {
+          "id": 1,
+          "code": "BUG-001",
+          "created": true
+        }
+      }
+    ]
+  },
+  "corrected_run": {
+    "run_id": 2,
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0,
+    "details": [
+      {
+        "code": "TC-001",
+        "testcase_id": 1,
+        "result_id": 2,
+        "status": "passed",
+        "engine": "pytest",
+        "flaky": false,
+        "flow": {
+          "mode": "journey",
+          "adapter": "walk-museum",
+          "version": "a9e252d0b0b383e8",
+          "scenario": "form-15",
+          "role": "团体领队",
+          "inputs": {
+            "时段": "下午",
+            "交通": "接驳",
+            "人数": 5
+          },
+          "choice": 0,
+          "actions": [
+            "核对预约",
+            "确认预约"
+          ],
+          "decision_ref": "合成评审 VISIT-08，接驳与入馆使用相同参观名单，每位访客均需登记。",
+          "rules": [
+            {
+              "step": 1,
+              "field": "ui.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "api.http",
+              "expected": 201
+            },
+            {
+              "step": 2,
+              "field": "api.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "ui.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.人数",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.余位",
+              "expected": 5
+            },
+            {
+              "step": 2,
+              "field": "db.预约单",
+              "expected": 1
+            },
+            {
+              "step": 2,
+              "field": "reload.人数",
+              "expected": 5
+            }
+          ],
+          "build": "lab://corrected",
+          "steps": [
+            {
+              "role": "团体领队",
+              "action": "核对预约",
+              "before": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "before_ui": {
+                "view": "预约参观"
+              },
+              "inputs": {
+                "时段": "下午",
+                "交通": "接驳",
+                "人数": 5
+              },
+              "controls": [
+                "核对预约"
+              ],
+              "api": {
+                "http": 200,
+                "时段": "下午",
+                "交通": "接驳",
+                "人数": 5,
+                "state": "未预约"
+              },
+              "requests": [
+                {
+                  "path": "/preview",
+                  "http": 200,
+                  "时段": "下午",
+                  "交通": "接驳",
+                  "人数": 5,
+                  "state": "未预约"
+                }
+              ],
+              "ui": {
+                "view": "核对参观信息",
+                "人数": 5
+              },
+              "db": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "next_controls": [
+                "确认预约",
+                "取消预约"
+              ]
+            },
+            {
+              "role": "团体领队",
+              "action": "确认预约",
+              "before": {
+                "state": "未预约",
+                "人数": 0,
+                "余位": 10,
+                "预约单": 0
+              },
+              "before_ui": {
+                "view": "核对参观信息",
+                "人数": 5
+              },
+              "controls": [
+                "确认预约",
+                "取消预约"
+              ],
+              "api": {
+                "http": 201,
+                "state": "已预约",
+                "人数": 5
+              },
+              "requests": [
+                {
+                  "path": "/confirm",
+                  "http": 201,
+                  "state": "已预约",
+                  "人数": 5
+                }
+              ],
+              "db": {
+                "state": "已预约",
+                "人数": 5,
+                "余位": 5,
+                "预约单": 1
+              },
+              "ui": {
+                "view": "预约凭证",
+                "state": "已预约",
+                "人数": 5,
+                "余位": 5
+              },
+              "reload": {
+                "view": "预约凭证",
+                "state": "已预约",
+                "人数": 5,
+                "余位": 5
+              }
+            }
+          ],
+          "differences": [],
+          "summary": ""
+        }
+      }
+    ]
+  },
+  "formal": {
+    "total": 2,
+    "passed": 1,
+    "failed": 1,
+    "skipped": 0,
+    "pass_rate": 0.5
+  },
+  "defects": 1,
+  "page_errors": [],
+  "offline": {
+    "spec": {
+      "left": "before.数量",
+      "right": "db.数量",
+      "role": "门店",
+      "action": "退回库存",
+      "outcome": "rejected"
+    },
+    "support": [
+      "return-1"
+    ],
+    "unknown": [
+      {
+        "key": "return-3",
+        "reason": "缺少字段或类型不同"
+      }
+    ],
+    "counterexamples": [
+      {
+        "key": "return-2",
+        "inputs": {
+          "件数": 2,
+          "仓库": "本地"
+        },
+        "left": 8,
+        "right": 10,
+        "control": {
+          "key": "return-1",
+          "field": "件数",
+          "control": 1,
+          "counter": 2
+        }
+      }
+    ],
+    "excluded": 0
+  },
+  "without_storage": {
+    "spec": {
+      "left": "api.state",
+      "right": "ui.state",
+      "role": "访客",
+      "action": "查看场次",
+      "outcome": "success"
+    },
+    "support": [
+      "available"
+    ],
+    "unknown": [],
+    "counterexamples": [
+      {
+        "key": "full",
+        "inputs": {
+          "场次": "上午场"
+        },
+        "left": "可预订",
+        "right": "已满",
+        "control": null
+      }
+    ],
+    "excluded": 0
+  }
+}
