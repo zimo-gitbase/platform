@@ -12,6 +12,7 @@ from typing import Any
 import requests
 
 from apps.core.module_views import normalize_module
+from .behavior_semantics import SourceReader, endpoint_behavior, field_names, handler_scopes
 from .conditions import describe, review_steps
 from .proposition_review import review_claims
 
@@ -28,7 +29,10 @@ SOURCE_LABELS = {
 def _safe_hash_file_line(root_map: dict[str, Path], repo_role: str, file_path: str, line_number: int | None) -> str:
     if not file_path:
         return ""
-    base = root_map.get(repo_role) or next(iter(root_map.values()), None)
+    base = root_map.get(repo_role)
+    if base is None and isinstance(repo_role, str) and repo_role in {"frontend", "backend", "fullstack"}:
+        roots = set(root_map.values())
+        base = next(iter(roots)) if len(roots) == 1 else None
     if not base:
         return ""
     target = (base / file_path).resolve()
@@ -143,51 +147,6 @@ def _clean_business_note(raw: str) -> str:
     return "；".join(parts)
 
 
-def _human_doc_note(ep: dict[str, Any]) -> str:
-    candidates: list[str] = []
-    for impl in ep.get("implementations") or []:
-        cleaned = _clean_business_note(impl.get("doc_summary") or "")
-        if cleaned:
-            candidates.append(cleaned)
-    if not candidates:
-        return ""
-    # 优先最丰富、最像产品描述的中文注释
-    candidates.sort(key=lambda s: -len(re.findall(r"[\u4e00-\u9fff]", s)))
-    return candidates[0][:180]
-
-
-def _endpoint_business_spec(ep: dict[str, Any], module: str) -> tuple[str, str, str, str, str, list[str], list[str]]:
-    path = ep["path"]
-    methods = sorted(set(ep.get("be_methods", []) + ep.get("fe_methods", []) + ep.get("rt_methods", [])) - {"ANY"})
-    ref = " ".join(filter(None, ("/".join(methods), path)))
-    note = _human_doc_note(ep)
-    title = f"{note[:42]} · {ref}" if note else ref
-    story = f"候选行为来自「{module}」的 {ref}。使用角色和业务目标待确认。"
-    flow = [f"证据范围为{SOURCE_LABELS.get(ep.get('status'), '未知')}。"]
-    if note:
-        flow.append("源码说明：" + note)
-    if ep.get("rt_statuses"):
-        flow.append(f"本次采集到的响应状态码为 {ep['rt_statuses']}。")
-    keys = sorted(set(ep.get("query_keys", []) + ep.get("body_keys", [])))
-    if keys:
-        flow.append("所见输入字段：" + "、".join(keys))
-    questions = [f"谁可以触发 {ref}，哪个可观察结果代表业务完成？"]
-    signals = []
-    for key, label, question in (
-        ("has_auth", "访问控制", "允许哪些角色访问，拒绝后数据是否保持不变？"),
-        ("has_validation", "输入校验", "哪些输入必须拒绝，边界值是否包含在内？"),
-        ("has_cache", "缓存", "缓存何时失效，更新何时可见？"),
-        ("has_range", "范围处理", "有效范围及越界响应如何规定？"),
-        ("has_fallback", "异常处理", "发生超时或依赖失败时如何恢复？"),
-    ):
-        if ep.get(key):
-            signals.append(label)
-            questions.append(question)
-    rules = "需复核的线索：" + "、".join(signals) if signals else "尚未确定业务约束。"
-    ac = [f"在评审人确认前置条件和预期结果后，触发 {ref}，对照实际响应与状态变化。"]
-    return title, "P1", story, "\n".join(flow), rules, ac, questions + list(ep.get("issues") or [])
-
-
 def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> list[dict[str, Any]]:
     path = ep["path"]
     status = ep.get("status", "backend_only")
@@ -261,14 +220,18 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
     files = mod_bucket.get("files") or []
     sums = [_clean_business_note(s) for s in (mod_bucket.get("summaries") or [])]
     sums = [s for s in sums if s]
-    labels = [l for l in (mod_bucket.get("ui_labels") or []) if l not in ("关闭", "取消", "完成", "确定", "重试")]
+    labels = list(dict.fromkeys(str(l) for l in mod_bucket.get("ui_labels") or [] if l))
     summary = "、".join(labels[:8]) or "；".join(sums[:2]) or module
-    title = f"界面线索 · {module}"
-    user_story = f"前端源码中存在与「{module}」相关的界面声明。"
-    questions = ["哪些角色可以看到这些入口，操作后有哪些可观察的状态变化？"]
+    title = f"界面文案线索 · {module}"
+    user_story = f"前端源码中存在与「{module}」相关的界面文案；未证明为可点击的操作。"
+    anchors = [{"kind":"ui_label_declaration", "detail":label, "file_path":f["file_path"],
+                "source_id":f.get("source_id"), "repo_role":f.get("repo_role") or "frontend"}
+               for f in files for label in dict.fromkeys(f.get("ui_labels") or []) if label]
+    checks = [f"打开授权页面并定位「{label}」，区分标题、提示与可操作控件；若可操作，再分别记录操作前后的页面与数据。"
+              for label in labels] or [f"从「{module}」的关联源文件定位真实页面入口；没有可见控件则保持未证实。"]
+    questions = [f"「{module}」中的这些文案何时可见，哪一个对应真实操作或状态反馈？"]
     content, ac_text = _format_req_content(
-        user_story, summary, "入口的可达性及实际结果尚未采集。",
-        ["以不同授权角色打开页面，记录可见控件和操作前后的状态，交由评审人核对。"], questions)
+        user_story, summary, "文案可能是标题、占位符或控件。入口的可达性及实际结果尚未采集。", checks, questions)
     evidences = []
     for f in files:
         fp = f["file_path"]
@@ -278,10 +241,10 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
             "source_ref": fp,
             "source_id": f.get("source_id"),
             "file_path": fp,
-            "line_number": 1,
+            "line_number": None,  # scanner labels are file-scoped, not necessarily on line one
             "snippet": str(f.get("summary") or f"模块源码：{fp}")[:350],
             "confidence": "medium",
-            "content_hash": _safe_hash_file_line(root_map, f.get("source_id") or f.get("repo_role") or "frontend", fp, 1),
+            "content_hash": _safe_hash_file_line(root_map, f.get("source_id") or f.get("repo_role") or "frontend", fp, None),
         })
     return {
         "origin_key": _origin_key(module, "ui_module", ",".join(sorted(f["file_path"] for f in files[:4]))),
@@ -295,6 +258,7 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
         "acceptance_criteria": ac_text,
         "confidence": "low",
         "cross_status": "frontend_only",
+        "semantic_kind": "technical_lead", "intent_status": "unconfirmed", "observations": anchors,
         "non_goals": "",
         "open_questions": questions,
         "evidences": evidences,
@@ -305,13 +269,13 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
 def _build_table_requirement(module: str, tbl: dict[str, Any], root_map: dict[str, Path]) -> dict[str, Any]:
     name = tbl["name"]
     title = f"数据结构 · {name}"
-    fields = [f["name"] for f in tbl.get("fields", []) if f.get("name")]
+    fields = field_names(f.get("name") for f in tbl.get("fields", []))
     summary = "、".join(fields) or "未解析到字段"
     user_story = f"扫描发现 {name} 的结构声明。"
     questions = ["该结构与哪些操作相关，如何确认字段约束和状态变更？"]
     content, ac_text = _format_req_content(
         user_story, summary, "仅凭数据结构无法确认写入行为。",
-        [f"以获准的隔离数据核对 {name} 的字段约束及操作前后的差异。"], questions)
+        [f"从 {name} 的声明追踪" + ("字段 " + "、".join(fields) if fields else "实际字段") + "的读取和写入位置，找到外部入口后用隔离对象核对；不假定这些字段必须外显。"], questions)
     fp = tbl.get("file_path", "")
     ln = tbl.get("line_number")
     return {
@@ -326,6 +290,8 @@ def _build_table_requirement(module: str, tbl: dict[str, Any], root_map: dict[st
         "acceptance_criteria": ac_text,
         "confidence": "low",
         "cross_status": "schema_only",
+        "semantic_kind": "technical_lead", "intent_status": "unconfirmed",
+        "observations": [{"kind":"schema", "detail":name, "fields":fields, "file_path":fp, "line_number":ln}],
         "non_goals": "",
         "open_questions": questions,
         "evidences": [{
@@ -369,6 +335,11 @@ def _rule_drafts(endpoint, base, roots):
             yield {**base, "origin_key":key, "title":title, "user_story":proposed, "summary":observed,
                    "category":"AR" if label=="访问条件" else "FR", "confidence":"low",
                    "cross_status":"backend_only", "rule":rule, "methods":[method],
+                   "semantic_kind":"behavior_candidate" if method != "ANY" else "technical_lead",
+                   "intent_status":"unconfirmed",
+                   "observations":[{"kind":"source_condition", "detail":observed, "method":method,
+                                    "path":endpoint["path"], "source_id":impl.get("source_id"),
+                                    "repo_role":role, "file_path":file, "line_number":line}],
                    "evidences":[anchor], "open_questions":[question],
                    "content":content, "acceptance_criteria":checks}
 
@@ -384,6 +355,7 @@ def synthesize_requirements(
     """按业务模块合成高可读产品需求；默认过滤未闭环/待确认需求（include_unconfirmed=False）。"""
     drafts: list[dict[str, Any]] = []
     emitted_titles: set[tuple[str, str]] = set()
+    reader, scopes = SourceReader(root_map), handler_scopes(modules)
 
     for mod in modules:
         mname = mod["module"]
@@ -394,22 +366,38 @@ def synthesize_requirements(
         for ep in http_eps:
             if not include_unconfirmed and ep.get("status") not in VERIFIED_STATUSES:
                 continue
-            title, prio, u_story, flow_desc, rules_txt, ac_list, open_qs = _endpoint_business_spec(ep, mname)
+            spec = endpoint_behavior(ep, reader, scopes)
+            title, u_story, open_qs = spec["title"], spec["story"], spec["questions"]
             if (mname, title) in emitted_titles:
                 continue
             emitted_titles.add((mname, title))
             methods = sorted(set(ep.get("be_methods", []) + ep.get("fe_methods", []) + ep.get("rt_methods", [])))
             evs = _build_evidences_for_ep(ep, root_map)
             conf = ep.get("confidence", "medium")
-            content, ac_text = _format_req_content(u_story, flow_desc, rules_txt, ac_list, open_qs)
+            # Keep concrete semantic anchors selectable in evidence drill-down, not only in a prose summary.
+            seen_refs = {(e.get("source_id"), e.get("file_path"), e.get("line_number")) for e in evs}
+            for item in spec["observations"]:
+                fp, ln = item.get("file_path"), item.get("line_number")
+                key = (item.get("source_id"), fp, ln)
+                if not fp or not ln or key in seen_refs:
+                    continue
+                seen_refs.add(key)
+                role = item.get("repo_role") or "backend"
+                evs.append({"source_type":"code_ast", "source_id":item.get("source_id"), "repo_role":role,
+                            "source_ref":f"{fp}:{ln}", "file_path":fp, "line_number":ln,
+                            "snippet":item["detail"], "confidence":"medium",
+                            "content_hash":_safe_hash_file_line(root_map, item.get("source_id") or role, fp, ln)})
+            content, ac_text = _format_req_content(u_story, spec["flow"], spec["rules"], spec["checks"], open_qs)
             drafts.append({
                 "origin_key": _origin_key(mname, "endpoint", ",".join(methods)+" "+ep["path"]),
                 "module": normalize_module(mname),
                 "category": "AR" if ep.get("has_auth") and ep.get("status") in VERIFIED_STATUSES else "FR",
-                "priority": prio,
+                "priority": "P1",  # historical API default, not a business priority decision
                 "title": title[:280],
                 "user_story": u_story,
-                "summary": (_human_doc_note(ep) or title)[:160],
+                "summary": spec["summary"],
+                "semantic_kind": spec["semantic_kind"], "intent_status": spec["intent_status"],
+                "observations": spec["observations"],
                 "content": content,
                 "acceptance_criteria": ac_text,
                 "confidence": conf,
@@ -564,6 +552,7 @@ def assemble_prd_markdown(
     for d in drafts:
         by_mod[d["module"]].append(d)
     active_modules = [{"module": name} for name in by_mod]
+    lead_count = sum(d.get("semantic_kind") == "technical_lead" for d in drafts)
 
     commit_refs = [f"`{s.get('commit_sha')}`" for s in sources_meta if s.get("commit_sha")]
     baseline_ver = " / ".join(commit_refs) if commit_refs else "当前版本"
@@ -586,7 +575,8 @@ def assemble_prd_markdown(
         f"| 适用端形态 | {'、'.join(plat_cn)} |",
         f"| 源码基线版本 | {baseline_ver} |",
         f"| 整理方式 | {'智能产品语言归纳 + 多源线索对照' if mode == 'llm' else '结构化规则提取 + 多源线索对照'} |",
-        f"| 业务模块 / 候选需求数 | {len(active_modules)} 个业务模块 / {len(drafts)} 条候选需求 |",
+        f"| 业务模块 / 候选需求数 | {len(active_modules)} 个模块 / {len(drafts)} 条待复核条目（含技术线索） |",
+        f"| 线索分类 | 技术线索 {lead_count} 条，不等于业务功能；其余条目仍待独立复核 |",
         f"| 同步状态 | {effective_sync_label} |",
         "",
         "### 1.1 发现范围",
@@ -606,7 +596,7 @@ def assemble_prd_markdown(
     lines.extend([
         "```",
         "",
-        "| 序号 | 业务模块 | 代表线索 | 需求数 |",
+        "| 序号 | 模块 | 代表线索 | 待复核条目数 |",
         "|---|---|---|---|",
     ])
     for idx, mod in enumerate(active_modules, 1):
@@ -640,7 +630,7 @@ def assemble_prd_markdown(
             "",
             f"**代表线索**：{goal}",
             "",
-            "| 编号 | 功能名称 | 优先级 | 一句话说明 |",
+            "| 编号 | 线索/行为名称 | 分类 | 一句话说明 |",
             "|---|---|---|---|",
         ])
         numbered: list[tuple[str, dict[str, Any]]] = []
@@ -649,7 +639,8 @@ def assemble_prd_markdown(
             code = mapped_code or f"REQ-{req_seq:03d}"
             req_seq += 1
             numbered.append((code, d))
-            lines.append(f"| {code} | {d['title']} | {d.get('priority', 'P1')} | {d.get('summary') or d['title']} |")
+            kind_label = "技术线索" if d.get("semantic_kind") == "technical_lead" else "待复核行为"
+            lines.append(f"| {code} | {d['title']} | {kind_label} | {d.get('summary') or d['title']} |")
         lines.append("")
 
         for code, d in numbered:
@@ -816,13 +807,18 @@ def apply_code_map_to_prd(
             out.append(_swap_code_in_prefix(line))
             continue
 
+        if keep_origin_keys is not None and line.startswith("| 线索分类 |"):
+            leads = sum(d.get("semantic_kind") == "technical_lead" and d.get("origin_key") in keep_origin_keys for d in drafts)
+            out.append(f"| 线索分类 | 技术线索 {leads} 条，不等于业务功能；其余条目仍待独立复核 |")
+            continue
+
         if sync_label and line.startswith("| 同步状态 |"):
             out.append(f"| 同步状态 | {sync_label} |")
             has_sync_row = True
             continue
 
         if keep_origin_keys is not None and line.startswith(("| 业务模块 / 候选需求数 |","| 业务模块 / 正式需求数 |")):
-            out.append(f"| 业务模块 / 候选需求数 | {len(kept_modules)} 个业务模块 / {len(keep_origin_keys)} 条候选需求 |")
+            out.append(f"| 业务模块 / 候选需求数 | {len(kept_modules)} 个模块 / {len(keep_origin_keys)} 条待复核条目（含技术线索） |")
             continue
 
         out.append(line)
