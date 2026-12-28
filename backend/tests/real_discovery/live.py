@@ -157,6 +157,16 @@ def mine(source, target_url, out, db, revision, dist):
                     if data['status'] not in ('pending', 'running'): break
                     time.sleep(1)
                 save(out / 'mining-result.json', data)
+                if data['status'] == 'done':
+                    # Ensure the real UI has settled, not just the backend job.
+                    apply_button = page.get_by_test_id('mining-apply-btn')
+                    apply_button.wait_for(state='visible', timeout=30000)
+                    # Explicit preview then rapid switch checks async rendering
+                    # cancellation when the preview component unmounts.
+                    page.get_by_text('完整草稿', exact=False).first.click()
+                    page.get_by_test_id('prd-reader').wait_for(state='visible', timeout=30000)
+                    page.get_by_text('需求条目清单', exact=False).first.click()
+                    page.wait_for_timeout(700)
                 after = [reqs(root), reqs(target_root)]
                 meta = {**snapshot, 'recorded_at':datetime.now(timezone.utc).isoformat(),
                     'candidate_revision': revision, 'target_commit': TARGET_COMMIT,

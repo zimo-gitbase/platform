@@ -414,7 +414,7 @@ async function continueSuggestions() {
   }
 }
 const crossFilter = ref('all')
-const prdViewMode = ref<'reqs' | 'markdown'>('markdown')
+const prdViewMode = ref<'reqs' | 'markdown'>('reqs')
 const fullPrdMarkdown = ref('')
 const selectedKeys = ref<string[]>([])
 const pageSize = 30
@@ -534,10 +534,11 @@ async function refreshRuns() {
     const prevStatus = activeRun.value.status
     const detail = await api.miningRunDetail(activeRun.value.id)
     activeRun.value = detail
-    if (detail.status === 'done' && (prevStatus !== 'done' || !fullPrdMarkdown.value)) {
-      await loadFullPrd(detail.id)
-      subTab.value = 'prd'
+    if (detail.status === 'done' && prevStatus !== 'done') {
+      // Show reviewable rows first. Full Markdown (including diagrams) is
+      // expensive and should only be requested by an explicit view choice.
       prdViewMode.value = 'reqs'
+      subTab.value = 'prd'
     }
     if (detail.status !== 'running' && detail.status !== 'pending') {
       stopPolling()
@@ -548,9 +549,9 @@ async function refreshRuns() {
 async function loadFullPrd(runId: number) {
   try {
     const res: any = await api.miningRunPrd(runId)
-    fullPrdMarkdown.value = String(res?.content || '')
+    if (activeRun.value?.id === runId && prdViewMode.value === 'markdown') fullPrdMarkdown.value = String(res?.content || '')
   } catch {
-    fullPrdMarkdown.value = ''
+    if (activeRun.value?.id === runId) fullPrdMarkdown.value = ''
   }
 }
 
@@ -574,12 +575,12 @@ function openPrdForDoc(row: any) {
 
 async function selectRun(row: any) {
   try {
+    stopPolling()
+    prdViewMode.value = 'reqs'
+    fullPrdMarkdown.value = ''
     activeRun.value = await api.miningRunDetail(row.id)
     resetSelection()
-    fullPrdMarkdown.value = ''
-    if (activeRun.value.status === 'done') {
-      await loadFullPrd(activeRun.value.id)
-    } else if (activeRun.value.status === 'running' || activeRun.value.status === 'pending') {
+    if (activeRun.value.status === 'running' || activeRun.value.status === 'pending') {
       startPolling()
     }
   } catch (e: any) {
@@ -637,6 +638,8 @@ async function startRun() {
     const created: any = await api.startRequirementMining(props.projectId, { ...runForm })
     runForm.login_password = ''
     resetSelection()
+    prdViewMode.value = 'reqs'
+    fullPrdMarkdown.value = ''
     activeRun.value = await api.miningRunDetail(created.id)
     subTab.value = 'runs'
     await refreshRuns()
@@ -684,6 +687,11 @@ async function applyRun() {
   }
 }
 
+watch(prdViewMode, (mode) => {
+  if (mode === 'markdown' && activeRun.value?.status === 'done' && !fullPrdMarkdown.value) {
+    void loadFullPrd(activeRun.value.id)
+  }
+})
 watch(visible, (open) => {
   if (open) loadAll()
   else stopPolling()

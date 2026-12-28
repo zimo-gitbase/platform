@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import mermaid from 'mermaid'
@@ -145,17 +145,18 @@ async function buildHtmlAndDiagrams() {
 
   ensureMermaid()
   for (const blk of mermaidBlocks) {
-    if (seq !== renderSeq) return
-    const holder = bodyRef.value.querySelector(`[data-mermaid-id="${blk.id}"]`)
+    const body = bodyRef.value
+    if (seq !== renderSeq || mode.value !== 'rendered' || !body?.isConnected) return
+    const holder = body.querySelector(`[data-mermaid-id="${blk.id}"]`)
     if (!holder) continue
     try {
       const { svg } = await mermaid.render(`${blk.id}-svg`, blk.code)
-      if (seq !== renderSeq) return
+      if (seq !== renderSeq || mode.value !== 'rendered' || !holder.isConnected) return
       holder.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true, html: true } })
       holder.classList.add('rendered')
     } catch {
       // 语法失败时保留可读代码块，不崩页面
-      holder.classList.add('fallback')
+      if (seq === renderSeq && holder.isConnected) holder.classList.add('fallback')
     }
   }
 }
@@ -170,7 +171,8 @@ function scrollToHeading(id: string) {
 }
 
 watch(() => props.content, () => { buildHtmlAndDiagrams() }, { immediate: true })
-watch(mode, (m) => { if (m === 'rendered') buildHtmlAndDiagrams() })
+watch(mode, (m) => { if (m === 'rendered') buildHtmlAndDiagrams(); else renderSeq++ })
+onBeforeUnmount(() => { renderSeq++ })
 </script>
 
 <style scoped>
