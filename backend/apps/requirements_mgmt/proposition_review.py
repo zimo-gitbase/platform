@@ -1,74 +1,138 @@
-"""Compare typed claims with the current run's facts. Never infer business approval."""
+"""Review only typed, scoped observations. A linked clue is not acceptance evidence."""
 from collections import defaultdict
 
-from .conditions import describe
+from .cross_verify import normalize_endpoint_path
+
+
+def _status_declared(spec, status):
+    responses = {str(s).upper() for s in spec.get("responses", [])}
+    if not responses:
+        return None
+    return not responses.isdisjoint({"DEFAULT", str(status), str(status)[0] + "XX"})
+
+
+def _applicable(fact, specs):
+    """Keep alternative contracts visible. Unrelated repos needn't share Git SHAs."""
+    if fact.get("scope") == "source":
+        source, rev = fact.get("source_id"), fact.get("source_version")
+    else:
+        source = fact.get("deployment_source_id")
+        rev = fact.get("deployment_commit") or fact.get("source_commit")
+    if source is not None and rev:
+        same = [s for s in specs if s.get("source_id") == source]
+        if same:
+            return [s for s in same if s.get("source_version") == rev or s.get("commit") == rev]
+    if rev and fact.get("scope") == "runtime" and source is None:
+        matched = [s for s in specs if s.get("commit") == rev]
+        if matched:
+            return matched
+        if all(s.get("commit") for s in specs):
+            return []
+    return specs
 
 
 def review_claims(drafts, index):
     facts = {f["id"]: f for f in index["facts"]}
-    operations_with_candidates = {f"{method} {d['target_ref']}" for d in drafts
-                                  for method in d.get("methods", []) if method != "ANY"}
-    contracts = defaultdict(list)
-    issues = []
-    for fact in facts.values():
-        if fact["kind"] == "接口契约":
-            contracts[fact["operation"]].append(fact)
-            if fact["operation"] not in operations_with_candidates:
+    ops = {f"{m} {normalize_endpoint_path(d['target_ref'])}" for d in drafts
+           for m in d.get("methods", []) if m != "ANY"}
+    contracts, issues = defaultdict(list), []
+    for f in facts.values():
+        if f["kind"] == "接口契约":
+            contracts[f["operation"]].append(f)
+            if f["operation"] not in ops:
                 issues.append(dict(origin_key="", module="接口契约", category="omission",
-                                   description=f"{fact['operation']} 只有契约线索或未进入清单，请核对适用版本",
-                                   fact_ids=[fact["id"]]))
+                    description=f"{f['operation']} 只有契约线索或未进入清单，请核对适用版本", fact_ids=[f["id"]]))
 
     for draft in drafts:
-        notes = draft["review_notes"] = []
-
+        notes, seen = [], set()
+        draft["review_notes"] = notes
         def flag(category, message, *sources):
-            keys = [f["id"] for f in sources]
-            issues.append(dict(origin_key=draft["origin_key"], module=draft["module"],
-                               category=category, description=message, fact_ids=keys))
-            notes.append({"message": message, "fact_ids": keys})
+            ids = list(dict.fromkeys(f["id"] for f in sources))
+            key = category, message, tuple(ids)
+            if key in seen:
+                return
+            seen.add(key)
+            issues.append(dict(origin_key=draft["origin_key"], module=draft["module"], category=category,
+                               description=message, fact_ids=ids))
+            notes.append({"message": message, "fact_ids": ids})
             if category == "contradiction":
-                draft["review_state"] = "conflict"
-                draft["confidence"] = "low"
-            elif category == "no_evidence" and draft["review_state"] != "conflict":
+                draft["review_state"], draft["confidence"] = "conflict", "low"
+            elif category == "no_evidence" and draft.get("review_state") != "conflict":
                 draft["review_state"] = "unknown"
 
         linked = [facts[k] for k in draft.get("fact_ids", []) if k in facts]
-        if not linked:
-            flag("no_evidence", "本次事实库没有可定位的直接依据")
-            continue
-        if not draft.get("methods"):
-            continue
-        operations = {f"{m} {draft['target_ref']}" for m in draft["methods"] if m != "ANY"}
-        direct = [f for f in linked if f.get("operation") in operations]
-        if not direct:
-            flag("no_evidence", "未找到能同时对应方法和路径的证据")
-            continue
+        direct = [facts[k] for k in draft.get("direct_fact_ids", []) if k in facts]
         rule = draft.get("rule")
+        # Even a unique structured but unlocated branch is only a reference. It may
+        # expose a disagreement between records, never verify the candidate.
+        branch_refs = [facts[x["fact_id"]] for x in draft.get("fact_links", [])
+                       if x.get("relation") == "branch_reference" and x["fact_id"] in facts]
+        if not linked:
+            flag("no_evidence", "本次没有能定位到当前命题的依据；未匹配来源保持未关联")
+            continue
         if rule:
-            direct = [f for f in direct if f["kind"] == "源码分支" and f["detail"] == describe(rule)]
-            if not direct:
-                flag("no_evidence", "无法定位当前条件及结果，不能用同名接口替代")
+            branches = [f for f in direct if f["kind"] == "源码分支"]
+            if branches:
+                flag("scenario_gap", "源码定位了条件及结果，未取得该分支触发条件和结果的独立对照记录", *branches)
+            elif branch_refs:
+                flag("no_evidence", "有相同结构的分支记录，但触发条件的源码位置或版本未定位，未实测", *branch_refs)
+            else:
+                flag("no_evidence", "无法唯一定位当前分支的来源及版本，不能用同名接口替代", *linked)
+            compare = branches + branch_refs
+        elif not direct:
+            flag("no_evidence", "现有界面、契约或测试引用只是上下文，未定位该候选描述的具体行为", *linked[:8])
+            continue
+        elif draft.get("methods"):
+            compare = [f for f in direct if f["kind"] == "网络观察"]
+            if not compare:
+                flag("scenario_gap", "缺少当前操作的有效响应记录，角色及执行结果待核实", *direct[:8])
+        else:
+            # A schema declaration or a page render says nothing about side effects.
+            continue
+        for observed in compare:
+            status = rule.get("http_status") if rule else observed.get("http_status")
+            if type(status) is not int or not 100 <= status <= 599:
                 continue
-            flag("scenario_gap", "未取得该分支触发条件和结果的独立对照记录", *direct)
-        elif not any(f["kind"] == "网络观察" and f.get("http_status") for f in direct):
-            flag("scenario_gap", "缺少当前操作的有效响应记录，角色及执行结果待核实", *direct)
-
-        for fact in direct:
-            if fact["kind"] not in ("网络观察", "源码分支"):
+            specs = contracts.get(observed.get("operation"), [])
+            if not specs:
                 continue
-            status = rule.get("http_status") if rule else fact.get("http_status")
-            if not status:
+            if not rule:
+                # Only compare contracts selected for this unambiguous operation.
+                referenced = {f["id"] for f in linked if f["kind"] == "接口契约"}
+                specs = [s for s in specs if s["id"] in referenced]
+                if not specs:
+                    continue
+            applied = _applicable(observed, specs)
+            if not applied:
+                flag("scenario_gap", "方法和路径相同，但证据的来源版本与契约不一致，不作矛盾判定", observed, *specs)
                 continue
-            for spec in contracts[fact["operation"]]:
-                allowed = {s.upper() for s in spec["responses"]}
-                if allowed and allowed.isdisjoint({"DEFAULT", str(status), str(status)[0]+"XX"}):
-                    flag("contradiction", f"{fact['kind']}中的 HTTP {status} 未在同方法契约中声明，需核对版本与错误处理",
-                         spec, fact)
-                query = fact.get("query_keys")
-                # The runner keeps up to twenty keys. A full buffer cannot prove absence.
-                if query is not None and len(query) < 20 and 200 <= status < 300:
-                    missing = sorted(set(spec["required_query"]) - {k.removesuffix("[redacted]") for k in query})
-                    if missing:
-                        flag("contradiction", f"成功响应对应的请求未见契约必填查询参数 {', '.join(missing)}，需核实默认值或代理补全",
-                             spec, fact)
+            decisions = {_status_declared(spec, status) for spec in applied}
+            if decisions == {False}:
+                flag("contradiction", f"{observed['kind']}中的 HTTP {status} 未在所比契约声明；请核对适用部署和错误约定",
+                     *applied, observed)
+            elif False in decisions and len(decisions) > 1:
+                flag("scenario_gap", f"不同契约对 HTTP {status} 的声明不一致或不完整，适用版本待核对", *applied, observed)
+            keys = observed.get("query_keys")
+            if keys is None or not 200 <= status < 300:
+                continue
+            observed_keys = {k.removesuffix("[redacted]") for k in keys}
+            required = [set(s.get("required_query", [])) for s in applied]
+            common = set.intersection(*required) - observed_keys
+            disputed = set.union(*required) - observed_keys - common
+            if disputed:
+                flag("scenario_gap", "不同契约对必填查询参数 " + "、".join(sorted(disputed)) + " 的要求不一致",
+                     *applied, observed)
+            if not common:
+                continue
+            fields = "、".join(sorted(common))
+            complete = observed.get("query_keys_complete")
+            if not all(s.get("query_contract_complete", True) for s in applied):
+                flag("scenario_gap", f"契约含未解析的参数引用，无法确认 {fields} 在此操作是否必填",
+                     *applied, observed)
+            elif complete is True:
+                flag("contradiction", f"成功响应的完整请求键清单缺少契约必填查询参数 {fields}，需核实部署或代理补全",
+                     *applied, observed)
+            elif complete is False or len(keys) < 20:
+                flag("scenario_gap", f"采集的查询键未见 {fields}，但键清单完整性未证实，不能判定违反契约",
+                     *applied, observed)
     return issues

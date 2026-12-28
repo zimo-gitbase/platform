@@ -1,10 +1,12 @@
 """Run-local, versioned observations. No requirement history or inferred test outcomes."""
-from collections import defaultdict
+import ast
+from collections import Counter
 import hashlib
 import json
 import re
 
 from .conditions import describe
+from .fact_relations import relate_candidates
 from .cross_verify import normalize_endpoint_path
 
 
@@ -32,10 +34,17 @@ def operations_from_json(text, path):
                 continue
             params = [p for group in (ops.get("parameters"), op.get("parameters"))
                       if isinstance(group, list) for p in group if isinstance(p, dict)]
+            # At operation level, a parameter overrides one of the same name/location.
+            # References may hide an override. We don't resolve or fetch them.
+            parameter_set = {(p.get("in") if isinstance(p.get("in"), str) else "", p["name"]): p
+                             for p in params if isinstance(p.get("name"), str)}
+            complete = not any("$ref" in p for p in params)
+            params = parameter_set.values()
             responses = op.get("responses")
             result.append({"file_path": path, "path": route, "method": method.upper(),
                            "required": sorted({p["name"] for p in params if p.get("required") is True
                                                and isinstance(p.get("name"), str)}),
+                           "query_contract_complete": complete,
                            "required_query": sorted({p["name"] for p in params if p.get("in")=="query"
                                                     and p.get("required") is True and isinstance(p.get("name"),str)}),
                            "responses": sorted(responses) if isinstance(responses, dict) else [],
@@ -47,108 +56,243 @@ TEST_CALL = re.compile(r"""\b(?:client|request|api|http|axios)\.(get|post|put|pa
 
 
 def test_references(text, path):
+    if str(path).endswith(".py"):
+        # A quoted line in a docstring is not a test call. Never run the test.
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError, RecursionError):
+            return []
+        rows = []
+        class Calls(ast.NodeVisitor):
+            owner = None
+
+            def visit_FunctionDef(self, node):
+                old = self.owner
+                self.owner = (node.name, node.lineno) if node.name.startswith("test") else None
+                for child in node.body:
+                    self.visit(child)
+                self.owner = old
+
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def visit_Call(self, node):
+                fn = node.func
+                obj = fn.value if isinstance(fn, ast.Attribute) else None
+                name = obj.id if isinstance(obj, ast.Name) else obj.attr if isinstance(obj, ast.Attribute) else ""
+                first = node.args[0] if node.args else None
+                if (name.lower() in {"client","request","api","http","axios"}
+                        and fn.attr.lower() in {"get","post","put","patch","delete","head","options"}
+                        and isinstance(first, ast.Constant) and isinstance(first.value, str)
+                        and first.value.startswith("/") and not first.value.startswith("//")):
+                    row = dict(file_path=path, line_number=node.lineno, method=fn.attr.upper(),
+                               path=first.value.split("?")[0].split("#")[0])
+                    if self.owner:
+                        row["test_owner"] = dict(name=self.owner[0], file_path=path, line_number=self.owner[1])
+                    rows.append(row)
+                self.generic_visit(node)
+        Calls().visit(tree)
+        return rows
     return [{"file_path": path, "line_number": i, "method": m[1].upper(), "path": m[2].split("?")[0]}
             for i, line in enumerate(text.splitlines(), 1)
             if not line.lstrip().startswith(("#", "//"))
             for m in TEST_CALL.finditer(line)]
 
 
+def _line(value):
+    return value if type(value) is int and value > 0 else None
+
+
+def _status(value):
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
+def _public_keys(value):
+    # The runner supplies names only. Do not ingest payloads, header values or URLs.
+    return list(dict.fromkeys(k[:100] for k in value if isinstance(k, str)))[:40] if isinstance(value, list) else []
+
+
+def _sig(value):
+    # The collector's signature may be URL#opaque-id. Never export URL/query data as a signature.
+    tail = str(value or "").rsplit("#", 1)[-1]
+    return tail if re.fullmatch(r"[\w.-]{1,64}", tail) else ""
+
+
+def _ref(value):
+    return str(value)[:160] if isinstance(value, (int, str)) and not isinstance(value, bool) else ""
+
+
+def _method(row):
+    return str(row.get("method") or "ANY").upper()
+
+
 def build_index(graphs, runtime, drafts, report, run_id):
-    """Fact id identifies a location/observation. Version tracks file or observation changes."""
-    records = {}
-    routes = defaultdict(list)
-    files = defaultdict(list)
-    tables = defaultdict(list)
-    rules = defaultdict(list)
-    gaps = []
-
-    def add(kind, ref, detail, *, graph=None, row=None, action=None):
-        row = row or {}
-        source = (graph or {}).get("source_id", "runtime")
-        path = row.get("file_path", "")
-        pos = f"{path}:{row['line_number']}" if row.get("line_number") else path
-        if pos:
-            ref = f"{source} · {pos}"
-        identity = [source, kind, ref, action, detail]
+    """Index observations and references, not business acceptance or test execution."""
+    records, gaps = {}, []
+    names = [g.get("source_id") if g.get("source_id") is not None else f"graph:{i}"
+             for i, g in enumerate(graphs, 1)]
+    counts = Counter(names)
+    revisions = {}
+    for i, g in enumerate(graphs):
+        # A snapshot is not a deployment id. Keep it distinct from an actual commit.
+        revisions[id(g)] = (g.get("commit") or (digest(g["digests"]) if g.get("digests") else ""))
+    def add(kind, label, detail, *, graph=None, row=None, op=None, token=None, meta=None):
+        row, meta = row or {}, meta or {}
+        path, line = str(row.get("file_path") or ""), _line(row.get("line_number"))
+        if graph is None:
+            sid, source_key, revision, commit = "runtime", ["run", run_id], "", ""
+            ref, vk = label, "observation"
+        else:
+            sid = names[graph_ids[id(graph)]]
+            revision, commit = revisions[id(graph)], graph.get("commit") or ""
+            source_key = ["repository", sid]
+            if counts[sid] > 1:
+                source_key += [revision or f"graph:{graph_ids[id(graph)]}"]
+            pos = f"{path}:{line}" if line else path
+            ref = f"{sid} · {pos}" if pos else str(sid)
+            vk = "file" if path and graph.get("digests", {}).get(path) else "record"
+        identity = [source_key, kind, path, line, op, token]
         key = digest(identity)[:20]
-        data = {"id": key, "kind": kind, "ref": ref, "detail": detail,
-                "version": (graph or {}).get("digests", {}).get(path) or digest(identity),
-                "commit": (graph or {}).get("commit", ""), "links": []}
-        if action:
-            data["operation"] = " ".join(action)
-            routes[action[1]].append((action[0], key))
+        file_version = (graph or {}).get("digests", {}).get(path, "")
+        version = file_version or digest([identity, detail, meta])
+        if meta.get("call_chain"):
+            # The wrapper can change without touching the call site.
+            version, vk = digest([version, meta["call_chain"]]), "call_chain"
+        data = dict(id=key, kind=kind, ref=ref, detail=detail, version=version,
+                    version_kind=vk, run_id=run_id, scope="runtime" if graph is None else "source",
+                    source_id=sid, source_version=revision, commit=commit, links=[])
         if path:
-            files[(source, path)].append(key)
-        records.setdefault(key, data)
-        return key
+            data.update(file_path=path, line_number=line, file_version=file_version)
+        if op and op[1]:
+            data.update(method=op[0], path=op[1], operation=f"{op[0]} {op[1]}")
+        data.update(meta)
+        if key in records and records[key]["version"] != version:
+            # Never overwrite a conflicting snapshot/event in the same run.
+            key = data["id"] = digest([identity, version])[:20]
+        return records.setdefault(key, data)
 
+    graph_ids = {id(g): i for i, g in enumerate(graphs)}
     for g in graphs:
+        name = g.get("source_name") or names[graph_ids[id(g)]]
         if g.get("truncated"):
-            gaps.append(f"{g['source_name']} 达到文件扫描上限")
+            gaps.append(f"{name} 达到文件扫描上限")
         if g.get("unreadable"):
-            gaps.append(f"{g['source_name']} 有 {g['unreadable']} 个文件未读取")
-        for collection, label in (("backend_routes", "后端声明"), ("frontend_calls", "前端调用"),
-                                  ("contracts", "接口契约"), ("test_references", "测试调用")):
-            for r in g.get(collection, []):
-                method = str(r.get("method") or "ANY").upper()
-                route = normalize_endpoint_path(r["path"])
+            gaps.append(f"{name} 有 {g['unreadable']} 个文件未读取")
+        for collection, kind in (("backend_routes", "后端声明"), ("frontend_calls", "前端调用"),
+                                 ("contracts", "接口契约"), ("test_references", "测试调用")):
+            for row in g.get(collection, []):
+                raw = row.get("path") or ""
+                route, method = normalize_endpoint_path(raw), _method(row)
+                if not route:
+                    continue
+                op = (method, route)
                 detail = f"{method} {route}"
+                token, extra = [str(raw).split("?")[0].split("#")[0]], {}
                 if collection == "contracts":
-                    detail += f" · {r['summary']} · 必填 {r['required']} · 声明响应 {r['responses']}"
+                    required = [v for v in row.get("required", []) if isinstance(v, str)]
+                    responses = sorted({str(v).upper() for v in row.get("responses", [])
+                                        if re.fullmatch(r"(?:[1-5](?:[0-9]{2}|XX)|DEFAULT)", str(v), re.I)})
+                    extra.update(required_query=[v for v in row.get("required_query", []) if isinstance(v, str)],
+                                 query_contract_complete=row.get("query_contract_complete", True), responses=responses)
+                    detail += f" · {row.get('summary') or ''} · 必填 {required} · 声明响应 {responses}"
                 if collection == "test_references":
+                    if row.get("test_owner"):
+                        extra["test_owner"] = dict(row["test_owner"])
                     detail += " · 仅定位调用，未执行"
-                key = add(label, "", detail, graph=g, row=r, action=(method, route))
-                if r.get("route_declaration"):
-                    declaration = r["route_declaration"]
-                    add("路由声明", "", detail, graph=g, row=declaration, action=(method, route))
-                    if r.get("method_scope_complete") is False:
-                        gap = f"{route}：处理函数 {r.get('handler')} 的完整 HTTP 方法范围未证实"
-                        if gap not in gaps:
-                            gaps.append(gap)
-                if collection == "contracts":
-                    records[key]["responses"] = r["responses"]
-                    records[key]["required_query"] = r.get("required_query", [])
-                for rule in r.get("conditions", []):
-                    key = add("源码分支", "", describe(rule), graph=g, row={**r,**rule})
-                    records[key]["operation"] = f"{method} {route}"
-                    rules[method,route,describe(rule)].append(key)
-        for t in g.get("tests", []):
-            add("测试定义", "", t["name"], graph=g, row=t)
-        for f in g.get("files", []):
-            for label in f.get("ui_labels", []):
-                add("界面声明", "", label, graph=g, row=f)
+                if collection == "frontend_calls" and row.get("call_chain"):
+                    chain = []
+                    for step in row["call_chain"]:
+                        if not isinstance(step, dict) or not step.get("file_path") or not _line(step.get("line_number")):
+                            continue
+                        fp, ln = step["file_path"], step["line_number"]
+                        anchor = dict(source_id=names[graph_ids[id(g)]], file_path=fp, line_number=ln,
+                                      file_version=g.get("digests", {}).get(fp, ""))
+                        # Keep a content fingerprint rather than copying literals/possible credentials.
+                        if step.get("snippet"):
+                            anchor["snippet_hash"] = digest(str(step["snippet"]))
+                        chain.append(anchor)
+                    if chain:
+                        extra["call_chain"] = chain
+                        token.append([(a["file_path"], a["line_number"]) for a in chain])
+                add(kind, "", detail, graph=g, row=row, op=op, token=token, meta=extra)
+                if row.get("route_declaration"):
+                    add("路由声明", "", f"{method} {route}", graph=g, row=row["route_declaration"], op=op, token=token)
+                    if row.get("method_scope_complete") is False:
+                        gaps.append(f"{route}：处理函数 {row.get('handler')} 的完整 HTTP 方法范围未证实")
+                for rule in row.get("conditions", []):
+                    # Include operation, typed trigger/outcome and exact handler provenance.
+                    # The same branch line can serve two methods or paths.
+                    add("源码分支", "", describe(rule), graph=g, row={**row, **rule}, op=op,
+                        token=[token, rule], meta={"rule": dict(rule)})
+        for test in g.get("tests", []):
+            add("测试定义", "", test["name"], graph=g, row=test, token=test["name"])
+        for file in g.get("files", []):
+            for label in file.get("ui_labels", []):
+                add("界面声明", "", label, graph=g, row=file, token=label)
         for view in g.get("ui_views", []):
-            add("页面入口", "", view["name"], graph=g, row=view)
+            add("页面入口", "", view["name"], graph=g, row=view, token=view["name"])
         for table in g.get("db_models", []):
             name = table["name"]
-            key = add("数据结构", "", name + " · " + "、".join(f["name"] for f in table["fields"]),
-                      graph=g, row=table)
-            tables[name.lower()].append(key)
+            add("数据结构", "", name + " · " + "、".join(f["name"] for f in table["fields"]),
+                graph=g, row=table, token=name, meta={"table": name})
 
-    for i, item in enumerate(runtime.get("network", []), 1):
-        route = normalize_endpoint_path(item.get("path", ""))
-        method = str(item.get("method") or "ANY").upper()
-        status = item.get("status")
-        state = status if type(status) is int and 100 <= status <= 599 else "未知"
-        key = add("网络观察", f"请求 {i}", f"{method} {route} · 响应 {state} · {item.get('action_label') or '动作未知'}",
-            action=(method, route))
-        records[key]["http_status"] = state if type(state) is int else None
-        if isinstance(item.get("query_keys"),list):
-            records[key]["query_keys"] = item["query_keys"]
-    for page in runtime.get("ax", []):
+    runtime = runtime or {}
+    for i, ev in enumerate(runtime.get("network", []), 1):
+        method, path = _method(ev), normalize_endpoint_path(ev.get("path"))
+        http = _status(ev.get("status"))
+        rid, aid = _ref(ev.get("request_id")), _ref(ev.get("action_id"))
+        outcome = str(ev.get("outcome") or ("http_error" if http and http >= 400 else
+                      "response" if http else "transport_failure" if ev.get("error") else "unknown"))
+        extra = dict(request_id=rid, action_id=aid, action_label=_ref(ev.get("action_label")),
+                     action_kind=_ref(ev.get("action_kind")), association=_ref(ev.get("association")),
+                     outcome=outcome, http_status=http)
+        for field in ("response_keys", "body_keys"):
+            if isinstance(ev.get(field), list):
+                extra[field] = _public_keys(ev[field])
+        if isinstance(ev.get("same_origin"), bool):
+            extra["same_origin"] = ev["same_origin"]
+        if isinstance(ev.get("query_keys"), list):
+            extra["query_keys"] = _public_keys(ev["query_keys"])
+            complete = ev.get("query_keys_complete")
+            lossless = (len(ev["query_keys"]) <= 40 and all(isinstance(k, str) and len(k) <= 100
+                                                         for k in ev["query_keys"]))
+            extra["query_keys_complete"] = (complete and lossless) if isinstance(complete, bool) else None
+        for field in ("source_commit", "deployment_commit", "path_template"):
+            if ev.get(field):
+                extra[field] = _ref(ev[field])
+        if ev.get("deployment_source_id") is not None:
+            extra["deployment_source_id"] = ev["deployment_source_id"]
+        add("网络观察", f"请求 {rid or i}", f"{method} {path} · 响应 {http or '未知'} · {extra['action_label'] or '动作未知'}",
+            op=(method, path), token=["request", rid or i], meta=extra)
+    for i, page in enumerate(runtime.get("ax", []), 1):
+        signature = _sig(page.get("signature"))
         labels = [str(s)[:60] for k in ("headings", "buttons") for s in page.get(k, [])]
-        add("页面观察", str(page.get("signature") or "入口"), " · ".join(labels) or "未读到标题和按钮")
-    for tr in runtime.get("transitions", []):
-        ref = f"{tr.get('from_sig')} → {tr.get('to_sig')}"
-        action = str(tr.get("action") or "未知动作")
-        for req in tr.get("apis") or [{}]:
-            pair = (str(req.get("method") or "ANY").upper(),normalize_endpoint_path(req.get("path","")))
-            add("状态观察", ref, action, action=pair if pair[1] else None)
+        add("页面观察", signature or f"页面 {i}", " · ".join(labels) or "未读到标题和按钮",
+            token=signature or i, meta={"signature": signature})
+    for i, tr in enumerate(runtime.get("transitions", []), 1):
+        before, after = _sig(tr.get("from_sig")), _sig(tr.get("to_sig"))
+        aid, label = _ref(tr.get("action_id")), _ref(tr.get("action")) or "未知动作"
+        change = str(tr.get("state_change") or "unknown")
+        for j, req in enumerate(tr.get("apis") or [{}]):
+            method, path = _method(req), normalize_endpoint_path(req.get("path"))
+            rid = _ref(req.get("request_id"))
+            info = dict(from_sig=before, to_sig=after, action_id=aid, action_label=label,
+                        action_kind=_ref(tr.get("action_kind")), state_change=change,
+                        request_id=rid, http_status=_status(req.get("status")),
+                        outcome=_ref(req.get("outcome")), assertion_result="not_checked")
+            if type(tr.get("pending_at_snapshot")) is int:
+                info["pending_at_snapshot"] = max(0, tr["pending_at_snapshot"])
+            add("状态观察", f"{before or '?'} → {after or '?'}", label,
+                op=(method, path) if path else None, token=[i, aid, rid or j], meta=info)
+    gap_reasons = Counter(ev["reason"] for ev in runtime.get("runtime_gaps", [])
+                          if isinstance(ev, dict) and isinstance(ev.get("reason"), str)
+                          and re.fullmatch(r"[a-z_]{1,60}", ev["reason"]))
+    for reason, count in sorted(gap_reasons.items()):
+        gaps.append(f"运行采集留有 {count} 处缺口（{reason}），未观察到的操作不计为已验证")
     if runtime.get("blocked"):
         gaps.append(f"受限探索拦截了 {runtime['blocked']} 个请求，相关行为未知")
-    if runtime.get("summary",{}).get("budget_reached"):
+    if runtime.get("summary", {}).get("budget_reached"):
         gaps.append("已达到页面、步骤或网络采集上限，可能存在未走到的路径")
-    if runtime.get("summary",{}).get("errors"):
+    if runtime.get("summary", {}).get("errors"):
         gaps.append("部分页面访问或元素提取失败，界面证据不完整")
     if not runtime.get("pages_done"):
         gaps.append("本次没有成功采集运行页面")
@@ -159,28 +303,7 @@ def build_index(graphs, runtime, drafts, report, run_id):
     if not any(g.get("test_references") for g in graphs):
         gaps.append("未定位到现有测试对接口的直接调用")
 
-    for draft in drafts:
-        target = draft["target_ref"]
-        ids = []
-        if draft.get("rule"):
-            ids.extend(rules[draft["methods"][0],target,describe(draft["rule"])])
-        elif target.startswith("table:"):
-            ids.extend(tables[target[6:].lower()])
-        elif target.startswith("module:"):
-            for ev in draft["evidences"]:
-                ids.extend(k for k in files[(ev.get("source_id"), ev.get("file_path"))]
-                           if records[k]["kind"] in ("界面声明", "页面入口"))
-        else:
-            methods = set(draft.get("methods") or [])
-            ids.extend(k for method, k in routes[target] if method in methods)
-            if target.startswith("/rest/v1/"):
-                ids.extend(tables[target.split("/")[3]])
-        draft["fact_ids"] = list(dict.fromkeys(ids))
-        draft["review_state"] = ("conflict" if draft.get("cross_status") == "conflict" else
-                                 "inference" if ids and draft.get("cross_status", "").startswith("verified_")
-                                 else "unknown")
-        for key in draft["fact_ids"]:
-            records[key]["links"].append(draft["origin_key"])
-    items = list(records.values())
-    return {"schema": 1, "run_id": run_id, "facts": items, "gaps": gaps,
-            "unlinked": sum(not item["links"] for item in items)}
+    coverage = relate_candidates(records, drafts, report)
+    facts = list(records.values())
+    return {"schema": 2, "run_id": run_id, "facts": facts, "gaps": list(dict.fromkeys(gaps)),
+            "unlinked": sum(not f["links"] for f in facts), "link_summary": coverage}
