@@ -81,7 +81,8 @@ export const api = {
   requirement: (id: number) => req(`/api/requirements/${id}/`),
   archiveRequirement: (id: number, decision: {code:string; version:number; confirmed:boolean; reason:string; evidence:string}) =>
     req(`/api/requirements/${id}/archive`, {method: 'POST', body: JSON.stringify(decision)}),
-  upgradeRequirement: (id: number, content: string, note: string, autoRegen = true) => req(`/api/requirements/${id}/upgrade`, { method: 'POST', body: JSON.stringify({ content, change_note: note, auto_regen: autoRegen }) }),
+  upgradeRequirement: (id: number, content: string, note: string, autoRegen = true, review?: {base_version:number; acceptance_criteria:string}) =>
+    req(`/api/requirements/${id}/upgrade`, { method: 'POST', body: JSON.stringify({ content, change_note: note, auto_regen: autoRegen, ...review }) }),
   regenerateRequirement: (id: number, body: any = {}) => req(`/api/requirements/${id}/regenerate`, { method: 'POST', body: JSON.stringify(body) }),
   createTestcase: (pid: number, body: object) => req(`/api/projects/${pid}/testcases/`, { method: 'POST', body: JSON.stringify(body) }),
   testcase: (id: number) => req(`/api/testcases/${id}/`),

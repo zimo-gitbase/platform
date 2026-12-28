@@ -83,12 +83,15 @@ def import_document(project, title: str, content: str, user=None) -> list[Requir
     return created
 
 @transaction.atomic
-def upgrade_requirement(req: Requirement, content: str, user=None, change_note: str = "") -> Requirement:
+def upgrade_requirement(req: Requirement, content: str, user=None, change_note: str = "",
+                        acceptance: str | None = None) -> Requirement:
     """需求升版：新增不可变版本，并触发影响分析（关联用例待复核、代码过期）。"""
     from apps.traceability.services import on_requirement_upgraded
+    if acceptance is None:
+        acceptance = req.versions.filter(version_no=req.current_version).values_list("acceptance_criteria", flat=True).first() or ""
     new_no = req.current_version + 1
     RequirementVersion.objects.create(requirement=req, version_no=new_no, content=content,
-                                      source="edit", change_note=change_note, created_by=user)
+                                      acceptance_criteria=acceptance, source="edit", change_note=change_note, created_by=user)
     req.current_version = new_no
     req.save(update_fields=["current_version", "updated_at"])
     on_requirement_upgraded(req, new_no)

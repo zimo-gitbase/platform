@@ -47,7 +47,9 @@ def trace_for_requirement(req) -> dict:
             defects.append({"id": d.id, "code": d.code, "title": d.title, "status": d.status,
                             "requirement_version": link.requirement_version})
     versions = [{"version_no": v.version_no, "content": v.content, "source": v.source,
-                 "change_note": v.change_note} for v in req.versions.all()]
+                 "acceptance_criteria": v.acceptance_criteria, "change_note": v.change_note,
+                 "evidence_refs": [e.source_ref or e.file_path for e in v.evidences.all()]}
+                for v in req.versions.prefetch_related("evidences").order_by("-version_no")]
     return {"id": req.id, "project_id": req.project_id, "code": req.code, "title": req.title, "current_version": req.current_version,
             "status": req.status, "versions": versions, "testcases": cases, "defects": defects}
 

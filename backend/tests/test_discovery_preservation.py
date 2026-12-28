@@ -110,3 +110,22 @@ class PreservationTests(TestCase):
         req = self.project.requirements.get(origin_key="origin-0")
         self.assertEqual(req.current_version,2)
         self.assertEqual(req.versions.get(version_no=2).content,"v2")
+
+    def test_human_review_cannot_overwrite_stale_versions_or_copy_suggestions(self):
+        self.run.draft_requirements[0].update(acceptance_criteria="待核对",evidences=[{"file_path":"a.py"}])
+        self.run.save()
+        self.post(self.url,{"selected_origin_keys":["origin-0"]},201)
+        req = self.project.requirements.get(origin_key="origin-0")
+        path = f"/api/requirements/{req.pk}"
+        decision = dict(content="v2",base_version=1,acceptance_criteria="独立验收")
+        self.post(path+"/upgrade",{**decision,"acceptance_criteria":" "},400)
+        self.post(path+"/upgrade",{**decision,"base_version":True},409)
+        self.assertNotIn("regen",self.post(path+"/upgrade",decision,200))
+        self.post(path+"/upgrade",decision,409)
+        current,previous = self.client.get(path+"/").json()["versions"]
+        self.assertEqual((current["acceptance_criteria"],current["evidence_refs"]),("独立验收",[]))
+        self.assertEqual((previous["acceptance_criteria"],previous["evidence_refs"]),("待核对",["a.py"]))
+        viewer = get_user_model().objects.create(username="readonly")
+        ProjectMember.objects.create(project=self.project,user=viewer,role="viewer")
+        self.client.force_login(viewer)
+        self.post(path+"/upgrade",{**decision,"base_version":2},403)

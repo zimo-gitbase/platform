@@ -86,7 +86,7 @@
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">{{ t('req.versionHistory') }}</span><span class="section-sub">{{ t('req.versionCount', { n: r.versions.length }) }}</span></div></div>
           <div class="timeline">
-            <div v-for="(v, i) in r.versions" :key="v.version_no" class="titem" :class="{ current: i === 0 }">
+            <div v-for="v in r.versions" :key="v.version_no" class="titem" :class="{ current: v.version_no === r.current_version }">
               <div class="tdot"></div>
               <div class="tbody">
                 <div class="thead">
@@ -95,12 +95,18 @@
                   <span class="dim ttime">{{ v.change_note || t('req.noChangeNote') }}</span>
                 </div>
                 <pre class="tcontent">{{ v.content }}</pre>
+                <b>{{ v.source === 'mined' ? '候选验证方案，预期待确认' : '验收条件' }}</b>
+                <pre class="tcontent">{{ v.acceptance_criteria || '待补充' }}</pre>
+                <details v-if="v.evidence_refs?.length">
+                  <summary>此版本依据 · {{ v.evidence_refs.length }} 条</summary>
+                  <div v-for="(ref,n) in v.evidence_refs" :key="n">{{ ref }}</div>
+                </details>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="panel">
+        <div v-if="r.status === 'active'" class="panel">
           <div class="panel-head">
             <div class="left"><span class="panel-title">{{ t('req.upgradeHead') }}</span></div>
             <span class="section-sub">{{ t('req.upgradeSub') }}</span>
@@ -111,9 +117,14 @@
           </div>
           <el-form label-position="top">
             <el-form-item :label="t('req.fieldContent')"><el-input v-model="content" type="textarea" :rows="6" :placeholder="t('req.contentPh')" /></el-form-item>
-            <el-form-item :label="t('req.fieldNote')"><el-input v-model="note" :placeholder="t('req.notePh')" /></el-form-item>
+            <el-form-item label="验收条件与独立预期">
+              <el-input v-model="acceptance" type="textarea" :rows="4" data-testid="review-acceptance"
+                placeholder="依据业务评审填写可观察结果、反例和依据。候选建议可在上方查看。" />
+            </el-form-item>
+            <el-checkbox v-model="autoRegen">升版时自动再生关联用例并触发回归</el-checkbox>
+            <el-form-item :label="t('req.fieldNote')"><el-input v-model="note" maxlength="500" :placeholder="t('req.notePh')" /></el-form-item>
           </el-form>
-          <el-button type="primary" style="width:100%" :loading="upBusy" @click="upgrade">{{ t('req.publish') }}</el-button>
+          <el-button type="primary" style="width:100%" :loading="upBusy" data-testid="review-publish" @click="upgrade">{{ t('req.publish') }}</el-button>
           <el-button style="width:100%;margin-top:8px" :loading="regenBusy" @click="regenCases">
             {{ t('req.regenCases') }}
           </el-button>
@@ -123,7 +134,7 @@
     </div>
 
     <div class="quality-row">
-      <RequirementQualityPanel :requirement-id="r.id" />
+      <RequirementQualityPanel :key="r.id + '-' + r.current_version" :requirement-id="r.id" />
     </div>
   </div>
 </template>
@@ -144,7 +155,18 @@ const r = ref<any>(null); const content = ref(''); const note = ref('')
 const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref(''); const genMsg = ref('')
 const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const regenBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
-async function load() { r.value = await api.requirement(Number(route.params.id)) }
+const acceptance = ref(''), autoRegen = ref(false), baseVersion = ref(0)
+async function load(reset = false) {
+  const data = await api.requirement(Number(route.params.id))
+  if (!r.value || reset) {
+    const latest = data.versions.find((v:any) => v.version_no === data.current_version)
+    content.value = latest?.content || ''
+    acceptance.value = latest?.source === 'mined' ? '' : (latest?.acceptance_criteria || '')
+    baseVersion.value = data.current_version
+    autoRegen.value = !data.versions.some((v:any) => v.source === 'mined')
+  }
+  r.value = data
+}
 const archiveOpen = ref(false), archiving = ref(false), confirmed = ref(false)
 const reason = ref(''), evidence = ref('')
 let reviewed: {id:number;code:string;version:number}
@@ -189,14 +211,17 @@ async function aiGen() {
 }
 async function upgrade() {
   if (!content.value.trim()) { upMsg.value = '新版本内容不能为空'; return }
+  if (!acceptance.value.trim() && r.value.versions.some((v:any) => v.source === 'mined')) {
+    upMsg.value = '请填写独立验收条件后再发布'; return
+  }
   upBusy.value = true; upMsg.value = ''
   try {
-    const r = await api.upgradeRequirement(Number(route.params.id), content.value, note.value)
-    content.value = ''; note.value = ''
+    const r = await api.upgradeRequirement(Number(route.params.id), content.value, note.value, autoRegen.value, {base_version:baseVersion.value, acceptance_criteria:acceptance.value})
+    note.value = ''
     const regen = r.regen || {}
     const n = (regen.regenerated || []).length
     upMsg.value = '新版本已发布，已触发影响分析' + (n ? `；自动再生 ${n} 条关联用例（规则版）` : (regen.note ? '；' + regen.note : ''))
-    await load()
+    await load(true)
   } catch (e: any) { upMsg.value = e.message } finally { upBusy.value = false }
 }
 async function regenCases() {
@@ -208,7 +233,7 @@ async function regenCases() {
     await load()
   } catch (e: any) { upMsg.value = e.message } finally { regenBusy.value = false }
 }
-onMounted(load)
+onMounted(() => load())
 </script>
 
 <style scoped>

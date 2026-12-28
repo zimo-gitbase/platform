@@ -614,6 +614,8 @@ def apply_mining_run(
                 req.confidence = conf
                 req.title, req.module = title, module
                 req.save(update_fields=["current_version", "confidence", "title", "module", "updated_at"])
+                from apps.traceability.services import on_requirement_upgraded
+                on_requirement_upgraded(req, new_no)
                 updated.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
         else:
             while f"REQ-{next_number:03d}" in used_codes:

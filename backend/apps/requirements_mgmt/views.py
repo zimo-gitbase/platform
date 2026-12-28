@@ -105,15 +105,32 @@ def archive_requirement_view(request, req_id: int):
 
 @csrf_exempt
 def upgrade_requirement_view(request, req_id: int):
-    req = get_object_or_404(Requirement, id=req_id)
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
     operator = current_operator(request)
     data = parse_body(request)
-    if not data.get("content"):
-        return fail("content 必填：新版本需求内容")
-    services.upgrade_requirement(req, data["content"], user=operator, change_note=data.get("change_note", ""))
-    req.refresh_from_db()
+    if not isinstance(data.get("content"), str) or not data["content"].strip():
+        return fail("请填写需求正文")
+    if "acceptance_criteria" in data and not isinstance(data["acceptance_criteria"], str):
+        return fail("验收条件需要文本")
+    if not isinstance(data.get("change_note",""),str) or len(data.get("change_note","")) > 500:
+        return fail("变更说明不能超过 500 字")
+    with transaction.atomic():
+        req = get_object_or_404(Requirement.objects.select_for_update(), id=req_id)
+        mined = req.versions.filter(source="mined").exists()
+        reviewing = mined or "acceptance_criteria" in data or "base_version" in data
+        if (reviewing or req.origin_key or getattr(request.user, "is_authenticated", False)) and not can_write_project(operator, req.project):
+            return fail("无项目写权限", status=403)
+        if req.status != "active":
+            return fail("仅启用需求可升版", status=409)
+        if reviewing and (type(data.get("base_version")) is not int or data["base_version"] != req.current_version):
+            return fail("版本已变化，请刷新后重新复核", status=409)
+        if mined and not data.get("acceptance_criteria", "").strip():
+            return fail("请填写独立验收条件")
+        services.upgrade_requirement(req, data["content"], user=operator, change_note=data.get("change_note", ""),
+                                     acceptance=data.get("acceptance_criteria"))
     payload = {"id": req.id, "code": req.code, "version": req.current_version}
-    if data.get("auto_regen", True):
+    if data.get("auto_regen", not reviewing) is True:
         from apps.projects.regen import regenerate_for_requirement
         payload["regen"] = regenerate_for_requirement(
             req, use_llm=bool(data.get("use_llm", False)), user=operator)
