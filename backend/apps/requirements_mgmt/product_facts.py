@@ -36,6 +36,8 @@ def operations_from_json(text, path):
             result.append({"file_path": path, "path": route, "method": method.upper(),
                            "required": sorted({p["name"] for p in params if p.get("required") is True
                                                and isinstance(p.get("name"), str)}),
+                           "required_query": sorted({p["name"] for p in params if p.get("in")=="query"
+                                                    and p.get("required") is True and isinstance(p.get("name"),str)}),
                            "responses": sorted(responses) if isinstance(responses, dict) else [],
                            "summary": str(op.get("summary") or "")[:140]})
     return result
@@ -95,7 +97,10 @@ def build_index(graphs, runtime, drafts, report, run_id):
                     detail += f" · {r['summary']} · 必填 {r['required']} · 声明响应 {r['responses']}"
                 if collection == "test_references":
                     detail += " · 仅定位调用，未执行"
-                add(label, "", detail, graph=g, row=r, action=(method, route))
+                key = add(label, "", detail, graph=g, row=r, action=(method, route))
+                if collection == "contracts":
+                    records[key]["responses"] = r["responses"]
+                    records[key]["required_query"] = r.get("required_query", [])
                 for rule in r.get("conditions", []):
                     key = add("源码分支", "", describe(rule), graph=g, row={**r,**rule})
                     records[key]["operation"] = f"{method} {route}"
@@ -118,8 +123,11 @@ def build_index(graphs, runtime, drafts, report, run_id):
         method = str(item.get("method") or "ANY").upper()
         status = item.get("status")
         state = status if type(status) is int and 100 <= status <= 599 else "未知"
-        add("网络观察", f"请求 {i}", f"{method} {route} · 响应 {state} · {item.get('action_label') or '动作未知'}",
+        key = add("网络观察", f"请求 {i}", f"{method} {route} · 响应 {state} · {item.get('action_label') or '动作未知'}",
             action=(method, route))
+        records[key]["http_status"] = state if type(state) is int else None
+        if isinstance(item.get("query_keys"),list):
+            records[key]["query_keys"] = item["query_keys"]
     for page in runtime.get("ax", []):
         labels = [str(s)[:60] for k in ("headings", "buttons") for s in page.get(k, [])]
         add("页面观察", str(page.get("signature") or "入口"), " · ".join(labels) or "未读到标题和按钮")

@@ -239,7 +239,7 @@
             <el-radio-button value="reqs">需求条目清单（{{ (activeRun?.draft_requirements || []).length }}）</el-radio-button>
           </el-radio-group>
           <div class="m-inline" style="flex-wrap: wrap;">
-            <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库多源匹配项</el-checkbox>
+            <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库多源匹配且无冲突项</el-checkbox>
             <small>在清单中勾选入库项。表头只选本页，跨页保留选择。</small>
             <el-button size="small" @click="openPrdForRun(activeRun)">全屏阅读</el-button>
             <el-button size="small" @click="downloadMiningPrd(activeRun!.id)">下载 (.md)</el-button>
@@ -265,6 +265,9 @@
             <template #default="{row}">
               <section style="padding:6px 40px;white-space:pre-wrap;overflow-wrap:anywhere">
                 <b>{{ row.review_state === 'inference' ? '推断需求' : row.review_state === 'conflict' ? '存在差异' : '未验证假设' }}</b>
+                <p v-for="(note,i) in row.review_notes" :key="i">
+                  {{ note.message }} · {{ note.fact_ids.join('、') }}
+                </p>
                 <p>{{ row.content }}</p>
                 <p>{{ row.acceptance_criteria }}</p>
                 <p>关联证据 {{ row.fact_ids?.join('、') || '未建立关联' }}</p>
@@ -279,6 +282,13 @@
           </el-table-column>
           <el-table-column prop="module" label="模块" width="140" show-overflow-tooltip />
           <el-table-column prop="title" label="需求标题" min-width="230" show-overflow-tooltip />
+          <el-table-column label="复核" width="98">
+            <template #default="{ row }">
+              <el-tag :type="row.review_state === 'conflict' ? 'danger' : 'info'" size="small">
+                {{ row.review_state === 'conflict' ? '存在差异' : row.review_state === 'inference' ? '推断需求' : '待核实' }}
+              </el-tag>
+            </template>
+          </el-table-column>
           <el-table-column label="类型" width="66">
             <template #default="{ row }"><el-tag size="small" effect="plain">{{ row.category || 'FR' }}</el-tag></template>
           </el-table-column>

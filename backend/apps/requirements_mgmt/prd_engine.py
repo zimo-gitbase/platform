@@ -13,6 +13,7 @@ import requests
 
 from apps.core.module_views import normalize_module
 from .conditions import describe, review_steps
+from .proposition_review import review_claims
 
 VERIFIED_STATUSES = {"verified_triple", "verified_fe_be", "verified_be_runtime", "verified_fe_runtime"}
 
@@ -514,7 +515,7 @@ def verify_and_review_drafts(
                 base = root_map.get(ev.get("source_id")) or root_map.get(role) or next(iter(root_map.values()), None)
                 if base and fp:
                     t = (base / fp).resolve()
-                    if not t.exists() or not t.is_file():
+                    if not t.is_relative_to(base.resolve()) or not t.is_file():
                         issues.append({"origin_key": d["origin_key"], "module": d["module"], "category": "no_evidence", "description": f"证据文件不存在：{fp}"})
                         by_cat["no_evidence"] += 1
                     elif ev.get("line_number"):
@@ -526,10 +527,15 @@ def verify_and_review_drafts(
                         except OSError:
                             pass
 
-        ac = d.get("acceptance_criteria") or ""
-        if not re.search(r"\b(WHEN|IF|WHILE|SHALL|Given|When|Then)\b|应当|必须|应|若.*则|当.*时", ac):
-            issues.append({"origin_key": d["origin_key"], "module": d["module"], "category": "untestable", "description": "验收标准缺少可验证断言句式"})
+        if not str(d.get("acceptance_criteria") or "").strip():
+            issues.append({"origin_key": d["origin_key"], "module": d["module"], "category": "untestable",
+                           "description": "缺少对照步骤和预期结果的确认方式"})
             by_cat["untestable"] += 1
+
+    if cross_report.get("fact_index"):
+        findings = review_claims(drafts, cross_report["fact_index"])
+        issues.extend(findings)
+        by_cat.update(item["category"] for item in findings)
 
     for mm in (cross_report.get("mismatches") or []):
         issues.append({
@@ -698,6 +704,7 @@ def assemble_prd_markdown(
                 "",
                 "**建议核对方式（预期待确认）**",
                 d["acceptance_criteria"],
+                *["- 复核提示 " + n["message"] + " · " + "、".join(n["fact_ids"]) for n in d.get("review_notes", [])],
                 "证据编号 " + "、".join(d.get("fact_ids", [])) if d.get("fact_ids") else "尚无直接证据关联",
                 "",
             ])

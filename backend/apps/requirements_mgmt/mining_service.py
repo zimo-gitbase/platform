@@ -511,7 +511,8 @@ def apply_mining_run(
     all_drafts = list(run.draft_requirements or [])
     drafts = list(all_drafts)
     if only_confirmed:
-        drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES]
+        drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES
+                  and d.get("review_state", "inference") == "inference"]
     if selected_origin_keys is not None:
         if (not isinstance(selected_origin_keys, list) or not selected_origin_keys
                 or not all(isinstance(key, str) and key for key in selected_origin_keys)
