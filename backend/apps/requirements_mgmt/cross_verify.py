@@ -294,7 +294,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "repo_role": g.get("repo_role") or "frontend",
                 "source_id": g.get("source_id"),
                 "snippet": call.get("snippet", ""),
-                **{key: call[key] for key in ("call_chain", "source_anchor") if key in call},
+                **{key: call[key] for key in ("call_chain", "source_anchor", "caller") if key in call},
             })
 
     # 3. 聚合运行时网络抓包

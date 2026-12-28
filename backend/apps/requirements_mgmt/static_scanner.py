@@ -64,20 +64,26 @@ _TS_LANG_CACHE: dict[str, Any] = {}
 
 
 def _get_ts_parser(lang: str):
-    if lang in _TS_LANG_CACHE:
-        return _TS_LANG_CACHE[lang]
-    parser = None
     try:
-        from tree_sitter import Parser
-        import tree_sitter_language_pack as tslp
-        ts_name = "javascript" if lang == "javascript" else lang
-        language = tslp.get_language(ts_name)
-        if language is not None:
-            parser = Parser(language)
+        from tree_sitter import Language, Parser
+        if lang not in _TS_LANG_CACHE:
+            if lang == "javascript":
+                import tree_sitter_javascript
+                language = Language(tree_sitter_javascript.language())
+            elif lang in {"typescript", "tsx"}:
+                import tree_sitter_typescript
+                grammar = tree_sitter_typescript.language_tsx if lang == "tsx" else tree_sitter_typescript.language_typescript
+                language = Language(grammar())
+            else:
+                import tree_sitter_language_pack as tslp
+                language = tslp.get_language(lang)
+            _TS_LANG_CACHE[lang] = language
+        # Language is immutable. Parser is stateful; do not share it between jobs.
+        language = _TS_LANG_CACHE[lang]
+        return Parser(language) if language is not None else None
     except Exception:
-        parser = None
-    _TS_LANG_CACHE[lang] = parser
-    return parser
+        _TS_LANG_CACHE[lang] = None
+        return None
 
 
 def _should_skip_file(rel: str, p: Path) -> bool:
@@ -115,10 +121,12 @@ def _snippet_at(lines: list[str], lineno: int, radius: int = 1) -> str:
     return "\n".join(lines[lo:hi]).strip()[:400]
 
 
-def _extract_inline_scripts_from_html(text: str) -> list[tuple[int, str]]:
+def _extract_inline_scripts_from_html(text: str) -> list[tuple[int, str, str]]:
     """提取 HTML/Vue/Svelte 中的 <script> 块，保留起始行号偏移。"""
-    blocks: list[tuple[int, str]] = []
-    for m in re.finditer(r"<script\b([^>]*)>(.*?)</script>", text, re.IGNORECASE | re.DOTALL):
+    blocks: list[tuple[int, str, str]] = []
+    for m in re.finditer(r"<!--.*?-->|<script\b([^>]*)>(.*?)</script\s*>", text, re.IGNORECASE | re.DOTALL):
+        if m.group(2) is None:
+            continue
         attrs = m.group(1) or ""
         if re.search(r"\bsrc\s*=", attrs, re.I):
             continue
@@ -127,7 +135,13 @@ def _extract_inline_scripts_from_html(text: str) -> list[tuple[int, str]]:
         body = m.group(2)
         if body.strip():
             start_line = _line_of(text, m.start(2))
-            blocks.append((start_line, body))
+            lang = re.search(r"""\blang\s*=\s*["']?(tsx|typescript|ts)\b""", attrs, re.I)
+            js_type = re.search(r"""\btype\s*=\s*["']?([^"'>\s]+)""", attrs, re.I)
+            if js_type and js_type.group(1).lower() not in {
+                "module", "text/javascript", "application/javascript", "text/ecmascript", "application/ecmascript"
+            }:
+                continue
+            blocks.append((start_line, body, ("tsx" if lang.group(1).lower() == "tsx" else "typescript") if lang else "javascript"))
     return blocks
 
 
@@ -484,7 +498,7 @@ def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str
     return routes
 
 
-def _extract_frontend_calls(rel: str, text: str, lines: list[str], base_line: int = 1) -> list[dict[str, Any]]:
+def _extract_frontend_calls(rel: str, text: str, lines: list[str], base_line: int = 1, *, include_http=True) -> list[dict[str, Any]]:
     """提取前端对后端 API、Supabase 表、WebSocket、SSE 及 Tauri IPC 的调用点。"""
     calls: list[dict[str, Any]] = []
     seen: set[tuple[str, str, int]] = set()
@@ -492,6 +506,8 @@ def _extract_frontend_calls(rel: str, text: str, lines: list[str], base_line: in
     helpers = _extract_helper_api_map(text, consts)
 
     def _add(method: str, path: str, rel_line: int, kind: str = "http", raw_expr: str = "") -> None:
+        if not include_http and kind in {"http", "http_helper"}:
+            return
         clean = (path or "").strip()
         if not clean or clean.startswith(("/_headers", "/favicon", "/icons/")):
             return
@@ -851,6 +867,8 @@ def _resolve_local_import(from_rel: str, imp: str, all_files_set: set[str]) -> s
 def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") -> dict[str, Any]:
     """扫描单个代码仓库目录，返回标准化白盒知识图谱。"""
     from .product_facts import operations_from_json, test_references
+    from .frontend_transport import TransportIndex
+    transport = TransportIndex()
     digests, contracts, test_calls = {}, [], []
     unreadable = 0
     lang_counts: Counter[str] = Counter()
@@ -946,12 +964,14 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         imports: list[str] = []
         if lang == "html":
             blocks = _extract_inline_scripts_from_html(text)
-            for start_line, body in blocks:
-                bf, bi = _extract_ts_functions_and_imports("javascript", body, base_line=start_line)
+            for start_line, body, script_lang in blocks:
+                if role != "backend":
+                    transport.add(rel, start_line, body, _get_ts_parser(script_lang))
+                bf, bi = _extract_ts_functions_and_imports(script_lang, body, base_line=start_line)
                 funcs.extend(bf[:80])
                 imports.extend(bi)
                 # HTML 内联脚本的前端 API 调用（带精确偏移行号！）
-                frontend_calls.extend(_extract_frontend_calls(rel, body, lines, base_line=start_line))
+                frontend_calls.extend(_extract_frontend_calls(rel, body, lines, base_line=start_line, include_http=False))
                 v_items, sk = _extract_ui_views_and_storage(rel, body, lines, base_line=start_line)
                 ui_views.extend(v_items)
                 storage_keys.update(sk)
@@ -974,17 +994,25 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
             for r in file_routes:
                 all_env_keys.update(r.get("env_keys") or [])
 
+        js = lang in {"javascript", "typescript", "tsx"}
+        if js and role != "backend":
+            # Index dependencies even when in a generic services/ directory;
+            # only emit from files identified as possible browser code.
+            transport.add(rel, 1, text, _get_ts_parser(lang), emit=is_fe or not is_be)
         file_calls: list[dict[str, Any]] = []
         if is_fe and lang != "html":
-            file_calls = _extract_frontend_calls(rel, text, lines, base_line=1)
-            frontend_calls.extend(file_calls)
+            # These match JS browser APIs, not Python/Go/etc. comments or code
+            # generators containing JS examples. Preserve native UI detection.
+            if js:
+                file_calls = _extract_frontend_calls(rel, text, lines, base_line=1, include_http=False)
+                frontend_calls.extend(file_calls)
             v_items, sk = _extract_ui_views_and_storage(rel, text, lines, base_line=1)
             ui_views.extend(v_items)
             storage_keys.update(sk)
-        elif lang in ("javascript", "typescript", "tsx", "python") and not is_be:
+        elif js and not is_be:
             # 兜底：若角色未标记但源码含 fetch/axios 调用也提取
             if re.search(r"\b(fetch|axios|EventSource|WebSocket)\s*\(", text):
-                file_calls = _extract_frontend_calls(rel, text, lines, base_line=1)
+                file_calls = _extract_frontend_calls(rel, text, lines, base_line=1, include_http=False)
                 frontend_calls.extend(file_calls)
 
         file_models = _extract_db_models(rel, text, lines)
@@ -1010,6 +1038,11 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
             "call_count": len(file_calls),
             "model_count": len(file_models),
         })
+
+    frontend_calls.extend(transport.rows())
+    fe_counts = Counter(v["file_path"] for v in frontend_calls)
+    for f in files_meta:
+        f["call_count"] = fe_counts.get(f["file_path"], 0)
 
     # Django 路由与跨文件真实处理函数关联（仅静态解析被测源码）。
     from .django_routes import resolve_django_routes
@@ -1038,6 +1071,8 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         "files": files_meta,
         "backend_routes": backend_routes,
         "frontend_calls": frontend_calls,
+        "frontend_transport_gaps": transport.gaps,
+        "frontend_transport_unresolved": transport.unresolved,
         "db_models": db_models,
         "ui_views": ui_views,
         "storage_keys": sorted(storage_keys)[:40],
