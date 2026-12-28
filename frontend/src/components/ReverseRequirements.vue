@@ -3,7 +3,7 @@
     <div class="rr-head">
       <div>
         <b>从被测对象生成需求</b>
-        <span class="dim">没有需求文档时，通读源码并打开运行地址，逐项写出需求。</span>
+        <span class="dim">按源码和可选的运行线索生成候选，自动入库。线索关联只核对文字与引用，业务含义待复核。</span>
       </div>
       <span class="rr-spacer"></span>
       <el-button v-if="job?.document_id" size="small" @click="downloadDocument">下载规格书</el-button>
@@ -23,12 +23,12 @@
         <span>新增 <b>{{ result.created }}</b> 条</span>
         <span v-if="result.upgraded">升级 <b>{{ result.upgraded }}</b> 条</span>
         <span v-if="result.skipped?.length">同名跳过 <b>{{ result.skipped.length }}</b> 条</span>
-        <span>覆盖 <b>{{ coverage.covered }}/{{ coverage.total }}</b>（{{ Math.floor(coverage.rate * 100) }}%）</span>
+        <span>线索关联 <b>{{ coverage.covered }}/{{ coverage.total }}</b>（{{ Math.floor(coverage.rate * 100) }}%）</span>
         <span v-for="(stat, kind) in coverage.by_kind" :key="kind" class="dim">{{ kindLabel(String(kind)) }} {{ stat.covered }}/{{ stat.total }}</span>
       </div>
       <el-alert v-if="result.crawl_error" type="warning" :closable="false" show-icon :title="`运行页面：${result.crawl_error}`" />
       <el-collapse v-if="result.missing?.length || result.unread?.length">
-        <el-collapse-item v-if="result.missing?.length" :title="`未写进需求的内容（${result.missing.length} 项）`">
+        <el-collapse-item v-if="result.missing?.length" :title="`尚未关联的线索（${result.missing.length} 项）`">
           <el-table :data="result.missing" size="small" max-height="320">
             <el-table-column label="类型" width="100"><template #default="{ row }">{{ kindLabel(row.kind) }}</template></el-table-column>
             <el-table-column prop="name" label="内容" min-width="240" show-overflow-tooltip />

@@ -45,3 +45,24 @@ class ReviewTests(SimpleTestCase):
         self.assertEqual(item["review_state"],"unknown")
         self.assertIn("触发条件",item["review_notes"][0]["message"])
         self.assertEqual(self.compare(["200"],rule=rule)["review_state"],"conflict")
+
+
+class ChecklistTests(SimpleTestCase):
+    def test_numbers_conditions_and_evidence_locations_must_agree(self):
+        from apps.requirements_mgmt.reverse_scan import coverage
+        fact = {"kind":"behavior","id":"F1","tokens":["403","禁止查看"],"locations":["a.py:12"]}
+        draft = {"fact_ids":["F1"],"evidences":[{"file_path":"a.py","line_number":12}]}
+        for text in ("403","1403 禁止查看","禁止查看","403.5 禁止查看"):
+            self.assertEqual(coverage([fact],[dict(draft,content=text)])["covered"],0)
+        draft["content"] = "403 禁止查看"
+        self.assertEqual(coverage([fact],[draft])["covered"],1)
+        for missing in ({"tokens":[]},{"locations":["b.py:12"]}):
+            self.assertEqual(coverage([{**fact,**missing}],[draft])["covered"],0)
+
+    def test_shared_handler_cannot_support_an_unmentioned_operation(self):
+        from apps.requirements_mgmt.reverse_scan import coverage
+        api = {"kind":"api","name":"/api/list","handlers":["a.py"],"methods":["GET","POST"]}
+        for text in ("GET /api/other","GET /api/list","GET /api/list POST /api/list/delete"):
+            self.assertEqual(coverage([api],[{"content":text,"evidences":[{"file_path":"a.py"}]}])["covered"],0)
+        draft = {"content":"GET /api/list POST /api/list","evidences":[{"file_path":"a.py"}]}
+        self.assertEqual(coverage([api],[draft])["covered"],1)

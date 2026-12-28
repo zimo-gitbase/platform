@@ -298,17 +298,32 @@ def _covers(item: dict, req: dict) -> bool:
         if item["id"] not in (req.get("fact_ids") or []):
             return False
         tokens = item.get("tokens") or []
-        return not tokens or sum(t in text for t in tokens) * 2 >= len(tokens)
+        locations = set(item.get("locations") or [])
+        cited = {f"{e.get('file_path')}:{e.get('line_number')}" for e in evidences}
+        # Mentioning an id is insufficient, and an error number is not a substring match.
+        if not tokens or not locations.intersection(cited):
+            return False
+        return all(bool(re.search(rf"(?<![\d.]){re.escape(t)}(?![\d.])", text)) if t.isdigit()
+                   else t in text for t in tokens)
     if item["kind"] == "view":
         return any(e.get("view_id") == item["id"] for e in evidences)
-    if any(e.get("file_path") in (item.get("handlers") or []) for e in evidences):
-        return True
+    if item["kind"] == "api":
+        name = item["name"]
+        methods = set(item.get("methods", [])) - {"ANY"}
+        if not _mentions(text, name) or not evidences:
+            return False
+        stated = set(re.findall(rf"\b(GET|POST|PUT|DELETE|PATCH|OPTIONS|HEAD)\s+{re.escape(name)}(?![\w/-])",
+                                text, re.I))
+        if len(methods) > 1 or stated:
+            return not methods or methods.issubset({m.upper() for m in stated})
+    if not evidences:
+        return False
     name = item["name"].split(".")[-1] if item["kind"] == "table" else item["name"]
     return _mentions(text, name)
 
 
 def coverage(items: list[dict], requirements: list[dict]) -> dict:
-    """逐项核对清单是否写进了需求。按正文与证据判断，不采信模型自报。"""
+    """仅衡量清单线索与需求的文字和引用关联，不判断语义正确性。"""
     by_kind: dict[str, dict] = {}
     missing: list[dict] = []
     for it in items:

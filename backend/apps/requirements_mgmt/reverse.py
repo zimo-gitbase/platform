@@ -301,19 +301,19 @@ def _document(requirements: list[dict], cov: dict, unread: list[str], crawl_erro
     for r in requirements:
         groups[r["module"]].append(r)
     out = ["# 需求规格说明书（从被测对象逆向生成）", "",
-           f"共 {len(groups)} 个模块、{len(requirements)} 条需求；盘点 {cov['total']} 项，已覆盖 {cov['covered']} 项。", ""]
+           f"共 {len(groups)} 个模块、{len(requirements)} 条需求；盘点 {cov['total']} 项，线索关联 {cov['covered']} 项。仅检查文字和引用关联，业务语义与验收预期仍待复核。", ""]
     for module, rows in groups.items():
         out += [f"## {module}", "", "功能点：" + "；".join(r["title"] for r in rows), ""]
         for r in rows:
-            out += [f"### {r['title']}", "", re.sub(r"^#{1,3}\s", "#### ", r["content"], flags=re.M), "", "**验收标准**", "", r["acceptance_criteria"], "",
+            out += [f"### {r['title']}", "", re.sub(r"^#{1,3}\s", "#### ", r["content"], flags=re.M), "", "**候选验收条件（待复核）**", "", r["acceptance_criteria"], "",
                     "**证据**", ""]
             out += [f"- {e['file_path']}" + (f":{e['line_number']}" if e["line_number"] else "") for e in r["evidences"]]
             if r["open_questions"]:
                 out += ["", "**待确认**", "", r["open_questions"]]
             out.append("")
     if cov["missing"] or unread or crawl_error:
-        out += ["# 未覆盖与限制", ""]
-        out += [f"- 未覆盖：{it['name']}（{(it['locations'] or [''])[0]}）" for it in cov["missing"]]
+        out += ["# 未关联线索与限制", ""]
+        out += [f"- 未关联 {it['name']}（{(it['locations'] or [''])[0]}）" for it in cov["missing"]]
         out += [f"- 未能分析的源码：{u}" for u in unread]
         out += [f"- 运行页面：{crawl_error}"] if crawl_error else []
     return "\n".join(out)
