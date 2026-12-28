@@ -57,7 +57,10 @@
   ].join(', ');
   const out = [];
   const seen = new Set();
-  document.querySelectorAll(selector).forEach((el) => {
+  // A persistent sidebar can exhaust the sampling budget before an already-allowed content tab.
+  // Prefer explicit, unselected ARIA tabs; this changes traversal order, not permitted actions.
+  const priority = (el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') !== 'true' ? 0 : 1;
+  Array.from(document.querySelectorAll(selector)).sort((a, b) => priority(a) - priority(b)).forEach((el) => {
     if (out.length >= 40) return;
     if (!visible(el)) return;
     if (coveredByModal(el)) return;

@@ -29,4 +29,5 @@ python manage.py test --noinput -v 1 \
   test_regen.RegenTest.test_regen_updates_request_data_checks_and_triggers_regression
 python tests/discovery_lab/local_apps.py
 python tests/discovery_lab/read_only.py
+python tests/discovery_lab/runtime_observations.py
 python tests/discovery_lab/accept.py "${1:-$(mktemp -d)}"

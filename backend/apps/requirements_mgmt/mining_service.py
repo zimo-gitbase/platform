@@ -105,6 +105,8 @@ def _run_runtime_crawl_inline(
         "transitions": [],
         "ax": [],
         "runtime_errors": [],
+        "runtime_gaps": [],
+        "blocked_events": [],
         "probes": [],
         "error": "",
     }
@@ -117,17 +119,17 @@ def _run_runtime_crawl_inline(
         out["error"] = "runner/dist/crawl.js 尚未构建，请先在 runner/ 执行 npm run build"
         return out
 
-    if "discovery_read_only" not in RUNNER_DIST_CRAWL.read_text(encoding="utf-8"):
-        out["error"] = "请重新构建 runner 以启用受限探索，本次没有发出运行请求"
+    if "runtime_observation_v2" not in RUNNER_DIST_CRAWL.read_text(encoding="utf-8"):
+        out["error"] = "runner 缺少新版只读采集协议，请在 runner/ 执行 npm run build；本次没有发出运行请求"
         return out
     cfg = {
         "discovery_read_only": True,
         "start_url": runtime_url,
         "max_pages": max(1, min(int(max_pages or 12), 40)),
         "max_depth": max(0, min(int(max_depth), 4)),
-        "probe_auth": bool(probe_auth),
-        "username": username,
-        "password": password,
+        # Read-only discovery never submits login forms or stores access data in the runner config.
+        "auth_requested": bool(username or password or probe_auth),
+        "probe_auth": False,
         "extract_js_source": (ELEMENTS_DIR / "extract.js").read_text(encoding="utf-8"),
         "clickables_js_source": (ELEMENTS_DIR / "clickables.js").read_text(encoding="utf-8"),
     }
@@ -173,11 +175,20 @@ def _run_runtime_crawl_inline(
                 continue
             if "__blocked__" in ev:
                 out["blocked"] = out.get("blocked", 0) + 1
+                if len(out["blocked_events"]) < 80:
+                    out["blocked_events"].append({k: v for k, v in ev.items() if k != "__blocked__"})
+            elif "__runtime_gap__" in ev:
+                if ev.get("from_sig"):
+                    ev["from_sig"] = str(ev["from_sig"]).rsplit("#", 1)[-1][:32]
+                if len(out["runtime_gaps"]) < 80:
+                    out["runtime_gaps"].append({k: v for k, v in ev.items() if k != "__runtime_gap__"})
             elif "__network__" in ev:
                 rec = {k: v for k, v in ev.items() if k != "__network__"}
                 out["network"].append(rec)
                 try:
-                    _ingest_runtime_api(project, ev)
+                    # Failed transport is an observation, not a discovered responding API.
+                    if rec.get("outcome") != "transport_failure":
+                        _ingest_runtime_api(project, ev)
                 except Exception:
                     pass
             elif "__transition__" in ev:

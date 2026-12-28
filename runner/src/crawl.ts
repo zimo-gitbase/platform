@@ -4,8 +4,8 @@
  * **点击驱动探索**，同时输出：
  * 1. 兼容元素库的既有 JSONL 事件（__visiting__ / __shot__ / __stage__ / __summary__ / 逐视图 payload）；
  * 2. 双源需求挖掘新事件：
- *    - __network__：UI 动作与真实后端 XHR/fetch 请求的因果关联（方法/模板路径/参数键/状态码/响应结构键，脱敏零凭据）；
- *    - __transition__：SPA 状态流转图边（from_sig -> action -> to_sig + 触发的 API + DOM 是否变化）；
+ *    - __network__：请求开始时的观察窗口（时间关联，不等于业务因果）（方法/模板路径/参数键/状态码/响应结构键，脱敏零凭据）；
+ *    - __transition__：SPA 状态流转图边（from_sig -> action -> to_sig + 请求编号 + 可见状态是否变化）；
  *    - __ax__：视图 Accessibility / ariaSnapshot 语义摘要；
  *    - __runtime_error__：控制台错误 / 未捕获异常 / HTTP >= 400 响应；
  *    - __probe__：可选无副作用未登录鉴权探针（仅 GET 非破坏性端点，探测 401/403）。
@@ -20,6 +20,7 @@ import * as crypto from 'crypto';
 import type { Locator, Page, Request, Response } from '@playwright/test';
 import { browserManager } from './browser';
 
+const DISCOVERY_PROTOCOL = 'runtime_observation_v2';
 const SKIP_PATH = /(logout|signout|sign-out|log-out|delete|remove|destroy|exit)/i;
 const SKIP_EXT = ['.pdf', '.zip', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico',
   '.css', '.js', '.mp4', '.xlsx', '.docx', '.pptx', '.woff', '.woff2', '.webp', '.map'];
@@ -72,14 +73,14 @@ function pathOf(href: string): string {
   }
 }
 
-function normalizeApiPath(rawUrl: string): string {
+function normalizeApiPath(rawUrl: string, typed = false): string {
   try {
     const u = new URL(rawUrl);
     const segs = u.pathname.split('/').map((seg) => {
       if (!seg) return '';
-      if (/^\d+$/.test(seg)) return '{id}';
+      if (/^\d+$/.test(seg)) return typed ? '{int}' : '{id}';
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg)) return '{uuid}';
-      if (/^[0-9a-f]{24,}$/i.test(seg)) return '{id}';
+      if (/^[0-9a-f]{24,}$/i.test(seg)) return typed ? '{hex}' : '{id}';
       if (/^BV[0-9A-Za-z]{8,}$/.test(seg)) return '{bvid}';
       return seg;
     });
@@ -207,32 +208,56 @@ interface Payload {
   [key: string]: unknown;
 }
 
-interface NetworkRecord {
+/** One ID per observed execution, not per control label. Timing alone never proves a rule. */
+type ActionKind = 'page_load' | 'route_navigation' | 'ui_click' | 'replay' | 'background' | 'login';
+type RequestOutcome = 'response' | 'http_error' | 'transport_failure';
+interface ApiObservation {
+  request_id: string;
   method: string;
-  url: string;
   path: string;
-  query_keys: string[];
-  body_keys: string[];
+  path_template: string;
   status: number;
-  content_type: string;
-  response_keys: string[];
-  action_label: string;
-  page_url: string;
-  error?: string;
+  outcome: RequestOutcome;
+}
+interface Window {
+  id: string;
+  kind: ActionKind;
+  label: string;
+  apis: ApiObservation[];
+  inFlight: Set<string>;
+}
+function publicPageUrl(raw: string): string {
+  try { const u = new URL(raw); return u.origin + u.pathname; } catch { return ''; }
+}
+function windowFields(scope: Window | null) {
+  return {
+    action_id: scope?.id || null,
+    action_kind: scope?.kind || 'background',
+    action_label: scope?.label || '',
+    association: scope && ['route_navigation', 'ui_click', 'replay'].includes(scope.kind)
+      ? 'time_window' : 'page_observation',
+  };
 }
 
-async function viewSignature(page: Page, payload: Payload): Promise<string> {
-  let text = '';
-  try {
-    text = await page.evaluate(
-      () => (document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 4000),
-    );
-  } catch {
-    text = '';
-  }
-  const names = (payload.elements || []).map((e) => e?.name ?? '').sort().join('|');
-  const digest = crypto.createHash('sha256').update(text + '||' + names, 'utf8').digest('hex').slice(0, 16);
-  return `${norm(page.url())}#${digest}`;
+interface SampledState { signature: string; visible: string; url: string }
+async function sampleState(page: Page, payload: Payload): Promise<SampledState> {
+  const visible = await page.evaluate(() => {
+    const body = document.body;
+    if (!body) return null;
+    // Capture selected/expanded states as well as visible text, never collect input values.
+    const roles = Array.from(body.querySelectorAll('[aria-selected], [aria-expanded], [aria-checked]'))
+      .filter(el => el.getClientRects().length > 0).slice(0, 100)
+      .map(el => [el.getAttribute('role'), el.getAttribute('aria-selected'),
+        el.getAttribute('aria-expanded'), el.getAttribute('aria-checked')]);
+    return { facts: [body.innerText.replace(/\s+/g, ' ').slice(0, 4000), roles], url: location.href };
+  }).catch(() => null);
+  if (!visible) throw new Error('无法读取当前可见状态');
+  const names = (payload.elements || []).map(e => e?.name ?? '').sort();
+  const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+  const fingerprint = hash(JSON.stringify([visible.facts, names]));
+  const digest = hash(JSON.stringify([visible.url, fingerprint]));
+  // Route/query/fragment contribute to identity only via the digest. Do not print query values.
+  return { signature: `${publicPageUrl(visible.url)}#${digest}`, visible: fingerprint, url: visible.url };
 }
 
 async function extractAxSummary(page: Page, signature: string, viewName: string): Promise<Record<string, unknown>> {
@@ -264,20 +289,27 @@ async function extractAxSummary(page: Page, signature: string, viewName: string)
   return {
     __ax__: true,
     signature,
-    url: page.url(),
+    url: publicPageUrl(page.url()),
     view_name: viewName,
     ...stats,
     aria_excerpt: ariaExcerpt,
   };
 }
 
+class DocumentError extends Error {
+  constructor(readonly status: number) { super(`页面返回 HTTP ${status}`); }
+}
 async function gotoResilient(page: Page, url: string): Promise<void> {
+  const go = async () => {
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    if (response && response.status() >= 400) throw new DocumentError(response.status());
+  };
   try {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await go();
   } catch (exc) {
     if (!errText(exc).includes('interrupted by another navigation')) throw exc;
     await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => undefined);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
+    await go();
   }
 }
 
@@ -288,6 +320,22 @@ interface Candidate {
   selector?: string;
   path?: number[];
   [key: string]: unknown;
+}
+
+async function liveCandidate(page: Page, cand: Candidate): Promise<Locator | null> {
+  if (!cand.selector) return null;
+  const loc = await uniqueVisibleLocator(page.locator(cand.selector));
+  if (!loc || !await loc.isEnabled().catch(() => false)) return null;
+  const matches = await loc.evaluate((el, expected) => {
+    const tag = el.tagName.toLowerCase();
+    const role = el.getAttribute('role') || '';
+    if (tag !== expected.tag || (tag !== 'a' && (role !== 'tab' || el.closest('form')))) return false;
+    if (el.hasAttribute('download') || el.getAttribute('aria-disabled') === 'true') return false;
+    const label = el.getAttribute('aria-label') || (el as HTMLElement).innerText || el.textContent || '';
+    const text = (label.split('\n').map(s => s.trim()).find(Boolean) || '').replace(/\s+/g, ' ').slice(0, 40);
+    return text === expected.text && (tag !== 'a' || el.getAttribute('href') === expected.href);
+  }, cand).catch(() => false);
+  return matches ? loc : null;
 }
 
 async function clickCandidate(page: Page, cand: Candidate): Promise<boolean> {
@@ -336,8 +384,8 @@ async function main(): Promise<void> {
   const baseOrigin = originOf(startUrl);
   const maxPages = Number(cfg.max_pages ?? 30);
   const maxDepth = Number(cfg.max_depth ?? 3);
-  const readOnly = cfg.discovery_read_only === true;
-  const probeAuth = Boolean(cfg.probe_auth ?? !readOnly);
+  const readOnly = cfg.discovery_read_only !== false;
+  const probeAuth = !readOnly && cfg.probe_auth === true;
   const extractJs: string = typeof cfg.extract_js_source === 'string'
     ? cfg.extract_js_source : fs.readFileSync(cfg.extract_js, 'utf8');
   const clickablesJs: string = typeof cfg.clickables_js_source === 'string'
@@ -350,8 +398,20 @@ async function main(): Promise<void> {
   const queuedKeys = new Set<string>();
   const emittedNetKeys = new Set<string>();
   const discoveredGetApis = new Set<string>();
-  let activeAction = 'initial_load';
-  let actionNetBuffer: Array<{ method: string; path: string; status: number }> = [];
+  let active: Window | null = null;
+  let actionSeq = 0;
+  let requestSeq = 0;
+  let omittedNetworks = 0;
+  let omittedGaps = 0;
+  let gapCount = 0;
+  const gapCounts: Record<string, number> = {};
+  const begin = (kind: ActionKind, label: string): Window =>
+    (active = { id: `a${++actionSeq}`, kind, label, apis: [], inFlight: new Set() });
+  const gap = (reason: string, scope: Window | null, extra: Record<string, unknown> = {}) => {
+    gapCounts[reason] = (gapCounts[reason] || 0) + 1;
+    if (++gapCount <= 80) emit({ __runtime_gap__: true, reason, ...windowFields(scope), ...extra });
+    else omittedGaps += 1;
+  };
   let emitted = 0;
   let steps = 0;
   const maxSteps = maxPages * 8;
@@ -366,32 +426,39 @@ async function main(): Promise<void> {
   let transitionCount = 0;
   let runtimeErrorCount = 0;
 
+  const decoding = new Set<Promise<void>>();
+  let closing = false;
   try {
     const blocked = new WeakSet<Request>();
-    let loginPhase = false;
+    const deniedUrls = new Set<string>();
     if (readOnly) {
       await context.routeWebSocket('**/*', ws => ws.close());
       await context.route('**/*', async route => {
         const req = route.request();
+        const initiating = active;
         const method = req.method().toUpperCase();
         const url = new URL(req.url());
-        const login = loginPhase && method === 'POST';
         // Fetch once without following redirects: every target must stay inside this origin.
-        if (url.origin === new URL(startUrl).origin && !SKIP_PATH.test(url.pathname)
-            && (['GET','HEAD','OPTIONS'].includes(method) || login)) {
+        const local = url.origin === new URL(startUrl).origin;
+        let reason = !local ? 'outside_origin' : !['GET','HEAD','OPTIONS'].includes(method) ? 'write_not_allowed' : 'unsafe_route';
+        if (local && !SKIP_PATH.test(url.pathname) && !SKIP_PROBE_RE.test(url.pathname)
+            && ['GET','HEAD','OPTIONS'].includes(method)) {
           try {
             const response = await route.fetch({ maxRedirects: 0, timeout: 12000 });
             if (!response.headers().location || response.status() < 300 || response.status() >= 400) {
               await route.fulfill({ response });
               return;
             }
+            reason = 'redirect_not_followed';
           } catch {
             await route.abort('failed').catch(() => undefined);
             return;
           }
         }
         blocked.add(req);
-        emit({__blocked__:true, method, reason: 'discovery_read_only'});
+        if (deniedUrls.size < 160) deniedUrls.add(req.url());
+        emit({__blocked__:true, method, reason, ...windowFields(initiating), target_scope:local ? 'same_origin' : 'outside_origin',
+          ...(local ? {target_path:normalizeApiPath(req.url())} : {})});
         await route.abort('blockedbyclient').catch(() => undefined);
       });
     }
@@ -402,128 +469,150 @@ async function main(): Promise<void> {
     page.on('pageerror', (err) => {
       if (runtimeErrorCount < 40) {
         runtimeErrorCount += 1;
-        emit({ __runtime_error__: true, kind: 'pageerror', message: errText(err).slice(0, 260), url: page.url() });
+        emit({ __runtime_error__: true, kind: 'pageerror', message: errText(err).slice(0, 260), url: publicPageUrl(page.url()), ...windowFields(active) });
       }
     });
     page.on('console', (msg) => {
+      // Chrome logs our own policy denial too. Keep it as a blocked observation, not an app exception.
+      if (readOnly && deniedUrls.has(msg.location().url) && /net::ERR_BLOCKED_BY_CLIENT/.test(msg.text())) return;
       if (msg.type() === 'error' && runtimeErrorCount < 40) {
         runtimeErrorCount += 1;
-        emit({ __runtime_error__: true, kind: 'console', message: msg.text().slice(0, 260), url: page.url() });
+        emit({ __runtime_error__: true, kind: 'console', message: msg.text().slice(0, 260), url: publicPageUrl(page.url()), ...windowFields(active) });
       }
     });
 
-    // 实时因果网络拦截：记录同源 fetch/xhr（及异常状态码）并关联当前动作
-    const pendingReqMap = new WeakMap<Request, { action: string; bodyKeys: string[]; queryKeys: string[]; buffer: typeof actionNetBuffer }>();
-    const pendingReads = new Set<Request>();
-    page.on('requestfinished', req => { pendingReads.delete(req); });
-    page.on('requestfailed', req => { pendingReads.delete(req); });
-    page.on('request', (req: Request) => {
-      const rtype = req.resourceType();
-      if (rtype !== 'fetch' && rtype !== 'xhr') return;
-      const url = req.url();
-      if (STATIC_ASSET_RE.test(url)) return;
-      let queryKeys: string[] = [];
-      try {
-        const u = new URL(url);
-        queryKeys = Array.from(new Set(Array.from(u.searchParams.keys()))).map((k) =>
-          SECRET_KEY_RE.test(k) ? `${k}[redacted]` : k,
-        ).slice(0, 20);
-      } catch { /* ignore */ }
-      pendingReads.add(req);
-      pendingReqMap.set(req, { buffer: actionNetBuffer, action: activeAction, bodyKeys: extractBodyKeys(req), queryKeys });
-    });
-
-    page.on('response', async (resp: Response) => {
-      const req = resp.request();
-      const meta = pendingReqMap.get(req);
-      if (!meta) return;
-      const url = resp.url();
-      const method = req.method().toUpperCase();
-      const status = resp.status();
-      const normPath = normalizeApiPath(url);
-      const isSame = sameOrigin(originOf(url), baseOrigin);
-      const ct = String(resp.headers()['content-type'] || '').split(';')[0].trim();
-
-      // Bind to the initiating action even if parsing completes during replay.
-      meta.buffer.push({ method, path: normPath, status });
-      let responseKeys: string[] = [];
-      if (ct.includes('json')) {
-        try {
-          const text = await resp.text();
-          if (text && text.length <= 200000) {
-            responseKeys = safeKeys(JSON.parse(text));
-          }
-        } catch { /* ignore non-JSON or aborted body */ }
-      }
-
-      if (status >= 400 && runtimeErrorCount < 40) {
-        runtimeErrorCount += 1;
-        emit({ __runtime_error__: true, kind: 'http', message: `${method} ${normPath} -> HTTP ${status}`, url: page.url() });
-      }
-
-      const dedupeKey = `${method}|${normPath}|${status}|${meta.action}`;
-      if (!emittedNetKeys.has(dedupeKey) && networkCount < 160) {
-        emittedNetKeys.add(dedupeKey);
-        networkCount += 1;
-        const rec: NetworkRecord = {
-          method,
-          url: isSame ? normPath : url.split('?')[0].slice(0, 200),
-          path: normPath,
-          query_keys: meta.queryKeys,
-          body_keys: meta.bodyKeys,
-          status,
-          content_type: ct,
-          response_keys: responseKeys,
-          action_label: meta.action,
-          page_url: page.url(),
-        };
-        emit({ __network__: true, ...rec });
-        if (isSame && method === 'GET' && normPath.includes('/api/') && !SKIP_PROBE_RE.test(normPath)) {
-          discoveredGetApis.add(normPath);
-        }
-      }
-    });
-
-    page.on('requestfailed', (req: Request) => {
-      if (blocked.has(req)) return;
-      const meta = pendingReqMap.get(req);
-      if (!meta) return;
-      const normPath = normalizeApiPath(req.url());
-      const method = req.method().toUpperCase();
-      const failure = req.failure()?.errorText || 'failed';
-      const dedupeKey = `${method}|${normPath}|ERR|${meta.action}`;
-      if (!emittedNetKeys.has(dedupeKey) && networkCount < 160) {
-        emittedNetKeys.add(dedupeKey);
-        networkCount += 1;
-        emit({
-          __network__: true,
-          method,
-          url: normPath,
-          path: normPath,
-          query_keys: meta.queryKeys,
-          body_keys: meta.bodyKeys,
-          status: 0,
-          content_type: '',
-          response_keys: [],
-          action_label: meta.action,
-          page_url: page.url(),
-          error: failure.slice(0, 120),
-        });
-      }
-    });
-
-    try {
-      await page.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 15000 });
-    } catch (exc) {
-      errors.push(`${startUrl}: ${errText(exc).slice(0, 120)}`);
+    // Freeze the observation window at request start. A later response must not migrate to another button.
+    interface Pending {
+      scope: Window | null;
+      requestId: string;
+      pageUrl: string;
+      queryKeys: string[];
+      queryComplete: boolean;
+      bodyKeys: string[];
+      hasResponse: boolean;
     }
-    if (cfg.username) {
+    const pending = new WeakMap<Request, Pending>();
+    page.on('request', (req: Request) => {
+      const url = req.url();
+      if (!['fetch', 'xhr'].includes(req.resourceType()) || STATIC_ASSET_RE.test(url)
+          || !sameOrigin(originOf(url), baseOrigin)) return;
+      const keys = [...new Set(new URL(url).searchParams.keys())];
+      const id = `r${++requestSeq}`;
+      active?.inFlight.add(id);
+      pending.set(req, {
+        scope: active, requestId: id, pageUrl: publicPageUrl(page.url()),
+        queryKeys: keys.slice(0, 20).map(k => SECRET_KEY_RE.test(k) ? `${k}[redacted]` : k),
+        queryComplete: keys.length <= 20 && keys.every(k => !SECRET_KEY_RE.test(k)),
+        bodyKeys: extractBodyKeys(req), hasResponse: false,
+      });
+    });
+
+    function finished(req: Request) {
+      const meta = pending.get(req);
+      if (meta) meta.scope?.inFlight.delete(meta.requestId);
+    }
+    page.on('requestfinished', finished);
+    page.on('requestfailed', finished);
+    // A previously loaded SPA may already be 'networkidle'. Wait for this window's own requests,
+    // with a deadline for long polls. Background traffic cannot hold the crawl open forever.
+    async function settle(scope: Window) {
+      await waitForNetworkQuiet(page);
+      if (!scope.inFlight.size) return;
+      await new Promise<void>(resolve => {
+        const done = () => { clearTimeout(timer); page.off('requestfinished', check); page.off('requestfailed', check); resolve(); };
+        const check = () => { if (!scope.inFlight.size) done(); };
+        const timer = setTimeout(done, 1200);
+        page.on('requestfinished', check); page.on('requestfailed', check);
+        check();
+      });
+    }
+
+    function record(req: Request, meta: Pending, status: number, outcome: RequestOutcome, ct = '') {
+      const method = req.method().toUpperCase();
+      const path = normalizeApiPath(req.url());
+      const path_template = normalizeApiPath(req.url(), true);
+      const fin = meta.scope?.kind === 'ui_click' || meta.scope?.kind === 'route_navigation';
+      // Keep page-load/prefix replays from exhausting the budget on repeated bootstrap requests.
+      // Never collapse two different executions of a final user-facing control with the same label.
+      const key = JSON.stringify([fin ? meta.scope!.id : meta.scope?.kind || 'background',
+        meta.pageUrl, method, path, path_template, meta.queryKeys, status, outcome]);
+      if (!fin && emittedNetKeys.has(key)) return null;
+      if (networkCount >= 160) { omittedNetworks++; return null; }
+      emittedNetKeys.add(key);
+      networkCount++;
+      const obs = { request_id: meta.requestId, method, path, path_template, status, outcome };
+      meta.scope?.apis.push(obs);
+      return {
+        ...obs, same_origin: true, url: path, page_url: meta.pageUrl, content_type: ct,
+        ...windowFields(meta.scope), body_keys: meta.bodyKeys, query_keys: meta.queryKeys,
+        query_keys_complete: meta.queryComplete,
+      };
+    }
+    page.on('response', (resp: Response) => {
+      const req = resp.request();
+      const meta = pending.get(req);
+      if (!meta || blocked.has(req)) return;
+      meta.hasResponse = true;
+      const status = resp.status();
+      const ct = String(resp.headers()['content-type'] || '').split(';')[0].trim();
+      const rec = record(req, meta, status, status >= 400 ? 'http_error' : 'response', ct);
+      if (status >= 400 && runtimeErrorCount < 40) {
+        runtimeErrorCount++;
+        emit({ __runtime_error__: true, kind: 'http', message: `${req.method()} ${normalizeApiPath(req.url())} -> HTTP ${status}`,
+          request_id: rec?.request_id || null, url: meta.pageUrl, ...windowFields(meta.scope) });
+      }
+      if (!rec) return;
+      const decode = async () => {
+        let responseKeys: string[] = [];
+        let bodyCapture = 'not_json';
+        if (ct.includes('json')) {
+          bodyCapture = 'unavailable';
+          try {
+            const text = await resp.text();
+            if (text && text.length <= 200000) {
+              responseKeys = safeKeys(JSON.parse(text));
+              bodyCapture = 'keys_only';
+            }
+          } catch { /* A response is still an observation, not proof of a valid payload. */ }
+        }
+        emit({ __network__: true, ...rec, response_keys: responseKeys, body_capture: bodyCapture });
+      };
+      const task = decode();
+      decoding.add(task);
+      void task.finally(() => decoding.delete(task));
+      if (rec.method === 'GET' && rec.path.includes('/api/') && !SKIP_PROBE_RE.test(rec.path)) {
+        discoveredGetApis.add(rec.path);
+      }
+    });
+    page.on('requestfailed', (req: Request) => {
+      const meta = pending.get(req);
+      if (!meta || blocked.has(req) || meta.hasResponse) return;
+      if (closing) { gap('observation_ended', meta.scope); return; }
+      const rec = record(req, meta, 0, 'transport_failure');
+      if (rec) emit({ __network__: true, ...rec, response_keys: [], body_capture: 'no_response',
+        error: (req.failure()?.errorText || 'failed').slice(0, 120) });
+    });
+
+    const initial = begin('page_load', '');
+    let landingReady = false;
+    try {
+      await gotoResilient(page, startUrl);
+      await settle(initial);
+      landingReady = true;
+    } catch (exc) {
+      gap(exc instanceof DocumentError ? 'navigation_http_error' : 'entry_not_reached', initial,
+        exc instanceof DocumentError ? {status:exc.status} : {});
+      errors.push(`${publicPageUrl(startUrl)}: ${errText(exc).split('\n')[0].slice(0, 120)}`);
+    }
+    active = null;
+    if (readOnly && (cfg.auth_requested || cfg.username || cfg.probe_auth)) gap('auth_not_exercised_in_read_only_mode', null);
+    if (cfg.username && !readOnly) {
       emit({ __stage__: '正在尝试自动登录…' });
-      loginPhase = true;
+      begin('login', '');
       try {
         loginDone = await tryLogin(page, String(cfg.username), String(cfg.password ?? ''));
       } finally {
-        loginPhase = false;
+        active = null;
       }
       emit({ __stage__: loginDone ? '自动登录成功，开始双源探索'
                                    : '未检测到登录页或登录未成功，继续按未登录状态探索' });
@@ -548,49 +637,58 @@ async function main(): Promise<void> {
     while (queue.length && emitted < maxPages && steps < maxSteps) {
       const item = queue.shift() as QueueItem;
       steps += 1;
-      activeAction = 'initial_load';
-      actionNetBuffer = [];
-      emit({ __visiting__: item.url, __view__: item.name });
+      let observed: { scope: Window; before: SampledState } | null = null;
+      emit({ __visiting__: publicPageUrl(item.url), __view__: item.name });
       try {
-        await gotoResilient(page, item.url);
-        await waitForNetworkQuiet(page);
+        // Reuse the already observed first page; an immediate second goto aborts its real app requests.
+        if (!(steps === 1 && landingReady && page.url() === item.url)) {
+          const load = begin('page_load', '');
+          await gotoResilient(page, item.url);
+          await settle(load);
+        }
+        active = null;
         let replayOk = true;
-        for (let idx = 0; idx < item.path.length; idx += 1) {
+        for (let idx = 0; idx < item.path.length; idx++) {
           const cand = item.path[idx];
-          const isFinal = idx === item.path.length - 1;
-          if (!isFinal) activeAction = (cand.text || cand.href || "navigation").slice(0,60);
-          if (isFinal) {
-            actionNetBuffer = [];
-            activeAction = (cand.text || cand.href || 'click').trim().slice(0, 60);
-          }
+          const final = idx === item.path.length - 1;
+          const label = (cand.text || pathOf(cand.href || '') || 'click').trim().slice(0, 60);
           const href = cand.href || '';
-          let navigated = false;
-          if (cand.tag === 'a' && href && !href.startsWith('#') && !href.startsWith('javascript:')) {
-            const target = new URL(href, page.url()).toString();
-            if (sameOrigin(originOf(target), baseOrigin)) {
-              await gotoResilient(page, target);
-              navigated = true;
-            }
-          }
-          if (!navigated && !(await clickCandidate(page, cand))) {
+          const target = cand.tag === 'a' && href ? new URL(href, page.url()) : null;
+          const direct = target && !href.startsWith('#') && ['http:', 'https:'].includes(target.protocol)
+            && sameOrigin(originOf(target.href), baseOrigin);
+          const before = final ? await sampleState(page, await page.evaluate(extractJs) as Payload) : null;
+          const control = readOnly ? await liveCandidate(page, cand) : null;
+          if (readOnly && (!control || (target && !sameOrigin(originOf(target.href), baseOrigin)))) {
+            gap('control_unavailable', null, {action_label: label, from_sig: before?.signature || ''});
             replayOk = false;
             break;
           }
-          // A loaded SPA can already be networkidle while a new response is pending.
-          if (readOnly) {
-            const deadline = Date.now() + 2200;
-            do {
-              await page.waitForTimeout(75);
-            } while (pendingReads.size && Date.now() < deadline);
+          const scope = begin(!final ? 'replay' : direct ? 'route_navigation' : 'ui_click', label);
+          if (before) observed = {scope, before};
+          if (direct) {
+            // Visiting an href does not exercise the anchor's click handler.
+            await gotoResilient(page, target.href);
+          } else if (control) {
+            await control.click({ timeout: 2500 });
+          } else if (!await clickCandidate(page, cand)) {
+            gap('action_not_completed', scope);
+            replayOk = false;
+            break;
           }
-          await waitForNetworkQuiet(page);
+          await settle(scope);
+          active = null;
         }
         if (!replayOk) continue;
       } catch (exc) {
-        errors.push(`${item.url}: ${errText(exc).slice(0, 120)}`);
+        gap(exc instanceof DocumentError ? 'navigation_http_error' : 'action_or_visit_failed', active,
+          exc instanceof DocumentError ? {status:exc.status} : {});
+        errors.push(`${publicPageUrl(item.url)}: ${errText(exc).split('\n')[0].slice(0, 120)}`);
         continue;
+      } finally {
+        active = null;
       }
       if (!sameOrigin(originOf(page.url()), baseOrigin)) {
+        gap('outside_origin', observed?.scope || null);
         continue;
       }
       for (const other of [...context.pages()]) {
@@ -599,36 +697,40 @@ async function main(): Promise<void> {
         }
       }
       let payload: Payload;
+      let after: SampledState;
       try {
         payload = await page.evaluate(extractJs) as Payload;
+        after = await sampleState(page, payload);
       } catch (exc) {
-        errors.push(`${page.url()}: 提取失败 ${errText(exc).slice(0, 120)}`);
+        gap('state_unavailable', observed?.scope || null);
+        errors.push(`${publicPageUrl(page.url())}: 提取失败 ${errText(exc).slice(0, 120)}`);
         continue;
       }
-      const signature = await viewSignature(page, payload);
-      if (item.fromSig && transitionCount < 160) {
-        transitionCount += 1;
+      const signature = after.signature;
+      if (observed && transitionCount < 160) {
+        transitionCount++;
+        const changed = observed.before.visible !== after.visible;
+        const state = observed.before.url !== after.url ? 'route' : changed ? 'visible_state' : 'none';
         emit({
-          __transition__: true,
-          from_sig: item.fromSig,
-          action: item.actionLabel || 'click',
-          to_sig: signature,
-          to_url: page.url(),
-          dom_changed: item.fromSig !== signature,
-          apis: actionNetBuffer.slice(0, 160),
+          __transition__: true, ...windowFields(observed.scope), from_sig: observed.before.signature,
+          action: observed.scope.label, to_sig: signature, to_url: publicPageUrl(page.url()),
+          state_change: state, dom_changed: changed, apis: observed.scope.apis.slice(),
+          pending_at_snapshot: observed.scope.inFlight.size, assertion_result: 'not_checked',
+          // No assertion or causal attribution can be inferred from a navigation, 200, or DOM delta.
+          rule_verified: false,
         });
       }
       if (visitedViews.has(signature)) continue;
       visitedViews.add(signature);
 
       // Accessibility / ariaSnapshot 语义摘要
-      emit(await extractAxSummary(page, signature, item.name));
+      emit({ ...await extractAxSummary(page, signature, item.name), reached_by: observed?.scope.id || null });
 
       try {
         const shot = await page.screenshot({ type: 'jpeg', quality: 62 });
         emit({ __shot__: true, vp: [1280, 800], image: shot.toString('base64') });
       } catch { /* 截图失败不阻断 */ }
-      payload.url = page.url();
+      payload.url = publicPageUrl(page.url());
       payload.view_name = item.name;
       payload.signature = signature;
       payload.click_path = item.path;
@@ -645,13 +747,23 @@ async function main(): Promise<void> {
       for (const cand of candidates.slice(0, 25)) {
         const text = (cand.text || '').trim();
         const href = cand.href || '';
-        if (isDanger(text)) continue;
-        if (readOnly && !(cand.tag === 'a' && href) && cand.role !== 'tab') continue;
+        if (isDanger(text) || (readOnly && !(cand.tag === 'a' && href) && cand.role !== 'tab')) {
+          if (readOnly) gap('control_not_exercised', null, {action_label: text.slice(0,60), from_sig: signature});
+          continue;
+        }
         if (href) {
           if (SKIP_PATH.test(pathOf(href))) continue;
           const lowerPath = pathOf(href).toLowerCase();
           if (SKIP_EXT.some((ext) => lowerPath.endsWith(ext))) continue;
-          if (href.startsWith('http') && !sameOrigin(originOf(href), baseOrigin)) continue;
+          if (readOnly) {
+            let target: URL;
+            try { target = new URL(href, page.url()); } catch { continue; }
+            if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password
+                || !sameOrigin(originOf(target.href), baseOrigin) || SKIP_PROBE_RE.test(target.pathname)) {
+              gap('link_not_exercised', null, {action_label: text.slice(0,60), from_sig: signature});
+              continue;
+            }
+          } else if (href.startsWith('http') && !sameOrigin(originOf(href), baseOrigin)) continue;
         }
         const clickKey = `${signature}|${cand.selector || ''}|${text}`;
         if (triedClicks.has(clickKey)) continue;
@@ -694,8 +806,12 @@ async function main(): Promise<void> {
         await unauthCtx.close().catch(() => undefined);
       }
     }
+    if (queue.length) gap('unvisited_queue', null, {count: queue.length});
   } finally {
+    closing = true;
+    // Closing releases outstanding reads; emit all response records before the summary.
     await managedContext.close().catch(() => undefined);
+    await Promise.allSettled([...decoding]);
     await managedBrowser.close().catch(() => undefined);
   }
   emit({
@@ -705,6 +821,8 @@ async function main(): Promise<void> {
       network_events: networkCount,
       budget_reached: networkCount >= 160 || emitted >= maxPages || steps >= maxSteps,
       transitions: transitionCount,
+      observations_version: 2, observation_protocol: DISCOVERY_PROTOCOL, gap_counts: gapCounts, omitted_gap_details: omittedGaps,
+      omitted_network_observations: omittedNetworks,
       runtime_errors: runtimeErrorCount,
       errors: errors.slice(0, 8),
     },
