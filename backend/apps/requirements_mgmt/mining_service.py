@@ -341,12 +341,23 @@ def execute_mining_pipeline(
 
         _record_stage(run, "阶段 4/5：正在按业务模块生成标准产品需求并执行接地核验…", 82)
         drafts, mode = synthesize_requirements(
-            modules, repo_graphs, root_map, use_llm=use_llm, include_unconfirmed=include_unconfirmed,
+            modules, repo_graphs, root_map, use_llm=False, include_unconfirmed=include_unconfirmed,
         )
         index = build_index(repo_graphs, runtime_data, drafts, cross_report, run.pk)
         index["gaps"].extend(f"数据源 {m.get('source_id')} 无法读取" for m in sources_meta if m.get("error"))
         cross_report["fact_index"] = index
         review_summary = verify_and_review_drafts(drafts, cross_report, root_map)
+
+        suggestions = None
+        if use_llm and not _is_cancelled(run):
+            from .model_suggestions import suggest_next
+            _record_stage(run, "阶段 4/5：仅为有证据的候选申请一批复核问题…", 87)
+            suggestions = suggest_next(drafts)
+        if _is_cancelled(run):
+            run.status = "cancelled"
+            run.finished_at = timezone.now()
+            _save_run(run, ["status", "finished_at"])
+            return run
 
         _record_stage(run, "阶段 5/5：正在组装标准产品 PRD 文档…", 92)
         prd_md = assemble_prd_markdown(
@@ -399,6 +410,8 @@ def execute_mining_pipeline(
             "alignment_rate": (cross_report.get("summary") or {}).get("alignment_rate", 0.0),
             "prd_chars": len(prd_md),
         }
+        if suggestions:
+            run.stats["suggestions"] = suggestions
         run.cross_verify_report = cross_report
         run.module_tree = [
             {

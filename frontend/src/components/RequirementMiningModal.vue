@@ -83,7 +83,7 @@
           </div>
           <div class="m-checks">
             <el-checkbox v-model="runForm.probe_auth">执行安全只读未登录鉴权探针（仅 GET 非破坏性端点）</el-checkbox>
-            <el-checkbox v-model="runForm.use_llm">启用 AI 产品语言润色（推荐，带反幻觉护栏）</el-checkbox>
+            <el-checkbox v-model="runForm.use_llm">允许把标题、候选正文摘要及证据编号发送给配置的模型，首批最多 8 条，仅生成待复核问题</el-checkbox>
             <el-checkbox v-model="runForm.include_unconfirmed">包含单源线索、条件分支与差异项</el-checkbox>
             <el-checkbox v-model="runForm.force_refresh_repos">强制重新浅克隆 GitHub 缓存</el-checkbox>
           </div>
@@ -233,6 +233,14 @@
         <p v-if="activeRun?.stats?.synced_req_count">
           此任务已累计关联 {{ activeRun.stats.synced_req_count }} 条，已入库文档可在文档历史中查看。此处保留完整草稿。
         </p>
+        <section v-if="suggestions" class="m-inline" style="flex-wrap:wrap">
+          <span>模型辅助 · 已尝试 {{ suggestions.attempts }} 批 · 问题 {{ suggestions.accepted }} 条 · 未处理 {{ suggestions.pending }} 条 · 未采纳 {{ suggestions.rejected }} 条 · 无证据跳过 {{ suggestions.unsupported }} 条</span>
+          <el-button size="small" v-if="suggestions.pending || suggestions.rejected"
+            :loading="suggesting" @click="continueSuggestions">
+            {{ suggestions.pending ? '继续处理' : '重试未采纳项' }}（最多 {{ suggestions.batch_size }} 条）
+          </el-button>
+          <small>{{ suggestions.message }}</small>
+        </section>
         <div class="m-prd-toolbar">
           <el-radio-group v-model="prdViewMode" size="small">
             <el-radio-button value="markdown">完整草稿（{{ activeRun?.prd_total_chars || 0 }} 字）</el-radio-button>
@@ -268,6 +276,7 @@
                 <p v-for="(note,i) in row.review_notes" :key="i">
                   {{ note.message }} · {{ note.fact_ids.join('、') }}
                 </p>
+                <p v-if="row.model_note">模型提出的待复核问题（未写入验收标准） · {{ row.model_note.question }} · {{ row.model_note.fact_id }}</p>
                 <p>{{ row.content }}</p>
                 <p>{{ row.acceptance_criteria }}</p>
                 <p>关联证据 {{ row.fact_ids?.join('、') || '未建立关联' }}</p>
@@ -390,6 +399,20 @@ const activeRun = ref<any>(null)
 const testingId = ref<number | null>(null)
 const starting = ref(false)
 const applying = ref(false)
+const suggesting = ref(false)
+const suggestions = computed(() => activeRun.value?.stats?.suggestions)
+async function continueSuggestions() {
+  if (!activeRun.value || suggesting.value) return
+  suggesting.value = true
+  try {
+    await api.continueMiningSuggestions(activeRun.value.id)
+    await refreshRuns()
+  } catch(e: any) {
+    ElMessage.error(e?.message || '读取模型建议失败，请刷新任务进度')
+  } finally {
+    suggesting.value = false
+  }
+}
 const crossFilter = ref('all')
 const prdViewMode = ref<'reqs' | 'markdown'>('markdown')
 const fullPrdMarkdown = ref('')

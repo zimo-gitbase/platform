@@ -79,12 +79,13 @@ def _llm_chat_json(system: str, user: str, *, use_strong: bool = False, timeout:
             json={
                 "model": model,
                 "temperature": 0.2,
+                "max_tokens": 1800,
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
             },
-            timeout=timeout,
+            timeout=timeout, allow_redirects=False,
         )
         resp.raise_for_status()
         content = (((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
@@ -372,7 +373,6 @@ def synthesize_requirements(
 ) -> tuple[list[dict[str, Any]], str]:
     """按业务模块合成高可读产品需求；默认过滤未闭环/待确认需求（include_unconfirmed=False）。"""
     drafts: list[dict[str, Any]] = []
-    known_paths: set[str] = set()
     emitted_titles: set[tuple[str, str]] = set()
 
     for mod in modules:
@@ -382,7 +382,6 @@ def synthesize_requirements(
 
         http_eps = eps
         for ep in http_eps:
-            known_paths.add(ep["path"])
             if not include_unconfirmed and ep.get("status") not in VERIFIED_STATUSES:
                 continue
             title, prio, u_story, flow_desc, rules_txt, ac_list, open_qs = _endpoint_business_spec(ep, mname)
@@ -429,66 +428,13 @@ def synthesize_requirements(
         if include_unconfirmed and mod.get("files") and mod.get("ui_labels"):
             drafts.append(_build_module_feature_requirement(mname, mod, root_map))
 
-    mode = "rule"
+    # Compatibility for direct callers. Only linked candidates may leave the process.
     if use_llm and drafts:
-        by_mod: dict[str, list[dict[str, Any]]] = defaultdict(list)
-        for d in drafts:
-            by_mod[d["module"]].append(d)
-        polished_any = False
-        for mname, items in list(by_mod.items())[:14]:
-            payload = [
-                {
-                    "origin_key": it["origin_key"],
-                    "title": it["title"],
-                    "user_story": it.get("user_story", ""),
-                    "summary": it.get("summary", ""),
-                    "content": it["content"][:650],
-                    "acceptance_criteria": it["acceptance_criteria"][:400],
-                }
-                for it in items[:8]
-            ]
-            res = _llm_chat_json(
-                "你是一位资深互联网产品经理。请把以下从真实系统源码与运行行为中提炼的需求草稿，"
-                "重写成专业、通顺、面向产品/设计/测试人员的标准中文 PRD 需求条目。"
-                "硬性要求：\n"
-                "1. 严禁写得像代码文档：正文中不要出现函数名、英文变量名、HTTP 方法、Query 参数键名、部署平台名、文件扩展名或 /api/... 路径；\n"
-                "2. 保留待确认问题，严格区分观察、推断与未知，不能把候选行为表述成已确认需求；\n"
-                "3. 严禁编造输入摘要里没有的功能、数字或收费规则；\n"
-                "4. 验收标准必须是中文、具体可测试的条列（如：当……时，……；若……则……）。\n"
-                "仅输出 JSON 数组，每项包含 origin_key, title, summary（一句话概括，<=40字）, content（包含 **用户故事**、**交互与处理流程**、**业务规则与异常处理**）, acceptance_criteria（多行 `- ` 列表）。",
-                f"业务模块：{mname}\n需求素材：\n{json.dumps(payload, ensure_ascii=False)}",
-                timeout=90,
-            )
-            if not isinstance(res, list):
-                continue
-            lookup = {it["origin_key"]: it for it in items}
-            for entry in res:
-                if not isinstance(entry, dict):
-                    continue
-                target = lookup.get(entry.get("origin_key"))
-                if not target:
-                    continue
-                new_content = str(entry.get("content") or "").strip()
-                new_ac = str(entry.get("acceptance_criteria") or "").strip()
-                new_title = str(entry.get("title") or "").strip()
-                new_sum = str(entry.get("summary") or "").strip()
-                # 反幻觉护栏：正文中不得凭空编造未出现过的 /api/ 路径
-                mentioned = set(re.findall(r"/api/[a-zA-Z0-9_/\-{}]+", new_content + " " + new_ac))
-                if any(p not in known_paths and not any(p.startswith(kp) for kp in known_paths) for p in mentioned):
-                    continue
-                if new_title and 3 <= len(new_title) <= 60:
-                    target["title"] = new_title
-                if new_sum and len(new_sum) <= 80:
-                    target["summary"] = new_sum
-                if len(new_content) >= 80:
-                    target["content"] = new_content
-                if len(new_ac) >= 24:
-                    target["acceptance_criteria"] = new_ac
-                polished_any = True
-        if polished_any:
-            mode = "llm"
-
-    return drafts, mode
+        from .model_suggestions import suggest_next
+        from .product_facts import build_index
+        build_index(repo_graphs, {}, drafts, {}, None)
+        suggest_next(drafts)
+    return drafts, "rule"
 
 
 def verify_and_review_drafts(

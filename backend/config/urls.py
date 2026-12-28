@@ -55,6 +55,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/requirements/mining-runs", req_views.list_mining_runs_view),
     path("api/requirements/mining-runs/<int:run_id>", req_views.mining_run_detail_view),
     path("api/requirements/mining-runs/<int:run_id>/cancel", req_views.cancel_mining_run_view),
+    path("api/requirements/mining-runs/<int:run_id>/suggestions", req_views.continue_mining_suggestions_view),
     path("api/requirements/mining-runs/<int:run_id>/apply", req_views.apply_mining_run_view),
     path("api/requirements/mining-runs/<int:run_id>/prd", req_views.mining_run_prd_view),
     path("api/projects/<int:project_id>/requirements/documents", req_views.list_requirement_documents_view),

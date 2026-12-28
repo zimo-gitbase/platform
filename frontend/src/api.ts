@@ -275,6 +275,7 @@ export const api = {
   listMiningRuns: (pid: number) => req(`/api/projects/${pid}/requirements/mining-runs`),
   miningRunDetail: (runId: number) => req(`/api/requirements/mining-runs/${runId}`),
   cancelMiningRun: (runId: number) => req(`/api/requirements/mining-runs/${runId}/cancel`, { method: 'POST', body: '{}' }),
+  continueMiningSuggestions: (id: number) => req(`/api/requirements/mining-runs/${id}/suggestions`, { method: 'POST' }),
   applyMiningRun: (
     runId: number,
     opts?: string[] | { selected_origin_keys?: string[]; only_confirmed?: boolean },

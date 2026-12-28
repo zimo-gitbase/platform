@@ -578,6 +578,9 @@ def start_mining_view(request, project_id: int):
     if runtime_url and not runtime_url.startswith(("http://", "https://")):
         return fail("运行界面地址必须以 http:// 或 https:// 开头")
 
+    for option in ("use_llm", "include_unconfirmed", "probe_auth", "force_refresh_repos"):
+        if option in data and type(data[option]) is not bool:
+            return fail(f"{option} 必须使用布尔值")
     for field,low,high in (("max_depth",0,4),("max_pages",1,40),("timeout_seconds",15,300)):
         if field in data and (type(data[field]) is not int or not low <= data[field] <= high):
             return fail(f"{field} 需要 {low} 至 {high} 的整数")
@@ -650,6 +653,19 @@ def cancel_mining_run_view(request, run_id: int):
     run.cancel_requested = True
     run.save(update_fields=["cancel_requested", "updated_at"])
     return ok({"ok": True, "id": run.id, "cancel_requested": True})
+
+
+@csrf_exempt
+def continue_mining_suggestions_view(request, run_id: int):
+    from .models import RequirementMiningRun
+    from .model_suggestions import continue_suggestions
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    run = get_object_or_404(RequirementMiningRun, id=run_id)
+    if not can_write_project(current_operator(request), run.project):
+        return fail("无项目写权限", status=403)
+    state, error = continue_suggestions(run_id)
+    return fail(error, status=409) if error else ok(state)
 
 
 @csrf_exempt
