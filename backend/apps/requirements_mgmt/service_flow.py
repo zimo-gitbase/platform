@@ -13,7 +13,7 @@ class Origin:
     returns: tuple = ()
 
     def extend(self, anchor):
-        return Origin(self.node, _unique((*self.sources, anchor)), self.returns)
+        return Origin(self.node, _unique((anchor, *self.sources)), self.returns)
 
 
 def _unique(items, cap=24):
@@ -136,9 +136,17 @@ def invalidate_statements(statements, env):
                     env.pop(owner.id, None)
 
 
-def describe(value, display):
+def describe(value, display, *, compact=False):
+    # Reporting budgets do not change symbolic analysis. Prefer immediate
+    # assignment/argument/return anchors, and mark anything omitted.
+    ns, nr = (3, 2) if compact else (8, 4)
+    refs = list(value.returns[:nr])
+    if compact:
+        refs = [{k: v for k, v in x.items() if k != "conditions"} for x in refs]
     result = {"state": "symbolic_origin" if value.node is not None else "unresolved",
-              "source_anchors": list(value.sources), "return_anchors": list(value.returns)}
+              "source_anchors": list(value.sources[:ns]), "return_anchors": refs}
+    if len(value.sources) > ns or len(value.returns) > nr:
+        result["anchors_truncated"] = True
     if value.node is not None:
         result["expression"] = display(value.node)
     return result

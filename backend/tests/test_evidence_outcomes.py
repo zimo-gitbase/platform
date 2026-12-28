@@ -129,3 +129,20 @@ class EvidenceOutcomes(SimpleTestCase):
         other=build_index([dict(g,digests={**g["digests"],"service.py":"changed"})],{},[],{},2)
         nf=next(x for x in other["facts"] if x["id"]==f["id"])
         self.assertNotEqual(f["version"],nf["version"])
+
+    def test_many_responses_keep_comparison_classes_and_report_truncation(self):
+        guard={"kind":"guard","condition":"amount < 0","line_number":8,"outcome_line":9,"http_status":422}
+        g={"source_id":1,"commit":"rev","digests":{"views.py":"digest"},
+           "backend_routes":[route(conditions=[guard])]}
+        rt={"network":[obs(status=200,request_id=f"r{i}") for i in range(40)] +
+                      [obs(status=422,outcome="http_error",request_id="rejected")]}
+        report=build_cross_verification([g],rt)
+        d=draft(rule=guard,cross_status="backend_only",evidences=[{"file_path":"views.py","line_number":8,"source_id":1}])
+        idx=build_index([g],rt,[d],report,2)
+        f=next(f for f in idx["facts"] if f["kind"]=="源码分支")
+        self.assertEqual(f["related_runtime_outcome_count"],41)
+        self.assertEqual(len(f["related_runtime_outcomes"]),12)
+        self.assertTrue(f["related_runtime_outcomes_truncated"])
+        self.assertEqual(f["related_runtime_outcome_counts"]["matching_http_status_only"],1)
+        self.assertTrue(any(r["relation"]=="matching_http_status_only" for r in f["related_runtime_outcomes"]))
+        self.assertTrue(d["related_runtime_outcomes_truncated"])

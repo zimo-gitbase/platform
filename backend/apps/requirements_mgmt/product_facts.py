@@ -158,10 +158,12 @@ def build_index(graphs, runtime, drafts, report, run_id):
         if meta.get("call_chain"):
             # The wrapper can change without touching the call site.
             version, vk = digest([version, meta["call_chain"]]), "call_chain"
-        if meta.get("outcome_anchors") or meta.get("service_anchors") or meta.get("service_chain"):
+        source_chain = {k: meta[k] for k in ("outcome_anchors", "service_chain", "dataflow",
+                        "condition_sources", "field_origins", "argument_origins") if meta.get(k)}
+        if source_chain:
             # Guards and delegated service facts may depend on other files.
-            version, vk = digest([version, meta.get("outcome_anchors"), meta.get("service_anchors"),
-                                  meta.get("service_chain")]), "source_chain"
+            # Hash canonical provenance once; avoid serializing it twice.
+            version, vk = digest([version, source_chain]), "source_chain"
         data = dict(id=key, kind=kind, ref=ref, detail=detail, version=version,
                     version_kind=vk, run_id=run_id, scope="runtime" if graph is None else "source",
                     source_id=sid, source_version=revision, commit=commit, links=[])
@@ -260,8 +262,7 @@ def build_index(graphs, runtime, drafts, report, run_id):
                     add("服务源码观察", "", service.get("detail", ""), graph=g,
                         row=service, op=op, token=[token, service],
                         meta={"service_kind": service.get("kind"), "condition": service.get("condition"),
-                              "service_chain": provenance.pop("call_chain", []), "service_anchors": provenance,
-                              **provenance,
+                              "service_chain": provenance.pop("call_chain", []), **provenance,
                               "source_kind": "static", "execution_state": "unknown", "business_verified": False})
                 for gap in row.get("service_gaps", []):
                     gaps.append(f"{method} {route} · {gap}")
@@ -357,6 +358,8 @@ def build_index(graphs, runtime, drafts, report, run_id):
             continue
         expected = f["expected_outcome"]["outcome"]
         related = []
+        related_total = 0
+        relation_counts = Counter()
         for observation in peers:
             if observation["kind"] != "网络观察" or not observation.get("http_status") or observation.get("same_origin") is False:
                 continue
@@ -373,17 +376,34 @@ def build_index(graphs, runtime, drafts, report, run_id):
                 status = "matching_http_status_only"
             elif expected["type"] == "response_field_value" and expected.get("field") in observation.get("response_keys", []):
                 status = "matching_field_name_only"
-            related.append(dict(fact_id=observation["id"], relation=status,
-                                trigger_execution="unknown", result_verification="unknown"))
+            related_total += 1
+            relation_counts[status] += 1
+            # Preserve distinct comparison classes before repeating examples.
+            example = dict(fact_id=observation["id"], relation=status,
+                           trigger_execution="unknown", result_verification="unknown")
+            if len(related) < 12:
+                related.append(example)
+            elif not any(r["relation"] == status for r in related):
+                for pos in range(len(related)-1,-1,-1):
+                    if sum(r["relation"] == related[pos]["relation"] for r in related) > 1:
+                        related[pos] = example
+                        break
         if related:
             f["related_runtime_outcomes"] = related
+            f["related_runtime_outcome_count"] = related_total
+            f["related_runtime_outcome_counts"] = dict(relation_counts)
+            f["related_runtime_outcomes_truncated"] = related_total > len(related)
     coverage = relate_candidates(records, drafts, report)
     for draft in drafts:
         if draft.get("rule"):
             draft["expected_outcome"] = expected_rule_outcome(draft["rule"])
-            draft["related_runtime_outcomes"] = [dict(source_fact_id=k, **r)
-                for k in draft.get("direct_fact_ids", [])
-                for r in records[k].get("related_runtime_outcomes", [])]
+            direct = [records[k] for k in draft.get("direct_fact_ids", [])]
+            samples = [dict(source_fact_id=f["id"], **r)
+                for f in direct for r in f.get("related_runtime_outcomes", [])]
+            draft["related_runtime_outcomes"] = samples[:12]
+            total = sum(f.get("related_runtime_outcome_count", 0) for f in direct)
+            draft["related_runtime_outcome_count"] = total
+            draft["related_runtime_outcomes_truncated"] = total > len(draft["related_runtime_outcomes"])
 
     facts = list(records.values())
     return {"schema": 2, "run_id": run_id, "facts": facts, "gaps": list(dict.fromkeys(gaps)),

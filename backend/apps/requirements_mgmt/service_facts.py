@@ -224,7 +224,9 @@ class ServiceIndex:
                 row = {**_anchor(file, n, owner), "kind": kind, "detail": detail,
                        "condition": " and ".join(context)[:300], "call_chain": list(links),
                        "source_kind": "static", "execution_state": "unknown",
-                       "condition_sources": list(guard_sources)}
+                       "condition_sources": list(guard_sources[-5:])}
+                if len(guard_sources) > 5:
+                    row["condition_sources_truncated"] = True
                 if value is not None:
                     row["dataflow"] = flow.describe(value, _display)
                     resolved = row["dataflow"].get("expression")
@@ -265,8 +267,11 @@ class ServiceIndex:
                     row = emit(n, "service_persistence", f"源码调用 {persist}（持久化结果未知）", context,
                         value=flow.expression(n, state, calls), guard_sources=guards)
                     if row is not None:
-                        row["field_origins"] = {k.arg: flow.describe(flow.expression(k.value, state, calls), _display)
-                                                for k in n.keywords if k.arg and not _PRIVATE.search(k.arg)}
+                        fields = [(k.arg, k.value) for k in n.keywords if k.arg and not _PRIVATE.search(k.arg)]
+                        row["field_origins"] = {k: flow.describe(flow.expression(v, state, calls), _display, compact=True)
+                                                for k, v in fields[:12]}
+                        if len(fields) > 12:
+                            row["field_origins_truncated"] = True
                 dest = self._resolve(file, _name(n.func), local, n.lineno)
                 if not dest or not isinstance(dest[1], _FUN):
                     if not persist and not (dest and isinstance(dest[1], ast.ClassDef)):
@@ -284,8 +289,10 @@ class ServiceIndex:
                     bindings = {k: flow.Origin(None, v.sources) if _PRIVATE.search(k) else v
                                 for k, v in bindings.items()}
                 if row is not None and bindings is not None:
-                    row["argument_origins"] = {k: flow.describe(v, _display) for k, v in bindings.items()
-                                               if not _PRIVATE.search(k)}
+                    visible = [(k, v) for k, v in bindings.items() if not _PRIVATE.search(k)]
+                    row["argument_origins"] = {k: flow.describe(v, _display, compact=True) for k, v in visible[:12]}
+                    if len(visible) > 12:
+                        row["argument_origins_truncated"] = True
                 if key in stack:
                     gap(file, n, "循环调用未展开")
                 elif len(links) > self.depth or visits >= self.calls or len(facts) >= self.facts:
@@ -318,7 +325,7 @@ class ServiceIndex:
                         label = _condition(n.test) or f"未解析分支@{n.lineno}"
                         test_value = flow.expression(n.test, state, calls)
                         anchor = {**_anchor(file, n.test, owner), "expression": label,
-                                  "origin": flow.describe(test_value, _display)}
+                                  "origin": flow.describe(test_value, _display, compact=True)}
                         yes_guard = {**anchor, "polarity": True}
                         no_guard = {**anchor, "polarity": False}
                         left, right = dict(state), dict(state)
@@ -342,7 +349,7 @@ class ServiceIndex:
                             anchor = _anchor(file, n, owner)
                             result_anchor = {**anchor, "conditions": [
                                 {k: guard[k] for k in ("file_path", "line_number", "function", "expression", "polarity")}
-                                for guard in guards[-8:]],
+                                for guard in guards[-3:]],
                                              "expression": _display(origin.node) if origin.node is not None else "未知"}
                             # Return anchors indicate concrete source locations,
                             # not actual invocation or a guaranteed API response.
@@ -354,11 +361,13 @@ class ServiceIndex:
                             row = emit(n, kind, label + "：" + _display(value), context,
                                        value=origin, guard_sources=guards)
                             if row is not None and isinstance(value, ast.Dict):
-                                row["field_origins"] = {
-                                    k.value: flow.describe(flow.expression(v, state, calls), _display)
-                                    for k, v in zip(value.keys, value.values)
-                                    if isinstance(k, ast.Constant) and isinstance(k.value, str)
-                                    and re.fullmatch(r"[\w.-]{1,40}", k.value) and not _PRIVATE.search(k.value)}
+                                fields = [(k.value, v) for k, v in zip(value.keys, value.values)
+                                          if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                                          and re.fullmatch(r"[\w.-]{1,40}", k.value) and not _PRIVATE.search(k.value)]
+                                row["field_origins"] = {k: flow.describe(flow.expression(v, state, calls), _display)
+                                                        for k, v in fields[:12]}
+                                if len(fields) > 12:
+                                    row["field_origins_truncated"] = True
                         return True
                     elif isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.Match)):
                         complete = False
