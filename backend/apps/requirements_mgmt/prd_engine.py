@@ -185,7 +185,7 @@ def _endpoint_business_spec(ep: dict[str, Any], module: str) -> tuple[str, str, 
     return title, "P1", story, "\n".join(flow), rules, ac, questions + list(ep.get("issues") or [])
 
 
-def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path], matched_tests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> list[dict[str, Any]]:
     path = ep["path"]
     status = ep.get("status", "backend_only")
     methods = sorted(set((ep.get("be_methods") or []) + (ep.get("fe_methods") or []) + (ep.get("rt_methods") or [])) - {"ANY"}) or ["HTTP"]
@@ -227,17 +227,6 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path], match
             "confidence": "high" if all(c < 400 for c in ep["rt_statuses"]) else "medium",
             "content_hash": "",
         })
-    for t in matched_tests[:2]:
-        evidences.append({
-            "source_type": "code_test",
-            "repo_role": "fullstack",
-            "source_ref": f"{t['file_path']}:{t.get('line_number') or ''}".rstrip(":"),
-            "file_path": t["file_path"],
-            "line_number": t.get("line_number"),
-            "snippet": str(t.get("snippet") or t["name"])[:300],
-            "confidence": "high",
-            "content_hash": _safe_hash_file_line(root_map, "", t["file_path"], t.get("line_number")),
-        })
     return evidences
 
 
@@ -272,6 +261,7 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
             "source_type": "code_ast",
             "repo_role": f.get("repo_role") or "frontend",
             "source_ref": fp,
+            "source_id": f.get("source_id"),
             "file_path": fp,
             "line_number": 1,
             "snippet": str(f.get("summary") or f"模块源码：{fp}")[:350],
@@ -346,10 +336,6 @@ def synthesize_requirements(
     include_unconfirmed: bool = False,
 ) -> tuple[list[dict[str, Any]], str]:
     """按业务模块合成高可读产品需求；默认过滤未闭环/待确认需求（include_unconfirmed=False）。"""
-    all_tests: list[dict[str, Any]] = []
-    for g in repo_graphs:
-        all_tests.extend(g.get("tests") or [])
-
     drafts: list[dict[str, Any]] = []
     known_paths: set[str] = set()
     emitted_titles: set[tuple[str, str]] = set()
@@ -369,12 +355,8 @@ def synthesize_requirements(
             if (mname, title) in emitted_titles:
                 continue
             emitted_titles.add((mname, title))
-            slug = _endpoint_slug(ep["path"])
-            matched_tests = [
-                t for t in all_tests
-                if slug and len(slug) >= 3 and (slug in t["name"].lower() or slug in t["file_path"].lower())
-            ][:4]
-            evs = _build_evidences_for_ep(ep, root_map, matched_tests)
+            methods = sorted(set(ep.get("be_methods", []) + ep.get("fe_methods", []) + ep.get("rt_methods", [])))
+            evs = _build_evidences_for_ep(ep, root_map)
             conf = ep.get("confidence", "medium")
             content, ac_text = _format_req_content(u_story, flow_desc, rules_txt, ac_list, open_qs)
             drafts.append({
@@ -392,7 +374,7 @@ def synthesize_requirements(
                 "non_goals": "",
                 "open_questions": open_qs,
                 "evidences": evs,
-                "target_ref": ep["path"],
+                "target_ref": ep["path"], "methods": methods,
             })
             mod_added += 1
 
@@ -684,6 +666,7 @@ def assemble_prd_markdown(
                 "",
                 "**建议核对方式（预期待确认）**",
                 d["acceptance_criteria"],
+                "证据编号 " + "、".join(d.get("fact_ids", [])) if d.get("fact_ids") else "尚无直接证据关联",
                 "",
             ])
             primary_ev = (d.get("evidences") or [{}])[0]

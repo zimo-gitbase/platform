@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections import Counter, defaultdict
@@ -713,7 +714,7 @@ def _extract_test_cases(rel: str, text: str, lines: list[str]) -> list[dict[str,
     if not tests and _is_test_file(rel):
         for m in re.finditer(r"""\b(?:check|assert|expect|step|log)\s*\(\s*["'`]([^"'`\n]{4,100})["'`]""", text):
             tests.append({"name": m.group(1).strip(), "file_path": rel, "line_number": _line_of(text, m.start()), "snippet": _snippet_at(lines, _line_of(text, m.start()), 0)})
-    return tests[:60]
+    return tests
 
 
 def _extract_headers_and_nfr(root: Path, rel: str, text: str) -> list[dict[str, Any]]:
@@ -846,6 +847,9 @@ def _resolve_local_import(from_rel: str, imp: str, all_files_set: set[str]) -> s
 
 def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") -> dict[str, Any]:
     """扫描单个代码仓库目录，返回标准化白盒知识图谱。"""
+    from .product_facts import operations_from_json, test_references
+    digests, contracts, test_calls = {}, [], []
+    unreadable = 0
     lang_counts: Counter[str] = Counter()
     lang_loc: Counter[str] = Counter()
     frameworks: set[str] = set()
@@ -866,7 +870,7 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
 
     candidates: list[tuple[str, Path]] = []
     for p in sorted(root.rglob("*")):
-        if not p.is_file():
+        if p.is_symlink() or not p.is_file():
             continue
         try:
             rel = p.relative_to(root).as_posix()
@@ -907,7 +911,9 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
+            unreadable += 1
             continue
+        digests[rel] = hashlib.sha256(text.encode()).hexdigest()
         scanned_count += 1
         lines = text.splitlines()
         ext = p.suffix.lower()
@@ -918,6 +924,8 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         _detect_frameworks(rel, text, frameworks)
         nfr_items.extend(_extract_headers_and_nfr(root, rel, text))
 
+        if lang == "json":
+            contracts.extend(operations_from_json(text, rel))
         if lang in ("json", "toml", "yaml", "css"):
             # 配置/样式文件只提取框架与 NFR，不当作源码解析
             if p.name.lower() == "manifest.webmanifest":
@@ -927,6 +935,7 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         file_is_test = _is_test_file(rel)
         if file_is_test:
             tests.extend(_extract_test_cases(rel, text, lines))
+            test_calls.extend(test_references(text, rel))
             continue
 
         # 提取函数与 import（HTML 取内联 <script> 块并保留真实行号）
@@ -1013,7 +1022,8 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         "source_name": source_name or role,
         "root_path": str(root),
         "scanned_files": scanned_count,
-        "truncated": truncated,
+        "truncated": truncated, "unreadable": unreadable,
+        "digests": digests, "contracts": contracts, "test_references": test_calls,
         "languages": dict(lang_counts.most_common()),
         "language_loc": dict(lang_loc.most_common()),
         "frameworks": sorted(frameworks),
@@ -1022,9 +1032,9 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
         "backend_routes": backend_routes,
         "frontend_calls": frontend_calls,
         "db_models": db_models,
-        "ui_views": ui_views[:120],
+        "ui_views": ui_views,
         "storage_keys": sorted(storage_keys)[:40],
-        "tests": tests[:160],
+        "tests": tests,
         "nfr_items": nfr_items[:80],
         "env_keys": sorted(all_env_keys)[:40],
         "import_edges": import_edges[:600],

@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from apps.core.module_views import normalize_module
 from apps.projects.models import Project
+from .product_facts import build_index
 from .cross_verify import build_cross_verification, cluster_modules
 from .models import (
     CodebaseScanResult,
@@ -271,6 +272,9 @@ def execute_mining_pipeline(
                 15 + int(20 * (idx + 1) / max(1, len(sources))),
             )
             graph = scan_repository(root, role=src.role, source_name=src.name or src.role)
+            graph.update(source_id=src.pk, commit=meta.get("commit_sha") or "")
+            for row in graph.get("files", []):
+                row["source_id"] = src.pk
             repo_graphs.append(graph)
             git_root = Path(meta["git_root"]) if meta.get("git_root") else root
             git_insights.append(extract_git_insights(root, git_root=git_root))
@@ -329,6 +333,9 @@ def execute_mining_pipeline(
         drafts, mode = synthesize_requirements(
             modules, repo_graphs, root_map, use_llm=use_llm, include_unconfirmed=include_unconfirmed,
         )
+        index = build_index(repo_graphs, runtime_data, drafts, cross_report, run.pk)
+        index["gaps"].extend(f"数据源 {m.get('source_id')} 无法读取" for m in sources_meta if m.get("error"))
+        cross_report["fact_index"] = index
         review_summary = verify_and_review_drafts(drafts, cross_report, root_map)
 
         _record_stage(run, "阶段 5/5：正在组装标准产品 PRD 文档…", 92)
@@ -369,6 +376,7 @@ def execute_mining_pipeline(
             "frontend_calls": sum(len(g.get("frontend_calls") or []) for g in repo_graphs),
             "db_models": sum(len(g.get("db_models") or []) for g in repo_graphs),
             "tests": sum(len(g.get("tests") or []) for g in repo_graphs),
+            "facts_count": len(index["facts"]), "unlinked_count": index["unlinked"],
             "runtime_pages": runtime_data.get("pages_done", 0),
             "runtime_network": len(runtime_data.get("network") or []),
             "runtime_transitions": len(runtime_data.get("transitions") or []),

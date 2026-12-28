@@ -126,7 +126,7 @@
             <div class="m-kpi"><span>后端路由</span><b>{{ activeRun.stats.backend_routes || 0 }}</b></div>
             <div class="m-kpi"><span>前端调用</span><b>{{ activeRun.stats.frontend_calls || 0 }}</b></div>
             <div class="m-kpi"><span>数据实体</span><b>{{ activeRun.stats.db_models || 0 }}</b></div>
-            <div class="m-kpi"><span>对齐率</span><b>{{ activeRun.stats.alignment_rate || 0 }}%</b></div>
+            <div class="m-kpi"><span>接口来源匹配率</span><b>{{ activeRun.stats.alignment_rate || 0 }}%</b></div>
             <div class="m-kpi"><span>模块 / 需求</span><b>{{ activeRun.stats.modules_count || 0 }} / {{ activeRun.stats.draft_requirements_count || 0 }}</b></div>
           </div>
         </div>
@@ -137,7 +137,7 @@
             <template #default="{ row }"><el-tag size="small" :type="runStatusType(row.status)">{{ row.status }}</el-tag></template>
           </el-table-column>
           <el-table-column prop="stage" label="阶段说明" min-width="220" show-overflow-tooltip />
-          <el-table-column label="对齐率" width="84">
+          <el-table-column label="接口来源匹配率" width="84">
             <template #default="{ row }">{{ row.stats?.alignment_rate ?? '—' }}%</template>
           </el-table-column>
           <el-table-column label="需求数" width="80">
@@ -222,6 +222,10 @@
         </el-table>
       </el-tab-pane>
 
+      <el-tab-pane v-if="activeRun?.cross_verify_report?.fact_index" label="证据与缺口" name="facts">
+        <DiscoveryFacts :key="activeRun.id" :index="activeRun.cross_verify_report.fact_index" :drafts="activeRun.draft_requirements" />
+      </el-tab-pane>
+
       <!-- 4. 原子需求预览 & 完整 PRD -->
       <el-tab-pane label="4. 需求预览与完整 PRD" name="prd" :disabled="!activeRun || activeRun.status !== 'done'">
         <p>候选需求需业务复核。来源匹配仅表明存在相关记录，不能证明功能正确或测试通过。</p>
@@ -250,6 +254,16 @@
           @selection-change="onSelectionChange"
         >
           <el-table-column type="selection" width="42" />
+          <el-table-column type="expand">
+            <template #default="{row}">
+              <section style="padding:6px 40px;white-space:pre-wrap;overflow-wrap:anywhere">
+                <b>{{ row.review_state === 'inference' ? '推断需求' : row.review_state === 'conflict' ? '存在差异' : '未验证假设' }}</b>
+                <p>{{ row.content }}</p>
+                <p>{{ row.acceptance_criteria }}</p>
+                <p>关联证据 {{ row.fact_ids?.join('、') || '未建立关联' }}</p>
+              </section>
+            </template>
+          </el-table-column>
           <el-table-column label="来源范围" width="130">
             <template #default="{ row }">{{ crossStatusLabel(row.cross_status) }}</template>
           </el-table-column>
@@ -266,7 +280,7 @@
             </template>
           </el-table-column>
           <el-table-column label="证据数" width="68" align="center">
-            <template #default="{ row }">{{ (row.evidences || []).length }}</template>
+            <template #default="{ row }">{{ (row.fact_ids || row.evidences || []).length }}</template>
           </el-table-column>
           <el-table-column label="待澄清" width="68" align="center">
             <template #default="{ row }">{{ (row.open_questions || []).length }}</template>
@@ -330,6 +344,7 @@
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api, downloadMiningPrd, downloadRequirementDocument } from '../api'
+import DiscoveryFacts from './DiscoveryFacts.vue'
 import PrdMarkdownView from './PrdMarkdownView.vue'
 
 const props = defineProps<{ modelValue: boolean; projectId: number }>()
