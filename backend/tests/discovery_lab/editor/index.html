@@ -1,0 +1,11 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>稿件</title>
+<h1>审稿工作台</h1><button role="tab" id="s">查阅清单</button>
+<button id="write" onclick="fetch('/api/query',{method:'POST'})">提交结论</button>
+<output></output>
+<script>
+document.querySelector('#s').onclick = async () => {
+  const r = await fetch('/api/query?role=editor&size=8')
+  document.querySelector('h1').textContent = '审稿清单'
+  document.querySelector('output').textContent = (await r.json()).count
+}
+</script></html>

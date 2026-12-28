@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>采样记录</title>
+<h1>温室监测</h1><button role="tab" id="lookup">监测记录</button>
+<script>
+fetch('/api/cache')
+document.querySelector('#lookup').onclick = async () => {
+  const r = await fetch('/api/query?hours=2')
+  document.querySelector('h1').textContent = '温度记录'
+  document.title = '温度 ' + (await r.json()).temperature
+}
+</script></html>

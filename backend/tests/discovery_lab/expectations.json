@@ -1,0 +1,17 @@
+{
+  "editor": [
+    ["GET", "/api/query", "查阅审稿清单"],
+    ["GET", "/api/query", "role != 'editor'",403],
+    ["GET", "/api/query", "size > 24",422],
+    ["POST", "/api/query", "提交审稿结论"],
+    ["POST", "/api/query", "state != 'draft'",409],
+    ["POST", "/api/query", "published"]
+  ],
+  "greenhouse": [
+    ["GET", "/api/query", "读取温室监测记录"],
+    ["GET", "/api/query", "hours < 1",400],
+    ["GET", "/api/query", "hours > 72",422],
+    ["GET", "/api/query", "sensor == 'offline'",503],
+    ["GET", "/api/cache", "查看最近采样时间"]
+  ]
+}
