@@ -1,19 +1,24 @@
 """Recovery evidence is collected locally. A synthetic contract supplies expectations."""
+from copy import deepcopy
 import json
 from pathlib import Path
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 
 from apps.executions.models import ExecutionResult
+from apps.executions.services import _validated_flow
 from apps.flow_lab import probe
 from apps.flow_lab.recovery import driver, windows
 from apps.projects.models import Project, ProjectMember
 from apps.requirements_mgmt.models import FlowStudy
+from test_state_exploration import browser_installed
 
 HERE = Path(__file__).resolve().parents[2]/"examples/recovery-evidence"
 SAME = dict(field="db.累计出库",other="api.累计出库",by=2,through=3)
+REFUND = dict(field="db.refunded",expected=4200,by=3,through=4)
 
 
 @override_settings(PLATFORM_AUTH_REQUIRED=False)
@@ -93,3 +98,77 @@ class RecoveryTests(TestCase):
         self.post(self.base,dict(adapter=driver.ADAPTER),403)
         self.post(f"{self.base}/{study['id']}/window",dict(revision=1,spec=SAME),403)
         self.assertEqual(FlowStudy.objects.get().revision,1)
+
+    @skipUnless(browser_installed(),"需要 Chromium 和 Playwright")
+    def test_concurrent_compensation_review_and_replay(self):
+        study = self.post(self.base,dict(adapter=driver.ADAPTER))
+        path = f"{self.base}/{study['id']}"
+        self.assertEqual([t["key"] for t in study["traces"]],list(driver.SCHEDULES))
+        for trace in study["traces"]:
+            self.assertNotIn("退款服务不可用",trace["proposal"]["verification"])
+            self.assertGreater(driver.overlap(trace["steps"][0]["requests"]),0)
+            self.assertEqual(trace["steps"][0]["api"],dict(statuses="202/409",successes=1))
+        change = self.post(path+"/window",dict(revision=1,spec=REFUND))
+        self.assertEqual([r["status"] for r in change["timeline"]["history"][0]["rows"]],
+                         ["relapse","stable","late","absent"])
+        trace = study["traces"][0]
+        self.assertEqual(trace["assessment"]["conflicts"][0]["signal"],"第 4 步累计退款")
+        review = self.base.replace("flows","behavior-reviews")+f"/{trace['point']}"
+        read = self.client.get(review).json()
+        self.assertFalse(read["decision"])
+        rules = [dict(step=i,field=f,expected=v) for i,f,v in json.loads((HERE/"decision.json").read_text())["rules"]]
+        self.assertEqual(read["window_options"],[{"spec":REFUND,"rules":rules[:2]}])
+        decision = dict(claim="每票只退一次",risk="重复入账",counterexample="重投重复记账",
+                        verification="查流水和净额",decision_ref="TKT-42",path_rules=rules)
+        self.post(review,dict(revision=1,decision=decision))
+        self.post(review+"/publish",dict(revision=2),400)
+        self.post(review,dict(revision=2,decision={"resolution":"以流水核对回执"}))
+        plan = self.post(review+"/publish",dict(revision=3))["plan_id"]
+        self.assertEqual(self.project.testcases.get().title,"末票争抢与退款补偿 · 确认丢失后重投 · 每票只退一次")
+        execute = f"/api/plans/{plan}/run"
+        self.post(execute,{"base_url":"unregistered"},400)
+        failed = self.post(execute,{"base_url":"lab://observed"})["details"][0]
+        self.assertTrue(failed["defect"]["created"])
+        flow = failed["flow"]
+        self.assertEqual([(d["step"],d["field"],d["actual"]) for d in flow["differences"]],
+                         [(4,"db.refunded",8400),(4,"db.refunds",2),(4,"db.net",-4200)])
+        self.assertTrue(_validated_flow(flow))
+        for edit in (lambda s:s.pop(), lambda s:s[0]["requests"][1].update(start_us=s[0]["requests"][0]["end_us"]),
+                     lambda s:s[0]["api"].update(successes=True),
+                     lambda s:s[3]["db"].update(流水事件="refund-T1,refund-T2"),
+                     lambda s:s[1].pop("at_us"), lambda s:s[2]["db"].pop("refunded"),
+                     lambda s:s[3]["before"].update(paid=0),lambda s:s[3]["requests"][0].update(path="/unknown"),
+                     lambda s:s[2]["log"].update(event="unknown")):
+            broken = deepcopy(flow)
+            edit(broken["steps"])
+            self.assertFalse(_validated_flow(broken))
+        self.assertFalse(_validated_flow({**flow,"differences":[]}))
+        self.assertFalse(_validated_flow({**flow,"scenario":"late"}))
+        self.assertFalse(_validated_flow({**flow,"version":"old"}))
+        self.assertFalse(_validated_flow({**flow,"build":"lab://corrected"}))
+        fixed = self.post(execute,{"base_url":"lab://corrected"})["details"][0]
+        self.assertEqual(fixed["status"],"passed")
+        self.assertEqual(fixed["flow"]["rules"],rules)
+        self.assertEqual(fixed["flow"]["steps"][3]["log"]["结果"],"去重已确认")
+        self.assertEqual(ExecutionResult.objects.count(),2)
+        # Saving an unrelated script, including one without the journey marker, cannot
+        # turn a reviewed journey into a pass. Both execution entries use the frozen case.
+        case = self.project.testcases.get()
+        artifact = case.code_artifacts.get()
+        self.post(f"/api/code/{artifact.id}/save",{"content":"def test_unrelated(): assert 1 == 1"})
+        manual = self.post(f"/api/projects/{self.project.id}/plans/",
+                           dict(name="改写后",testcase_ids=[case.id]),201)
+        with patch("apps.executions.services.run_with_autofix") as run:
+            direct = self.post(f"/api/testcases/{case.id}/run",{})
+            rebuilt = self.post(f"/api/plans/{manual['plan_id']}/run",{})["details"][0]
+            run.assert_not_called()
+        for row in (direct,rebuilt):
+            self.assertEqual(row["status"],"skipped")
+            self.assertIn("已复核的工件",row["reason"])
+            self.assertNotIn("defect",row)
+        # A valid record from the other target must also be rejected.
+        with patch("apps.executions.services.run_with_autofix",return_value={
+                "flows":{case.code.lower().replace("-","_"):fixed["flow"]},"passed":True,"output":"","exit_code":0}):
+            mismatched = self.post(execute,{"base_url":"lab://observed"})["details"][0]
+            self.assertEqual(mismatched["status"],"skipped")
+            self.assertIn("冻结复核",mismatched["reason"])
