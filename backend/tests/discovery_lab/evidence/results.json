@@ -1,0 +1,57 @@
+{
+  "pagination": {
+    "candidates": 35,
+    "selected": 2,
+    "created": 2
+  },
+  "editor": {
+    "expected": 6,
+    "matched": 6,
+    "missing": [],
+    "additional": [
+      [
+        "GET",
+        "/api/query",
+        "ready"
+      ]
+    ],
+    "other_candidates": [
+      "界面线索 · 稿件"
+    ],
+    "pages": 2,
+    "requests": 1,
+    "transitions": 2,
+    "facts": 18,
+    "unlinked": 3,
+    "reviewed_version": 2,
+    "archived_with_case": 1,
+    "created": 8
+  },
+  "greenhouse": {
+    "expected": 5,
+    "matched": 5,
+    "missing": [],
+    "additional": [
+      [
+        "GET",
+        "/api/query",
+        "available"
+      ]
+    ],
+    "other_candidates": [
+      "界面线索 · 采样记录"
+    ],
+    "pages": 2,
+    "requests": 2,
+    "transitions": 2,
+    "facts": 19,
+    "unlinked": 3,
+    "reviewed_version": 2,
+    "archived_with_case": 1,
+    "created": 7
+  },
+  "reverse_runtime": {
+    "states": 2,
+    "writes": 0
+  }
+}
