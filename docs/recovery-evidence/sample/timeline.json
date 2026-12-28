@@ -1,0 +1,2596 @@
+{
+  "id": 1,
+  "adapter": "walk-recovery",
+  "revision": 2,
+  "draft": {},
+  "timeline": {
+    "fields": [
+      {
+        "field": "ui.view",
+        "numeric": false,
+        "label": "页面 · 页面名"
+      },
+      {
+        "field": "ui.state",
+        "numeric": false,
+        "label": "页面 · 状态"
+      },
+      {
+        "field": "ui.回执分",
+        "numeric": true,
+        "label": "页面 · 回执分"
+      },
+      {
+        "field": "api.statuses",
+        "numeric": false,
+        "label": "响应 · 响应码组合"
+      },
+      {
+        "field": "api.successes",
+        "numeric": true,
+        "label": "响应 · 成功数"
+      },
+      {
+        "field": "db.state",
+        "numeric": false,
+        "label": "数据库 · 状态"
+      },
+      {
+        "field": "db.stock",
+        "numeric": true,
+        "label": "数据库 · 库存"
+      },
+      {
+        "field": "db.买家",
+        "numeric": false,
+        "label": "数据库 · 买家"
+      },
+      {
+        "field": "db.paid",
+        "numeric": true,
+        "label": "数据库 · 实付分"
+      },
+      {
+        "field": "db.回执分",
+        "numeric": true,
+        "label": "数据库 · 回执分"
+      },
+      {
+        "field": "db.refunds",
+        "numeric": true,
+        "label": "数据库 · 退款笔数"
+      },
+      {
+        "field": "db.refunded",
+        "numeric": true,
+        "label": "数据库 · 退款分"
+      },
+      {
+        "field": "db.投递次数",
+        "numeric": true,
+        "label": "数据库 · 投递次数"
+      },
+      {
+        "field": "db.待确认",
+        "numeric": true,
+        "label": "数据库 · 待确认"
+      },
+      {
+        "field": "db.流水事件",
+        "numeric": false,
+        "label": "数据库 · 流水事件"
+      },
+      {
+        "field": "db.net",
+        "numeric": true,
+        "label": "数据库 · 净收分"
+      },
+      {
+        "field": "api.http",
+        "numeric": true,
+        "label": "响应 · HTTP"
+      },
+      {
+        "field": "api.state",
+        "numeric": false,
+        "label": "响应 · 状态"
+      },
+      {
+        "field": "api.回执分",
+        "numeric": true,
+        "label": "响应 · 回执分"
+      },
+      {
+        "field": "log.序号",
+        "numeric": true,
+        "label": "事件 · 序号"
+      },
+      {
+        "field": "log.event",
+        "numeric": false,
+        "label": "事件 · 事件名"
+      },
+      {
+        "field": "log.结果",
+        "numeric": false,
+        "label": "事件 · 结果"
+      }
+    ],
+    "history": [
+      {
+        "spec": {
+          "field": "db.refunded",
+          "by": 3,
+          "through": 4,
+          "expected": 4200
+        },
+        "rows": [
+          {
+            "key": "redelivery",
+            "samples": [
+              {
+                "step": 3,
+                "left": 4200,
+                "right": 4200,
+                "match": true
+              },
+              {
+                "step": 4,
+                "left": 8400,
+                "right": 4200,
+                "match": false
+              }
+            ],
+            "status": "relapse"
+          },
+          {
+            "key": "control",
+            "samples": [
+              {
+                "step": 3,
+                "left": 4200,
+                "right": 4200,
+                "match": true
+              },
+              {
+                "step": 4,
+                "left": 4200,
+                "right": 4200,
+                "match": true
+              }
+            ],
+            "status": "stable"
+          },
+          {
+            "key": "late",
+            "samples": [
+              {
+                "step": 3,
+                "left": 0,
+                "right": 4200,
+                "match": false
+              },
+              {
+                "step": 4,
+                "left": 4200,
+                "right": 4200,
+                "match": true
+              }
+            ],
+            "status": "late"
+          },
+          {
+            "key": "pending",
+            "samples": [
+              {
+                "step": 3,
+                "left": 0,
+                "right": 4200,
+                "match": false
+              },
+              {
+                "step": 4,
+                "left": 0,
+                "right": 4200,
+                "match": false
+              }
+            ],
+            "status": "absent"
+          }
+        ]
+      }
+    ]
+  },
+  "comparisons": null,
+  "exploration": {
+    "windows": [
+      {
+        "field": "db.refunded",
+        "by": 3,
+        "through": 4,
+        "expected": 4200
+      }
+    ]
+  },
+  "graph": {
+    "nodes": [
+      {
+        "id": 1,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "可购",
+        "db": {
+          "state": "可购",
+          "stock": 1,
+          "买家": "",
+          "paid": 0,
+          "回执分": 0,
+          "refunds": 0,
+          "refunded": 0,
+          "投递次数": 0,
+          "待确认": 0,
+          "流水事件": "",
+          "net": 0
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 2,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "待出票",
+        "db": {
+          "state": "待出票",
+          "stock": 0,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 0,
+          "refunds": 0,
+          "refunded": 0,
+          "投递次数": 0,
+          "待确认": 0,
+          "流水事件": "",
+          "net": 4200
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 3,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "待补偿",
+        "db": {
+          "state": "待补偿",
+          "stock": 0,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 0,
+          "refunds": 0,
+          "refunded": 0,
+          "投递次数": 0,
+          "待确认": 1,
+          "流水事件": "",
+          "net": 4200
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 4,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "已退",
+        "db": {
+          "state": "已退",
+          "stock": 1,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 4200,
+          "refunds": 1,
+          "refunded": 4200,
+          "投递次数": 1,
+          "待确认": 1,
+          "流水事件": "refund-T1",
+          "net": 0
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 5,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "已退",
+        "db": {
+          "state": "已退",
+          "stock": 1,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 4200,
+          "refunds": 2,
+          "refunded": 8400,
+          "投递次数": 2,
+          "待确认": 0,
+          "流水事件": "refund-T1,refund-T1",
+          "net": -4200
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 6,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "已退",
+        "db": {
+          "state": "已退",
+          "stock": 1,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 4200,
+          "refunds": 1,
+          "refunded": 4200,
+          "投递次数": 1,
+          "待确认": 0,
+          "流水事件": "refund-T1",
+          "net": 0
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 7,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "待补偿",
+        "db": {
+          "state": "待补偿",
+          "stock": 0,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 0,
+          "refunds": 0,
+          "refunded": 0,
+          "投递次数": 1,
+          "待确认": 1,
+          "流水事件": "",
+          "net": 4200
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 8,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "已退",
+        "db": {
+          "state": "已退",
+          "stock": 1,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 4200,
+          "refunds": 1,
+          "refunded": 4200,
+          "投递次数": 2,
+          "待确认": 0,
+          "流水事件": "refund-T1",
+          "net": 0
+        },
+        "controls": [],
+        "disabled": []
+      },
+      {
+        "id": 9,
+        "role": "票务联调",
+        "view": "票务中心",
+        "state": "待补偿",
+        "db": {
+          "state": "待补偿",
+          "stock": 0,
+          "买家": "B",
+          "paid": 4200,
+          "回执分": 0,
+          "refunds": 0,
+          "refunded": 0,
+          "投递次数": 2,
+          "待确认": 1,
+          "流水事件": "",
+          "net": 4200
+        },
+        "controls": [],
+        "disabled": []
+      }
+    ],
+    "edges": [
+      {
+        "key": "redelivery",
+        "step": 1,
+        "from": 1,
+        "to": 2,
+        "role": "票务联调",
+        "action": "两人争抢末票",
+        "status": "202/409",
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "redelivery",
+        "step": 2,
+        "from": 2,
+        "to": 3,
+        "role": "票务联调",
+        "action": "出票服务故障",
+        "status": 503,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "redelivery",
+        "step": 3,
+        "from": 3,
+        "to": 4,
+        "role": "票务联调",
+        "action": "入账后丢失确认",
+        "status": 504,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "redelivery",
+        "step": 4,
+        "from": 4,
+        "to": 5,
+        "role": "票务联调",
+        "action": "在线消费待确认事件",
+        "status": 200,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "control",
+        "step": 3,
+        "from": 3,
+        "to": 6,
+        "role": "票务联调",
+        "action": "在线消费待确认事件",
+        "status": 200,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "control",
+        "step": 4,
+        "from": 6,
+        "to": 6,
+        "role": "票务联调",
+        "action": "在线消费待确认事件",
+        "status": 200,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "late",
+        "step": 3,
+        "from": 3,
+        "to": 7,
+        "role": "票务联调",
+        "action": "断开消费端",
+        "status": 503,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "late",
+        "step": 4,
+        "from": 7,
+        "to": 8,
+        "role": "票务联调",
+        "action": "在线消费待确认事件",
+        "status": 200,
+        "source": "票务中心",
+        "target": "票务中心"
+      },
+      {
+        "key": "pending",
+        "step": 4,
+        "from": 7,
+        "to": 9,
+        "role": "票务联调",
+        "action": "断开消费端",
+        "status": 503,
+        "source": "票务中心",
+        "target": "票务中心"
+      }
+    ],
+    "findings": [
+      {
+        "kind": "失败后变更",
+        "question": "「出票服务故障」返回 503 却伴随数据变化。哪些写入应回滚？",
+        "refs": [
+          {
+            "key": "redelivery",
+            "step": 2
+          }
+        ]
+      },
+      {
+        "kind": "失败后变更",
+        "question": "「入账后丢失确认」返回 504 却伴随数据变化。哪些写入应回滚？",
+        "refs": [
+          {
+            "key": "redelivery",
+            "step": 3
+          }
+        ]
+      },
+      {
+        "kind": "失败后变更",
+        "question": "「断开消费端」返回 503 却伴随数据变化。哪些写入应回滚？",
+        "refs": [
+          {
+            "key": "late",
+            "step": 3
+          }
+        ]
+      },
+      {
+        "kind": "失败后变更",
+        "question": "「断开消费端」返回 503 却伴随数据变化。哪些写入应回滚？",
+        "refs": [
+          {
+            "key": "pending",
+            "step": 4
+          }
+        ]
+      }
+    ],
+    "missing": [],
+    "views": [
+      "票务中心"
+    ]
+  },
+  "version": "8d7f089a5aa6a2dc",
+  "traces": [
+    {
+      "key": "redelivery",
+      "title": "确认丢失后重投",
+      "steps": [
+        {
+          "role": "票务联调",
+          "action": "两人争抢末票",
+          "before": {
+            "state": "可购",
+            "stock": 1,
+            "买家": "",
+            "paid": 0,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "可购",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/buy/A",
+              "http": 409,
+              "event": "抢票",
+              "result": "已售罄",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 2088428,
+              "end_us": 2164004
+            },
+            {
+              "path": "/buy/B",
+              "http": 202,
+              "event": "抢票",
+              "result": "已受理",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 2094669,
+              "end_us": 2134277
+            }
+          ],
+          "api": {
+            "statuses": "202/409",
+            "successes": 1
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2925343,
+          "title": "票务联调 · 两人争抢末票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "买家",
+            "paid",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "出票服务故障",
+          "before": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/issue",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "出票失败，补偿入队",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 3073211,
+              "end_us": 3087043
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 1,
+            "event": "refund-T1",
+            "结果": "出票失败，补偿入队"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 4299942,
+          "title": "票务联调 · 出票服务故障",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "待确认"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "入账后丢失确认",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/drop",
+              "http": 504,
+              "event": "refund-T1",
+              "result": "入账未确认",
+              "build": "observed",
+              "state": "已退",
+              "回执分": 4200,
+              "start_us": 4514919,
+              "end_us": 4533694
+            }
+          ],
+          "api": {
+            "http": 504,
+            "state": "已退",
+            "回执分": 4200
+          },
+          "log": {
+            "序号": 2,
+            "event": "refund-T1",
+            "结果": "入账未确认"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "db": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "at_us": 4990060,
+          "title": "票务联调 · 入账后丢失确认",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "回执分",
+            "refunds",
+            "refunded",
+            "投递次数",
+            "流水事件",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "在线消费待确认事件",
+          "before": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "requests": [
+            {
+              "path": "/tick/online",
+              "http": 200,
+              "event": "refund-T1",
+              "result": "入账已确认",
+              "build": "observed",
+              "state": "已退",
+              "回执分": 4200,
+              "start_us": 5171295,
+              "end_us": 5226263
+            }
+          ],
+          "api": {
+            "http": 200,
+            "state": "已退",
+            "回执分": 4200
+          },
+          "log": {
+            "序号": 3,
+            "event": "refund-T1",
+            "结果": "入账已确认"
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "db": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 2,
+            "refunded": 8400,
+            "投递次数": 2,
+            "待确认": 0,
+            "流水事件": "refund-T1,refund-T1",
+            "net": -4200
+          },
+          "at_us": 5769509,
+          "title": "票务联调 · 在线消费待确认事件",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "refunds",
+            "refunded",
+            "投递次数",
+            "待确认",
+            "流水事件",
+            "net"
+          ]
+        }
+      ],
+      "point": 1,
+      "assessment": {
+        "classification": "conflict",
+        "facts": [
+          "flow-1-redelivery/1/api",
+          "flow-1-redelivery/1/ui",
+          "flow-1-redelivery/1/db",
+          "flow-1-redelivery/2/api",
+          "flow-1-redelivery/2/ui",
+          "flow-1-redelivery/2/db",
+          "flow-1-redelivery/2/log",
+          "flow-1-redelivery/3/api",
+          "flow-1-redelivery/3/ui",
+          "flow-1-redelivery/3/db",
+          "flow-1-redelivery/3/log",
+          "flow-1-redelivery/4/api",
+          "flow-1-redelivery/4/ui",
+          "flow-1-redelivery/4/db",
+          "flow-1-redelivery/4/log",
+          "flow-1-redelivery/1/overlap",
+          "flow-1-redelivery/1/ui/回执分",
+          "flow-1-redelivery/1/db/refunded",
+          "flow-1-redelivery/2/ui/回执分",
+          "flow-1-redelivery/2/api/回执分",
+          "flow-1-redelivery/2/db/refunded",
+          "flow-1-redelivery/3/ui/回执分",
+          "flow-1-redelivery/3/api/回执分",
+          "flow-1-redelivery/3/db/refunded",
+          "flow-1-redelivery/4/ui/回执分",
+          "flow-1-redelivery/4/api/回执分",
+          "flow-1-redelivery/4/db/refunded"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state",
+          "step4.state",
+          "第 1 步累计退款",
+          "第 2 步累计退款",
+          "第 3 步累计退款"
+        ],
+        "conflicts": [
+          {
+            "signal": "第 4 步累计退款",
+            "refs": [
+              "flow-1-redelivery/4/ui/回执分",
+              "flow-1-redelivery/4/api/回执分",
+              "flow-1-redelivery/4/db/refunded"
+            ]
+          }
+        ],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "补偿应在哪个检查点可见？确认丢失后允许再次入账吗？何时应人工接管？",
+        "counterexample": "末次投递检查后页面累计退款 4200 分，账本累计退款 8400 分，待确认 0 条。只检查页面可能漏掉重复入账或积压。",
+        "risk": "末票可能被多次受理。退款事件积压会延迟到账，重复入账可能使退款超过实付。",
+        "verification": "两人争抢末票 → 出票服务故障 → 入账后丢失确认 → 在线消费待确认事件。核对并发区间、受理数、同一事件的投递次数、回执、流水及库存。"
+      }
+    },
+    {
+      "key": "control",
+      "title": "首次确认后再轮询",
+      "steps": [
+        {
+          "role": "票务联调",
+          "action": "两人争抢末票",
+          "before": {
+            "state": "可购",
+            "stock": 1,
+            "买家": "",
+            "paid": 0,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "可购",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/buy/A",
+              "http": 409,
+              "event": "抢票",
+              "result": "已售罄",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1658512,
+              "end_us": 1708689
+            },
+            {
+              "path": "/buy/B",
+              "http": 202,
+              "event": "抢票",
+              "result": "已受理",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1659778,
+              "end_us": 1699781
+            }
+          ],
+          "api": {
+            "statuses": "202/409",
+            "successes": 1
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2235540,
+          "title": "票务联调 · 两人争抢末票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "买家",
+            "paid",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "出票服务故障",
+          "before": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/issue",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "出票失败，补偿入队",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 2290703,
+              "end_us": 2305138
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 1,
+            "event": "refund-T1",
+            "结果": "出票失败，补偿入队"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2770144,
+          "title": "票务联调 · 出票服务故障",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "待确认"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "在线消费待确认事件",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/online",
+              "http": 200,
+              "event": "refund-T1",
+              "result": "入账已确认",
+              "build": "observed",
+              "state": "已退",
+              "回执分": 4200,
+              "start_us": 2817774,
+              "end_us": 2882721
+            }
+          ],
+          "api": {
+            "http": 200,
+            "state": "已退",
+            "回执分": 4200
+          },
+          "log": {
+            "序号": 2,
+            "event": "refund-T1",
+            "结果": "入账已确认"
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "db": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 1,
+            "待确认": 0,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "at_us": 3378364,
+          "title": "票务联调 · 在线消费待确认事件",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "回执分",
+            "refunds",
+            "refunded",
+            "投递次数",
+            "待确认",
+            "流水事件",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "在线消费待确认事件",
+          "before": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 1,
+            "待确认": 0,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "requests": [
+            {
+              "path": "/tick/online",
+              "http": 200,
+              "event": "空队列",
+              "result": "无投递",
+              "build": "observed",
+              "state": "已退",
+              "回执分": 4200,
+              "start_us": 3492799,
+              "end_us": 3510279
+            }
+          ],
+          "api": {
+            "http": 200,
+            "state": "已退",
+            "回执分": 4200
+          },
+          "log": {
+            "序号": 3,
+            "event": "空队列",
+            "结果": "无投递"
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "db": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 1,
+            "待确认": 0,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "at_us": 3765662,
+          "title": "票务联调 · 在线消费待确认事件",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": []
+        }
+      ],
+      "point": 2,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-control/1/api",
+          "flow-1-control/1/ui",
+          "flow-1-control/1/db",
+          "flow-1-control/2/api",
+          "flow-1-control/2/ui",
+          "flow-1-control/2/db",
+          "flow-1-control/2/log",
+          "flow-1-control/3/api",
+          "flow-1-control/3/ui",
+          "flow-1-control/3/db",
+          "flow-1-control/3/log",
+          "flow-1-control/4/api",
+          "flow-1-control/4/ui",
+          "flow-1-control/4/db",
+          "flow-1-control/4/log",
+          "flow-1-control/1/overlap",
+          "flow-1-control/1/ui/回执分",
+          "flow-1-control/1/db/refunded",
+          "flow-1-control/2/ui/回执分",
+          "flow-1-control/2/api/回执分",
+          "flow-1-control/2/db/refunded",
+          "flow-1-control/3/ui/回执分",
+          "flow-1-control/3/api/回执分",
+          "flow-1-control/3/db/refunded",
+          "flow-1-control/4/ui/回执分",
+          "flow-1-control/4/api/回执分",
+          "flow-1-control/4/db/refunded"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state",
+          "step4.state",
+          "第 1 步累计退款",
+          "第 2 步累计退款",
+          "第 3 步累计退款",
+          "第 4 步累计退款"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "补偿应在哪个检查点可见？确认丢失后允许再次入账吗？何时应人工接管？",
+        "counterexample": "末次投递检查后页面累计退款 4200 分，账本累计退款 4200 分，待确认 0 条。只检查页面可能漏掉重复入账或积压。",
+        "risk": "末票可能被多次受理。退款事件积压会延迟到账，重复入账可能使退款超过实付。",
+        "verification": "两人争抢末票 → 出票服务故障 → 在线消费待确认事件 → 在线消费待确认事件。核对并发区间、受理数、同一事件的投递次数、回执、流水及库存。"
+      }
+    },
+    {
+      "key": "late",
+      "title": "消费端离线后恢复",
+      "steps": [
+        {
+          "role": "票务联调",
+          "action": "两人争抢末票",
+          "before": {
+            "state": "可购",
+            "stock": 1,
+            "买家": "",
+            "paid": 0,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "可购",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/buy/A",
+              "http": 409,
+              "event": "抢票",
+              "result": "已售罄",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1380852,
+              "end_us": 1466510
+            },
+            {
+              "path": "/buy/B",
+              "http": 202,
+              "event": "抢票",
+              "result": "已受理",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1392239,
+              "end_us": 1445167
+            }
+          ],
+          "api": {
+            "statuses": "202/409",
+            "successes": 1
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 1770244,
+          "title": "票务联调 · 两人争抢末票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "买家",
+            "paid",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "出票服务故障",
+          "before": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/issue",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "出票失败，补偿入队",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 1796813,
+              "end_us": 1857685
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 1,
+            "event": "refund-T1",
+            "结果": "出票失败，补偿入队"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2386812,
+          "title": "票务联调 · 出票服务故障",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "待确认"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "断开消费端",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/offline",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "消费端离线",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 2492122,
+              "end_us": 2503038
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 2,
+            "event": "refund-T1",
+            "结果": "消费端离线"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2700401,
+          "title": "票务联调 · 断开消费端",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "投递次数"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "在线消费待确认事件",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/online",
+              "http": 200,
+              "event": "refund-T1",
+              "result": "入账已确认",
+              "build": "observed",
+              "state": "已退",
+              "回执分": 4200,
+              "start_us": 2756209,
+              "end_us": 2786946
+            }
+          ],
+          "api": {
+            "http": 200,
+            "state": "已退",
+            "回执分": 4200
+          },
+          "log": {
+            "序号": 3,
+            "event": "refund-T1",
+            "结果": "入账已确认"
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "已退",
+            "回执分": 4200
+          },
+          "db": {
+            "state": "已退",
+            "stock": 1,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 4200,
+            "refunds": 1,
+            "refunded": 4200,
+            "投递次数": 2,
+            "待确认": 0,
+            "流水事件": "refund-T1",
+            "net": 0
+          },
+          "at_us": 2968995,
+          "title": "票务联调 · 在线消费待确认事件",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "回执分",
+            "refunds",
+            "refunded",
+            "投递次数",
+            "待确认",
+            "流水事件",
+            "net"
+          ]
+        }
+      ],
+      "point": 3,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-late/1/api",
+          "flow-1-late/1/ui",
+          "flow-1-late/1/db",
+          "flow-1-late/2/api",
+          "flow-1-late/2/ui",
+          "flow-1-late/2/db",
+          "flow-1-late/2/log",
+          "flow-1-late/3/api",
+          "flow-1-late/3/ui",
+          "flow-1-late/3/db",
+          "flow-1-late/3/log",
+          "flow-1-late/4/api",
+          "flow-1-late/4/ui",
+          "flow-1-late/4/db",
+          "flow-1-late/4/log",
+          "flow-1-late/1/overlap",
+          "flow-1-late/1/ui/回执分",
+          "flow-1-late/1/db/refunded",
+          "flow-1-late/2/ui/回执分",
+          "flow-1-late/2/api/回执分",
+          "flow-1-late/2/db/refunded",
+          "flow-1-late/3/ui/回执分",
+          "flow-1-late/3/api/回执分",
+          "flow-1-late/3/db/refunded",
+          "flow-1-late/4/ui/回执分",
+          "flow-1-late/4/api/回执分",
+          "flow-1-late/4/db/refunded"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state",
+          "step4.state",
+          "第 1 步累计退款",
+          "第 2 步累计退款",
+          "第 3 步累计退款",
+          "第 4 步累计退款"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "补偿应在哪个检查点可见？确认丢失后允许再次入账吗？何时应人工接管？",
+        "counterexample": "末次投递检查后页面累计退款 4200 分，账本累计退款 4200 分，待确认 0 条。只检查页面可能漏掉重复入账或积压。",
+        "risk": "末票可能被多次受理。退款事件积压会延迟到账，重复入账可能使退款超过实付。",
+        "verification": "两人争抢末票 → 出票服务故障 → 断开消费端 → 在线消费待确认事件。核对并发区间、受理数、同一事件的投递次数、回执、流水及库存。"
+      }
+    },
+    {
+      "key": "pending",
+      "title": "消费端持续离线",
+      "steps": [
+        {
+          "role": "票务联调",
+          "action": "两人争抢末票",
+          "before": {
+            "state": "可购",
+            "stock": 1,
+            "买家": "",
+            "paid": 0,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 0
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "可购",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/buy/A",
+              "http": 409,
+              "event": "抢票",
+              "result": "已售罄",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1129262,
+              "end_us": 1200633
+            },
+            {
+              "path": "/buy/B",
+              "http": 202,
+              "event": "抢票",
+              "result": "已受理",
+              "build": "observed",
+              "state": "待出票",
+              "回执分": 0,
+              "start_us": 1130125,
+              "end_us": 1166763
+            }
+          ],
+          "api": {
+            "statuses": "202/409",
+            "successes": 1
+          },
+          "outage": false,
+          "ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 1812073,
+          "title": "票务联调 · 两人争抢末票",
+          "fields": [
+            "api.statuses",
+            "api.successes",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "stock",
+            "买家",
+            "paid",
+            "net"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "出票服务故障",
+          "before": {
+            "state": "待出票",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 0,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待出票",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/issue",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "出票失败，补偿入队",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 2039884,
+              "end_us": 2053954
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 1,
+            "event": "refund-T1",
+            "结果": "出票失败，补偿入队"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 2736096,
+          "title": "票务联调 · 出票服务故障",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "state",
+            "待确认"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "断开消费端",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 0,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/offline",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "消费端离线",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 3143118,
+              "end_us": 3207726
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 2,
+            "event": "refund-T1",
+            "结果": "消费端离线"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 4016951,
+          "title": "票务联调 · 断开消费端",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "投递次数"
+          ]
+        },
+        {
+          "role": "票务联调",
+          "action": "断开消费端",
+          "before": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 1,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "before_ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "requests": [
+            {
+              "path": "/tick/offline",
+              "http": 503,
+              "event": "refund-T1",
+              "result": "消费端离线",
+              "build": "observed",
+              "state": "待补偿",
+              "回执分": 0,
+              "start_us": 4160982,
+              "end_us": 4201063
+            }
+          ],
+          "api": {
+            "http": 503,
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "log": {
+            "序号": 3,
+            "event": "refund-T1",
+            "结果": "消费端离线"
+          },
+          "outage": true,
+          "ui": {
+            "view": "票务中心",
+            "state": "待补偿",
+            "回执分": 0
+          },
+          "db": {
+            "state": "待补偿",
+            "stock": 0,
+            "买家": "B",
+            "paid": 4200,
+            "回执分": 0,
+            "refunds": 0,
+            "refunded": 0,
+            "投递次数": 2,
+            "待确认": 1,
+            "流水事件": "",
+            "net": 4200
+          },
+          "at_us": 4809502,
+          "title": "票务联调 · 断开消费端",
+          "fields": [
+            "api.http",
+            "api.state",
+            "ui.state",
+            "db.state",
+            "db.stock",
+            "db.paid",
+            "db.refunds",
+            "db.refunded",
+            "db.net"
+          ],
+          "changes": [
+            "投递次数"
+          ]
+        }
+      ],
+      "point": 4,
+      "assessment": {
+        "classification": "inferred",
+        "facts": [
+          "flow-1-pending/1/api",
+          "flow-1-pending/1/ui",
+          "flow-1-pending/1/db",
+          "flow-1-pending/2/api",
+          "flow-1-pending/2/ui",
+          "flow-1-pending/2/db",
+          "flow-1-pending/2/log",
+          "flow-1-pending/3/api",
+          "flow-1-pending/3/ui",
+          "flow-1-pending/3/db",
+          "flow-1-pending/3/log",
+          "flow-1-pending/4/api",
+          "flow-1-pending/4/ui",
+          "flow-1-pending/4/db",
+          "flow-1-pending/4/log",
+          "flow-1-pending/1/overlap",
+          "flow-1-pending/1/ui/回执分",
+          "flow-1-pending/1/db/refunded",
+          "flow-1-pending/2/ui/回执分",
+          "flow-1-pending/2/api/回执分",
+          "flow-1-pending/2/db/refunded",
+          "flow-1-pending/3/ui/回执分",
+          "flow-1-pending/3/api/回执分",
+          "flow-1-pending/3/db/refunded",
+          "flow-1-pending/4/ui/回执分",
+          "flow-1-pending/4/api/回执分",
+          "flow-1-pending/4/db/refunded"
+        ],
+        "corroborated": [
+          "step1.state",
+          "step2.state",
+          "step3.state",
+          "step4.state",
+          "第 1 步累计退款",
+          "第 2 步累计退款",
+          "第 3 步累计退款",
+          "第 4 步累计退款"
+        ],
+        "conflicts": [],
+        "gaps": [
+          {
+            "facet": "flow",
+            "question": "前一步操作、重载后的状态和用户看到的结果是否一致？"
+          },
+          {
+            "facet": "boundary",
+            "question": "刚好到达上限、下限和相邻值时分别应发生什么？"
+          },
+          {
+            "facet": "permission",
+            "question": "不同业务角色在同一前置状态下应看到什么？"
+          },
+          {
+            "facet": "dependency",
+            "question": "哪个上游状态决定本模块结果，下游何时可见？"
+          }
+        ]
+      },
+      "reviewer": "",
+      "case_id": null,
+      "plan_id": null,
+      "proposal": {
+        "question": "补偿应在哪个检查点可见？确认丢失后允许再次入账吗？何时应人工接管？",
+        "counterexample": "末次投递检查后页面累计退款 0 分，账本累计退款 0 分，待确认 1 条。只检查页面可能漏掉重复入账或积压。",
+        "risk": "末票可能被多次受理。退款事件积压会延迟到账，重复入账可能使退款超过实付。",
+        "verification": "两人争抢末票 → 出票服务故障 → 断开消费端 → 断开消费端。核对并发区间、受理数、同一事件的投递次数、回执、流水及库存。"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "ref": "settlement.py:48",
+      "note": "if corrected and not db.execute(\"INSERT OR IGNORE INTO processed VALUES (?)\", (event,)).rowcount:"
+    },
+    {
+      "ref": "settlement.py:50",
+      "note": "db.execute(\"INSERT INTO refunds SELECT ?,paid FROM sale\", (event,))"
+    }
+  ],
+  "model": {
+    "edges": [
+      {
+        "ref": "redelivery/1",
+        "from": "可购",
+        "action": "两人争抢末票",
+        "role": "票务联调",
+        "to": "待出票",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "买家",
+          "paid",
+          "net"
+        ],
+        "status": "202/409"
+      },
+      {
+        "ref": "redelivery/2",
+        "from": "待出票",
+        "action": "出票服务故障",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "state",
+          "待确认"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "redelivery/3",
+        "from": "待补偿",
+        "action": "入账后丢失确认",
+        "role": "票务联调",
+        "to": "已退",
+        "outage": true,
+        "changed": [
+          "state",
+          "stock",
+          "回执分",
+          "refunds",
+          "refunded",
+          "投递次数",
+          "流水事件",
+          "net"
+        ],
+        "status": 504
+      },
+      {
+        "ref": "redelivery/4",
+        "from": "已退",
+        "action": "在线消费待确认事件",
+        "role": "票务联调",
+        "to": "已退",
+        "outage": false,
+        "changed": [
+          "refunds",
+          "refunded",
+          "投递次数",
+          "待确认",
+          "流水事件",
+          "net"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "control/1",
+        "from": "可购",
+        "action": "两人争抢末票",
+        "role": "票务联调",
+        "to": "待出票",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "买家",
+          "paid",
+          "net"
+        ],
+        "status": "202/409"
+      },
+      {
+        "ref": "control/2",
+        "from": "待出票",
+        "action": "出票服务故障",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "state",
+          "待确认"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "control/3",
+        "from": "待补偿",
+        "action": "在线消费待确认事件",
+        "role": "票务联调",
+        "to": "已退",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "回执分",
+          "refunds",
+          "refunded",
+          "投递次数",
+          "待确认",
+          "流水事件",
+          "net"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "control/4",
+        "from": "已退",
+        "action": "在线消费待确认事件",
+        "role": "票务联调",
+        "to": "已退",
+        "outage": false,
+        "changed": [],
+        "status": 200
+      },
+      {
+        "ref": "late/1",
+        "from": "可购",
+        "action": "两人争抢末票",
+        "role": "票务联调",
+        "to": "待出票",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "买家",
+          "paid",
+          "net"
+        ],
+        "status": "202/409"
+      },
+      {
+        "ref": "late/2",
+        "from": "待出票",
+        "action": "出票服务故障",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "state",
+          "待确认"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "late/3",
+        "from": "待补偿",
+        "action": "断开消费端",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "投递次数"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "late/4",
+        "from": "待补偿",
+        "action": "在线消费待确认事件",
+        "role": "票务联调",
+        "to": "已退",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "回执分",
+          "refunds",
+          "refunded",
+          "投递次数",
+          "待确认",
+          "流水事件",
+          "net"
+        ],
+        "status": 200
+      },
+      {
+        "ref": "pending/1",
+        "from": "可购",
+        "action": "两人争抢末票",
+        "role": "票务联调",
+        "to": "待出票",
+        "outage": false,
+        "changed": [
+          "state",
+          "stock",
+          "买家",
+          "paid",
+          "net"
+        ],
+        "status": "202/409"
+      },
+      {
+        "ref": "pending/2",
+        "from": "待出票",
+        "action": "出票服务故障",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "state",
+          "待确认"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "pending/3",
+        "from": "待补偿",
+        "action": "断开消费端",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "投递次数"
+        ],
+        "status": 503
+      },
+      {
+        "ref": "pending/4",
+        "from": "待补偿",
+        "action": "断开消费端",
+        "role": "票务联调",
+        "to": "待补偿",
+        "outage": true,
+        "changed": [
+          "投递次数"
+        ],
+        "status": 503
+      }
+    ],
+    "questions": [
+      {
+        "action": "两人争抢末票",
+        "refs": [
+          "redelivery/1",
+          "control/1",
+          "late/1",
+          "pending/1"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "依赖不可用时的恢复方式待确认",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "出票服务故障",
+        "refs": [
+          "redelivery/2",
+          "control/2",
+          "late/2",
+          "pending/2"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "入账后丢失确认",
+        "refs": [
+          "redelivery/3"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态",
+          "重复操作及幂等性待验证"
+        ]
+      },
+      {
+        "action": "在线消费待确认事件",
+        "refs": [
+          "redelivery/4",
+          "control/3",
+          "control/4",
+          "late/4"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "依赖不可用时的恢复方式待确认"
+        ]
+      },
+      {
+        "action": "断开消费端",
+        "refs": [
+          "late/3",
+          "pending/3",
+          "pending/4"
+        ],
+        "gaps": [
+          "未对照其他角色",
+          "未覆盖其他前置状态"
+        ]
+      }
+    ]
+  },
+  "published_at": null,
+  "plan_id": null,
+  "fields": {
+    "api.http": "接口 · HTTP",
+    "api.statuses": "接口 · 响应码组合",
+    "api.state": "接口 · 状态",
+    "api.successes": "接口 · 成功数",
+    "ui.state": "页面 · 状态",
+    "ui.text": "页面 · 可见文本",
+    "db.state": "数据库 · 状态",
+    "db.stock": "数据库 · 库存",
+    "db.orders": "数据库 · 订单数",
+    "db.paid": "数据库 · 实付分",
+    "db.refunds": "数据库 · 退款笔数",
+    "db.refunded": "数据库 · 退款分",
+    "db.net": "数据库 · 净收分",
+    "db.remaining": "数据库 · 余票",
+    "db.tickets": "数据库 · 票数",
+    "db.paid_cents": "数据库 · 支付金额（分）",
+    "db.refund_count": "数据库 · 退款流水笔数",
+    "db.refund_cents": "数据库 · 实际退款合计（分）",
+    "db.receipt_cents": "数据库 · 回执金额（分）",
+    "db.deliveries": "数据库 · 投递次数",
+    "db.event_id": "数据库 · 事件标识",
+    "db.checkpoint": "数据库 · 检查点",
+    "ui.paid_cents": "页面 · 支付金额（分）",
+    "ui.receipt_cents": "页面 · 回执金额（分）",
+    "reload.paid_cents": "刷新后 · 支付金额（分）",
+    "reload.receipt_cents": "刷新后 · 回执金额（分）",
+    "api.overlap_us": "接口 · 服务端处理重叠（微秒）",
+    "api.result": "接口 · 响应结果",
+    "api.ticket_id": "接口 · 票号",
+    "api.event_id": "接口 · 事件标识",
+    "api.paid_cents": "接口 · 支付金额（分）",
+    "api.amount_cents": "接口 · 派发金额（分）"
+  },
+  "numeric": [
+    "api.http",
+    "api.successes",
+    "db.stock",
+    "db.orders",
+    "db.paid",
+    "db.refunds",
+    "db.refunded",
+    "db.net",
+    "db.remaining",
+    "db.tickets",
+    "db.paid_cents",
+    "db.refund_count",
+    "db.refund_cents",
+    "db.receipt_cents",
+    "db.deliveries",
+    "ui.paid_cents",
+    "ui.receipt_cents",
+    "reload.paid_cents",
+    "reload.receipt_cents",
+    "api.overlap_us",
+    "api.paid_cents",
+    "api.amount_cents"
+  ],
+  "mutants": {
+    "stock": "取消后库存未恢复",
+    "double": "重复退款",
+    "lost": "接口成功但事务未写入",
+    "projection": "页面已取消但订单未更新",
+    "oversell": "并发超卖"
+  },
+  "campaign": null,
+  "history": []
+}
