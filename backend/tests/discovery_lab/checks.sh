@@ -6,6 +6,12 @@ export PLATFORM_SKIP_DOTENV=1 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 DJANGO_SETTINGS_M
 export PYTHONPATH=tests
 python manage.py test --noinput -v 1 \
   test_discovery_sources \
+  test_django_route_discovery \
+  test_frontend_transport_discovery \
+  test_operation_alignment \
+  test_behavior_semantics \
+  test_fact_provenance \
+  test_discovery_explicit_leads \
   test_discovery_preservation \
   test_dual_source_mining.PolyglotCrossVerifyAndIdempotencyTests \
   test_dual_source_mining.RepoSourceSecurityTests.test_llm_hallucination_guard_blocks_fake_endpoints \
@@ -27,6 +33,7 @@ python manage.py test --noinput -v 1 \
   test_reverse_requirements.ReverseRequirementsTests.test_shares_source_config_with_repo_sources \
   test_regen.RegenTest.test_identical_content_not_regenerated \
   test_regen.RegenTest.test_regen_updates_request_data_checks_and_triggers_regression
+python tests/real_discovery/test_assessment.py
 python tests/discovery_lab/local_apps.py
 python tests/discovery_lab/read_only.py
 python tests/discovery_lab/runtime_observations.py
