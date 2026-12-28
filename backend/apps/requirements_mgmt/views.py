@@ -578,6 +578,19 @@ def start_mining_view(request, project_id: int):
     if runtime_url and not runtime_url.startswith(("http://", "https://")):
         return fail("运行界面地址必须以 http:// 或 https:// 开头")
 
+    for field,low,high in (("max_depth",0,4),("max_pages",1,40),("timeout_seconds",15,300)):
+        if field in data and (type(data[field]) is not int or not low <= data[field] <= high):
+            return fail(f"{field} 需要 {low} 至 {high} 的整数")
+    if runtime_url:
+        from urllib.parse import urlsplit
+        from apps.projects.security_scan import host_allowed
+        try:
+            parsed = urlsplit(runtime_url)
+            if parsed.username or parsed.password or parsed.query or parsed.fragment or not host_allowed(project, runtime_url):
+                return fail("请填写项目授权范围内的入口地址，去除凭据、查询参数和片段")
+            _ = parsed.port
+        except ValueError:
+            return fail("运行地址无效")
     run = start_mining_run_async(
         project,
         user=operator,
@@ -585,7 +598,7 @@ def start_mining_view(request, project_id: int):
         crawl_opts={
             "max_pages": data.get("max_pages", 12),
             "max_depth": data.get("max_depth", 2),
-            "probe_auth": data.get("probe_auth", True),
+            "probe_auth": data.get("probe_auth", False),
             "timeout_seconds": data.get("timeout_seconds", 120),
         },
         use_llm=bool(data.get("use_llm", False)),

@@ -125,7 +125,16 @@ def build_index(graphs, runtime, drafts, report, run_id):
         add("页面观察", str(page.get("signature") or "入口"), " · ".join(labels) or "未读到标题和按钮")
     for tr in runtime.get("transitions", []):
         ref = f"{tr.get('from_sig')} → {tr.get('to_sig')}"
-        add("状态观察", ref, str(tr.get("action") or "未知动作"))
+        action = str(tr.get("action") or "未知动作")
+        for req in tr.get("apis") or [{}]:
+            pair = (str(req.get("method") or "ANY").upper(),normalize_endpoint_path(req.get("path","")))
+            add("状态观察", ref, action, action=pair if pair[1] else None)
+    if runtime.get("blocked"):
+        gaps.append(f"受限探索拦截了 {runtime['blocked']} 个请求，相关行为未知")
+    if runtime.get("summary",{}).get("budget_reached"):
+        gaps.append("已达到页面、步骤或网络采集上限，可能存在未走到的路径")
+    if runtime.get("summary",{}).get("errors"):
+        gaps.append("部分页面访问或元素提取失败，界面证据不完整")
     if not runtime.get("pages_done"):
         gaps.append("本次没有成功采集运行页面")
     if runtime.get("error"):

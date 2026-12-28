@@ -80,7 +80,7 @@
     const key = sel + '|' + text;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push({ text, tag, href, selector: sel, path: domPath(el) });
+    out.push({ text, tag, href, role: el.getAttribute("role") || "", selector: sel, path: domPath(el) });
   });
   return out;
 })();

@@ -89,7 +89,7 @@ def _run_runtime_crawl_inline(
     max_depth: int = 2,
     username: str = "",
     password: str = "",
-    probe_auth: bool = True,
+    probe_auth: bool = False,
     timeout_seconds: int = 120,
     cancel_check=None,
 ) -> dict[str, Any]:
@@ -117,10 +117,14 @@ def _run_runtime_crawl_inline(
         out["error"] = "runner/dist/crawl.js 尚未构建，请先在 runner/ 执行 npm run build"
         return out
 
+    if "discovery_read_only" not in RUNNER_DIST_CRAWL.read_text(encoding="utf-8"):
+        out["error"] = "请重新构建 runner 以启用受限探索，本次没有发出运行请求"
+        return out
     cfg = {
+        "discovery_read_only": True,
         "start_url": runtime_url,
         "max_pages": max(1, min(int(max_pages or 12), 40)),
-        "max_depth": max(0, min(int(max_depth or 2), 4)),
+        "max_depth": max(0, min(int(max_depth), 4)),
         "probe_auth": bool(probe_auth),
         "username": username,
         "password": password,
@@ -167,7 +171,9 @@ def _run_runtime_crawl_inline(
                 continue
             if not isinstance(ev, dict):
                 continue
-            if "__network__" in ev:
+            if "__blocked__" in ev:
+                out["blocked"] = out.get("blocked", 0) + 1
+            elif "__network__" in ev:
                 rec = {k: v for k, v in ev.items() if k != "__network__"}
                 out["network"].append(rec)
                 try:
@@ -175,8 +181,11 @@ def _run_runtime_crawl_inline(
                 except Exception:
                     pass
             elif "__transition__" in ev:
+                for k in ("from_sig", "to_sig"):
+                    ev[k] = str(ev.get(k, "")).rsplit("#", 1)[-1][:32]
                 out["transitions"].append({k: v for k, v in ev.items() if k != "__transition__"})
             elif "__ax__" in ev:
+                ev["signature"] = str(ev.get("signature", "")).rsplit("#", 1)[-1][:32]
                 out["ax"].append({k: v for k, v in ev.items() if k != "__ax__"})
             elif "__runtime_error__" in ev:
                 out["runtime_errors"].append({k: v for k, v in ev.items() if k != "__runtime_error__"})
@@ -305,15 +314,15 @@ def execute_mining_pipeline(
                 run.finished_at = timezone.now()
                 _save_run(run, ["status", "finished_at"])
                 return run
-            _record_stage(run, f"阶段 2/5：正在用受管 Chromium 双源探索 {runtime_url}…", 42)
+            _record_stage(run, "阶段 2/5：正在用受管 Chromium 采集授权页面…", 42)
             runtime_data = _run_runtime_crawl_inline(
                 project,
                 runtime_url,
                 max_pages=int(c_opts.get("max_pages") or 12),
-                max_depth=int(c_opts.get("max_depth") or 2),
+                max_depth=int(c_opts.get("max_depth", 2)),
                 username=login_username,
                 password=login_password,
-                probe_auth=bool(c_opts.get("probe_auth", True)),
+                probe_auth=bool(c_opts.get("probe_auth", False)),
                 timeout_seconds=int(c_opts.get("timeout_seconds") or 120),
                 cancel_check=lambda: _is_cancelled(run),
             )
@@ -379,6 +388,7 @@ def execute_mining_pipeline(
             "tests": sum(len(g.get("tests") or []) for g in repo_graphs),
             "facts_count": len(index["facts"]), "unlinked_count": index["unlinked"],
             "runtime_pages": runtime_data.get("pages_done", 0),
+            "blocked_requests": runtime_data.get("blocked", 0),
             "runtime_network": len(runtime_data.get("network") or []),
             "runtime_transitions": len(runtime_data.get("transitions") or []),
             "runtime_errors": len(runtime_data.get("runtime_errors") or []),
@@ -437,8 +447,8 @@ def start_mining_run_async(
         "include_unconfirmed": bool(include_unconfirmed),
         "force_refresh_repos": bool(force_refresh_repos),
         "max_pages": int((crawl_opts or {}).get("max_pages") or 12),
-        "max_depth": int((crawl_opts or {}).get("max_depth") or 2),
-        "probe_auth": bool((crawl_opts or {}).get("probe_auth", True)),
+        "max_depth": int((crawl_opts or {}).get("max_depth", 2)),
+        "probe_auth": bool((crawl_opts or {}).get("probe_auth", False)),
         "timeout_seconds": int((crawl_opts or {}).get("timeout_seconds") or 120),
         "has_login": bool(login_username),
     }

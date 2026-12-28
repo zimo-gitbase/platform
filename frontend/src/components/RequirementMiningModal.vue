@@ -59,6 +59,7 @@
         <el-divider />
 
         <el-form label-position="top" class="m-run-form">
+          <p>仅限授权测试环境。默认跟随同源链接和页签，拦截写请求与重定向。仅在填写登录信息后允许登录阶段的同源 POST。请确认读取接口没有副作用。</p>
           <div class="m-grid-2">
             <el-form-item label="运行界面地址（可选，用于与源码进行前后端+运行时三方交叉映证）">
               <el-input v-model="runForm.runtime_url" placeholder="例如：http://127.0.0.1:8840" clearable data-testid="mining-runtime-url" />
@@ -392,7 +393,7 @@ const runForm = reactive({
   max_depth: 2,
   login_username: '',
   login_password: '',
-  probe_auth: true,
+  probe_auth: false,
   use_llm: false,
   include_unconfirmed: true,
   force_refresh_repos: false,

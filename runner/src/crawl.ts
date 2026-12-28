@@ -225,7 +225,7 @@ async function viewSignature(page: Page, payload: Payload): Promise<string> {
   let text = '';
   try {
     text = await page.evaluate(
-      "() => (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 4000)",
+      () => (document.body?.innerText || '').replace(/\s+/g, ' ').slice(0, 4000),
     );
   } catch {
     text = '';
@@ -336,7 +336,8 @@ async function main(): Promise<void> {
   const baseOrigin = originOf(startUrl);
   const maxPages = Number(cfg.max_pages ?? 30);
   const maxDepth = Number(cfg.max_depth ?? 3);
-  const probeAuth = Boolean(cfg.probe_auth ?? true);
+  const readOnly = cfg.discovery_read_only === true;
+  const probeAuth = Boolean(cfg.probe_auth ?? !readOnly);
   const extractJs: string = typeof cfg.extract_js_source === 'string'
     ? cfg.extract_js_source : fs.readFileSync(cfg.extract_js, 'utf8');
   const clickablesJs: string = typeof cfg.clickables_js_source === 'string'
@@ -352,15 +353,48 @@ async function main(): Promise<void> {
   let activeAction = 'initial_load';
   let actionNetBuffer: Array<{ method: string; path: string; status: number }> = [];
   let emitted = 0;
+  let steps = 0;
+  const maxSteps = maxPages * 8;
 
   const managedBrowser = await browserManager.launch();
-  const managedContext = await managedBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+  const managedContext = await managedBrowser.newContext({
+    viewport: { width: 1280, height: 800 },
+    ...(readOnly ? {serviceWorkers:'block' as const, acceptDownloads:false} : {}),
+  });
   const context = managedContext.context;
   let networkCount = 0;
   let transitionCount = 0;
   let runtimeErrorCount = 0;
 
   try {
+    const blocked = new WeakSet<Request>();
+    let loginPhase = false;
+    if (readOnly) {
+      await context.routeWebSocket('**/*', ws => ws.close());
+      await context.route('**/*', async route => {
+        const req = route.request();
+        const method = req.method().toUpperCase();
+        const url = new URL(req.url());
+        const login = loginPhase && method === 'POST';
+        // Fetch once without following redirects: every target must stay inside this origin.
+        if (url.origin === new URL(startUrl).origin && !SKIP_PATH.test(url.pathname)
+            && (['GET','HEAD','OPTIONS'].includes(method) || login)) {
+          try {
+            const response = await route.fetch({ maxRedirects: 0, timeout: 12000 });
+            if (!response.headers().location || response.status() < 300 || response.status() >= 400) {
+              await route.fulfill({ response });
+              return;
+            }
+          } catch {
+            await route.abort('failed').catch(() => undefined);
+            return;
+          }
+        }
+        blocked.add(req);
+        emit({__blocked__:true, method, reason: 'discovery_read_only'});
+        await route.abort('blockedbyclient').catch(() => undefined);
+      });
+    }
     const page = await managedContext.newPage();
     page.on('dialog', (d) => { d.dismiss().catch(() => undefined); });
 
@@ -379,7 +413,10 @@ async function main(): Promise<void> {
     });
 
     // 实时因果网络拦截：记录同源 fetch/xhr（及异常状态码）并关联当前动作
-    const pendingReqMap = new WeakMap<Request, { action: string; bodyKeys: string[]; queryKeys: string[] }>();
+    const pendingReqMap = new WeakMap<Request, { action: string; bodyKeys: string[]; queryKeys: string[]; buffer: typeof actionNetBuffer }>();
+    const pendingReads = new Set<Request>();
+    page.on('requestfinished', req => { pendingReads.delete(req); });
+    page.on('requestfailed', req => { pendingReads.delete(req); });
     page.on('request', (req: Request) => {
       const rtype = req.resourceType();
       if (rtype !== 'fetch' && rtype !== 'xhr') return;
@@ -392,7 +429,8 @@ async function main(): Promise<void> {
           SECRET_KEY_RE.test(k) ? `${k}[redacted]` : k,
         ).slice(0, 20);
       } catch { /* ignore */ }
-      pendingReqMap.set(req, { action: activeAction, bodyKeys: extractBodyKeys(req), queryKeys });
+      pendingReads.add(req);
+      pendingReqMap.set(req, { buffer: actionNetBuffer, action: activeAction, bodyKeys: extractBodyKeys(req), queryKeys });
     });
 
     page.on('response', async (resp: Response) => {
@@ -406,6 +444,8 @@ async function main(): Promise<void> {
       const isSame = sameOrigin(originOf(url), baseOrigin);
       const ct = String(resp.headers()['content-type'] || '').split(';')[0].trim();
 
+      // Bind to the initiating action even if parsing completes during replay.
+      meta.buffer.push({ method, path: normPath, status });
       let responseKeys: string[] = [];
       if (ct.includes('json')) {
         try {
@@ -421,7 +461,6 @@ async function main(): Promise<void> {
         emit({ __runtime_error__: true, kind: 'http', message: `${method} ${normPath} -> HTTP ${status}`, url: page.url() });
       }
 
-      actionNetBuffer.push({ method, path: normPath, status });
       const dedupeKey = `${method}|${normPath}|${status}|${meta.action}`;
       if (!emittedNetKeys.has(dedupeKey) && networkCount < 160) {
         emittedNetKeys.add(dedupeKey);
@@ -446,6 +485,7 @@ async function main(): Promise<void> {
     });
 
     page.on('requestfailed', (req: Request) => {
+      if (blocked.has(req)) return;
       const meta = pendingReqMap.get(req);
       if (!meta) return;
       const normPath = normalizeApiPath(req.url());
@@ -479,7 +519,12 @@ async function main(): Promise<void> {
     }
     if (cfg.username) {
       emit({ __stage__: '正在尝试自动登录…' });
-      loginDone = await tryLogin(page, String(cfg.username), String(cfg.password ?? ''));
+      loginPhase = true;
+      try {
+        loginDone = await tryLogin(page, String(cfg.username), String(cfg.password ?? ''));
+      } finally {
+        loginPhase = false;
+      }
       emit({ __stage__: loginDone ? '自动登录成功，开始双源探索'
                                    : '未检测到登录页或登录未成功，继续按未登录状态探索' });
     }
@@ -499,13 +544,11 @@ async function main(): Promise<void> {
 
     const queue: QueueItem[] = [{ url: landingUrl, path: [], name: landingName }];
     queuedKeys.add(`${landingUrl}|[]`);
-    let steps = 0;
-    const maxSteps = maxPages * 8;
 
     while (queue.length && emitted < maxPages && steps < maxSteps) {
       const item = queue.shift() as QueueItem;
       steps += 1;
-      activeAction = item.actionLabel || 'initial_load';
+      activeAction = 'initial_load';
       actionNetBuffer = [];
       emit({ __visiting__: item.url, __view__: item.name });
       try {
@@ -515,6 +558,7 @@ async function main(): Promise<void> {
         for (let idx = 0; idx < item.path.length; idx += 1) {
           const cand = item.path[idx];
           const isFinal = idx === item.path.length - 1;
+          if (!isFinal) activeAction = (cand.text || cand.href || "navigation").slice(0,60);
           if (isFinal) {
             actionNetBuffer = [];
             activeAction = (cand.text || cand.href || 'click').trim().slice(0, 60);
@@ -531,6 +575,13 @@ async function main(): Promise<void> {
           if (!navigated && !(await clickCandidate(page, cand))) {
             replayOk = false;
             break;
+          }
+          // A loaded SPA can already be networkidle while a new response is pending.
+          if (readOnly) {
+            const deadline = Date.now() + 2200;
+            do {
+              await page.waitForTimeout(75);
+            } while (pendingReads.size && Date.now() < deadline);
           }
           await waitForNetworkQuiet(page);
         }
@@ -564,7 +615,7 @@ async function main(): Promise<void> {
           to_sig: signature,
           to_url: page.url(),
           dom_changed: item.fromSig !== signature,
-          apis: actionNetBuffer.slice(0, 8),
+          apis: actionNetBuffer.slice(0, 160),
         });
       }
       if (visitedViews.has(signature)) continue;
@@ -595,6 +646,7 @@ async function main(): Promise<void> {
         const text = (cand.text || '').trim();
         const href = cand.href || '';
         if (isDanger(text)) continue;
+        if (readOnly && !(cand.tag === 'a' && href) && cand.role !== 'tab') continue;
         if (href) {
           if (SKIP_PATH.test(pathOf(href))) continue;
           const lowerPath = pathOf(href).toLowerCase();
@@ -627,7 +679,7 @@ async function main(): Promise<void> {
         const apiPaths = Array.from(discoveredGetApis).filter((p) => !p.includes('{')).slice(0, 12);
         for (const p of apiPaths) {
           try {
-            const resp = await unauthCtx.context.request.get(`${originBase}${p}`, { timeout: 4000 });
+            const resp = await unauthCtx.context.request.get(`${originBase}${p}`, { timeout: 4000, maxRedirects: 0 });
             emit({
               __probe__: true,
               kind: 'unauth_get',
@@ -651,6 +703,7 @@ async function main(): Promise<void> {
       pages: emitted,
       login_performed: loginDone,
       network_events: networkCount,
+      budget_reached: networkCount >= 160 || emitted >= maxPages || steps >= maxSteps,
       transitions: transitionCount,
       runtime_errors: runtimeErrorCount,
       errors: errors.slice(0, 8),
