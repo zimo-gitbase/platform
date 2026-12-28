@@ -73,12 +73,24 @@ class DiscoverySources(TestCase):
         self.assertNotIn("播放", str(items))
 
     def test_inconsistent_sources_never_count_as_matched(self):
-        for method, code, category in [("PUT",200,"conflict"), ("GET",None,"incomplete"), ("GET",500,"conflict")]:
-            row = {"path":"/api/query", "method":"GET"}
-            report = build_cross_verification([{"backend_routes":[row],"frontend_calls":[row]}],
-                                               {"network":[{**row,"status":code,"method":method}]})
-            self.assertEqual(report["endpoints"][0]["status"],category)
-            self.assertEqual(report["summary"]["verified_total"],0)
+        static = {"path": "/api/query", "method": "GET"}
+        graph = {"backend_routes": [static], "frontend_calls": [static]}
+        report = build_cross_verification([graph], {"network": [{**static, "method": "PUT", "status": 200}]})
+        rows = {(ep["method"], ep["path"]): ep for ep in report["endpoints"]}
+        self.assertEqual(rows["GET", "/api/query"]["status"], "verified_fe_be")  # static sources only
+        self.assertEqual(rows["GET", "/api/query"]["rt_statuses"], [])
+        self.assertEqual(rows["PUT", "/api/query"]["status"], "conflict")
+        self.assertEqual(rows["PUT", "/api/query"]["be_methods"], [])
+        self.assertEqual(report["summary"]["verified_total"], 1)
+        for key in ("verified_triple", "verified_be_runtime", "verified_fe_runtime"):
+            self.assertEqual(report["summary"][key], 0)
+        self.assertTrue(any(m["method"] == "PUT" and m["path"] == "/api/query"
+                            and m["kind"] == "runtime_method_mismatch" for m in report["mismatches"]))
+        for code, category in [(None, "incomplete"), (500, "conflict")]:
+            report = build_cross_verification([graph], {"network": [{**static, "status": code}]})
+            get, = report["endpoints"]
+            self.assertEqual((get["method"], get["path"], get["status"]), ("GET", "/api/query", category))
+            self.assertEqual(report["summary"]["verified_total"], 0)
 
     def test_both_discovery_paths_validate_the_same_entry(self):
         from apps.requirements_mgmt.runtime_scope import entry_error

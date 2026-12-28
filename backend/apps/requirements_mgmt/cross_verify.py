@@ -16,38 +16,153 @@ HUB_STEMS = {
     "middleware", "errors", "error", "logger", "log",
 }
 
-def normalize_endpoint_path(raw: str) -> str:
-    """将不同框架与运行时的路由表达式归一化到统一模板。"""
-    s = str(raw or "").strip()
-    if not s:
+# Only a whole, supported placeholder segment can denote a route parameter.
+# Regex routes, catch-alls and expressions spanning segments remain opaque.
+_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+_PARAM = re.compile(rf"(?::{_NAME}|\{{{_NAME}\}}|<({_NAME}):{_NAME}>|<{_NAME}>|"
+                    rf"\{{{_NAME}:({_NAME})\}}|\[{_NAME}\]|\$\{{{_NAME}(?:\.{_NAME})*\}})")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_INT = re.compile(r"[0-9]+")
+_HEX_ID = re.compile(r"[0-9a-f]{24,}", re.I)
+_VIDEO_ID = re.compile(r"BV[0-9A-Za-z]{8,}")
+
+
+def _path(raw: str) -> str:
+    value = str(raw or "").strip()
+    if not value or value.startswith("tauri://"):
+        return value
+    if value.startswith(("http://", "https://")):
+        value = urlparse(value).path or "/"
+    value = value.partition("?")[0].partition("#")[0]
+    return "/" + value.strip("/")
+
+
+def _parameter(seg: str) -> str:
+    match = _PARAM.fullmatch(seg)
+    if not match:
         return ""
-    if s.startswith("tauri://"):
-        return s.lower()
-    if s.startswith(("http://", "https://")):
-        parsed = urlparse(s)
-        s = parsed.path or "/"
-    s = s.split("?")[0].split("#")[0].strip()
-    if not s.startswith("/"):
-        s = "/" + s
-    segs: list[str] = []
-    for seg in s.split("/"):
-        if not seg:
+    converter = (match.group(1) or match.group(2) or "param").lower()
+    # Unknown custom converters and catch-alls must not be treated as arbitrary IDs.
+    return converter if converter in {"param", "int", "uuid", "str", "slug"} else ""
+
+
+def _id_kind(seg: str) -> str:
+    for regex, kind in ((_INT, "int"), (_UUID, "uuid"), (_HEX_ID, "hex"), (_VIDEO_ID, "bvid")):
+        if regex.fullmatch(seg):
+            return kind
+    return ""
+
+
+def normalize_endpoint_path(raw: str) -> str:
+    """归一化单段占位符，不折叠大小写、相邻字面量、跨段捕获或路径层级。"""
+    path = _path(raw)
+    if not path or path.startswith("tauri://"):
+        return path
+    return "/".join("{param}" if _parameter(s) or _id_kind(s) else s for s in path.split("/"))
+
+
+_CAPTURED_KINDS = {"{id}": {"int", "hex"}, "{int}": {"int"}, "{hex}": {"hex"},
+                   "{uuid}": {"uuid"}, "{bvid}": {"bvid"}}
+
+
+def _capture_path(row):
+    """Use a lexical type hint only if it preserves the captured path and its privacy."""
+    raw = _path(row.get("path", ""))
+    hint = _path(row.get("path_template", ""))
+    if not hint:
+        return raw
+    left, right = raw.split("/"), hint.split("/")
+    if len(left) != len(right):
+        return raw
+    for original, typed in zip(left, right):
+        if original == typed:
             continue
-        if (
-            seg.startswith(":")
-            or (seg.startswith("<") and seg.endswith(">"))
-            or (seg.startswith("{") and seg.endswith("}"))
-            or (seg.startswith("[") and seg.endswith("]"))
-            or (seg.startswith("${") and seg.endswith("}"))
-            or re.fullmatch(r"\d+", seg)
-            or re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", seg, re.I)
-            or re.fullmatch(r"[A-Z]{2}[0-9][0-9A-Za-z]{7,}", seg)
-            or re.fullmatch(r"[0-9a-f]{24,}", seg, re.I)
+        allowed = _CAPTURED_KINDS.get(original, {_id_kind(original)})
+        candidate = _CAPTURED_KINDS.get(typed)
+        if not candidate or not candidate <= allowed:
+            return raw
+    return hint
+
+
+class _PathEvidence:
+    """A redacted/display path is not proof of identity. Refuse ambiguous joins."""
+    def __init__(self):
+        self.forms = defaultdict(lambda: defaultdict(set))
+
+    def add(self, raw, side, method):
+        key = normalize_endpoint_path(raw)
+        if "{param}" in key.split("/"):
+            self.forms[key][side, method].add(tuple(_path(raw).split("/")))
+        return key
+
+    @staticmethod
+    def _fits(decl, observed, side):
+        for expected, actual in zip(decl, observed):
+            if expected == actual:
+                continue
+            kind = _parameter(expected)
+            if not kind:  # Includes numeric/UUID literals in declared routes.
+                return False
+            actual_kind = _parameter(actual)
+            if side in {"rt", "probe"} and actual in _CAPTURED_KINDS:
+                # The crawler collapses both integers and long hex IDs to {id}.
+                options = _CAPTURED_KINDS[actual]
+            else:
+                options = {actual_kind or _id_kind(actual)}
+            if kind in {"param", "str", "slug"}:
+                continue
+            if options != {kind}:  # An untyped template cannot prove a converter.
+                return False
+        return True
+
+    def ambiguous(self, path, method, *, with_probe=False):
+        groups = self.forms.get(path)
+        if not groups:
+            return False
+        declarations = groups.get(("be", method)) or set().union(
+            *(v for (side, _), v in groups.items() if side == "be")
+        )
+        sides = ("fe", "rt", "probe") if with_probe else ("fe", "rt")
+        observations = [(side, x) for side in sides for x in groups.get((side, method), ())]
+        # Multiple declarations differing only in the parameter's name are equivalent.
+        shapes = {tuple(("parameter", _parameter(s)) if _parameter(s) else ("literal", s)
+                        for s in d) for d in declarations}
+        if len(shapes) > 1:
+            return True
+        if declarations:
+            decl = next(iter(declarations))
+            sampled = groups.get(("rt", method), ())
+            for side, form in observations:
+                if self._fits(decl, form, side):
+                    continue
+                # A generic caller plus a typed route is only corroborated when
+                # there is at least one captured instance fitting BOTH patterns.
+                if side == "fe" and any(self._fits(decl, x, "rt") and self._fits(form, x, "rt") for x in sampled):
+                    continue
+                return True
+            return False
+        frontend = groups.get(("fe", method), ())
+        sampled = [(side, x) for side, x in observations if side != "fe"]
+        if frontend and sampled and (
+            not all(any(self._fits(f, x, side) for f in frontend) for side, x in sampled)
+            or not all(any(self._fits(f, x, side) for side, x in sampled) for f in frontend)
         ):
-            segs.append("{param}")
-        else:
-            segs.append(seg.lower())
-    return "/" + "/".join(segs) if segs else "/"
+            return True
+        if len(observations) > 1:
+            # Never unify different literal IDs (or a redacted runtime ID with
+            # one specific literal) solely on the display template.
+            for parts in zip(*(x for _, x in observations)):
+                literals = {s for s in parts if _id_kind(s)}
+                if literals and len(set(parts)) > 1 and not any(
+                    side == "fe" and _parameter(s) for (side, _), s in zip(observations, parts)
+                ):
+                    return True
+        return False
+
+
+def _method(row):
+    value = str(row.get("method") or "").strip().upper()
+    return "ANY" if value in {"", "*", "?", "ANY", "ALL", "HTTP", "UNKNOWN", "UNSPECIFIED", "DYNAMIC"} else value
 
 
 def _domain_stem(text: str) -> str:
@@ -72,19 +187,6 @@ def label_module_from_tokens(tokens: list[str], ui_labels: list[str] | None = No
     return "未归类"
 
 
-def _methods_compatible(fe_methods: set[str], be_methods: set[str]) -> bool:
-    if not fe_methods or not be_methods:
-        return True
-    if "ANY" in fe_methods or "ANY" in be_methods:
-        return True
-    if fe_methods & be_methods:
-        return True
-    # HEAD 兼容 GET
-    if "HEAD" in fe_methods and "GET" in be_methods:
-        return True
-    return False
-
-
 def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: dict[str, Any] | None = None) -> dict[str, Any]:
     """执行前端 × 后端 × 运行时 × 数据库四维交叉映证。"""
     rt = runtime_data or {}
@@ -93,14 +195,32 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
     rt_map: dict[tuple[str, str], dict[str, Any]] = {}
     db_tables: dict[str, dict[str, Any]] = {}
 
+    paths = _PathEvidence()
+    open_scope: set[str] = set()
+    contracts = defaultdict(list)  # (path, concrete method), never a substitute for an implementation
+    deployment_methods = defaultdict(lambda: defaultdict(set))
+    partial_deployments = defaultdict(set)
+
     # 1. 聚合白盒后端路由与数据库模型
     for g in repo_graphs:
         rrole = g.get("repo_role") or "backend"
+        for contract in g.get("contracts") or []:
+            verb = _method(contract)
+            key = paths.add(contract.get("path", ""), "contract", verb)
+            if key and verb != "ANY":
+                contracts[key, verb].append(contract)
         for route in g.get("backend_routes") or []:
-            norm_p = normalize_endpoint_path(route.get("path", ""))
+            method = _method(route)
+            norm_p = paths.add(route.get("path", ""), "be", method)
+            if method == "ANY" or route.get("method_scope_complete") is False or g.get("truncated") or g.get("unreadable"):
+                open_scope.add(norm_p)
             if not norm_p or norm_p in ("/", "/api", "/api/"):
                 continue
-            bucket = be_map.setdefault((norm_p, str(route.get("method") or "ANY").upper()), {
+            platform = route.get("platform") or "http"
+            deployment_methods[norm_p][platform].add(method)
+            if method == "ANY" or route.get("method_scope_complete") is not True or g.get("truncated") or g.get("unreadable"):
+                partial_deployments[norm_p].add(platform)
+            bucket = be_map.setdefault((norm_p, method), {
                 "path": norm_p,
                 "methods": set(),
                 "implementations": [],
@@ -114,7 +234,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "has_fallback": False,
                 "platforms": set(),
             })
-            bucket["methods"].add(str(route.get("method") or "ANY").upper())
+            bucket["methods"].add(method)
             bucket["platforms"].add(str(route.get("platform") or "http"))
             bucket["query_keys"].update(route.get("query_keys") or [])
             bucket["body_keys"].update(route.get("body_keys") or [])
@@ -127,7 +247,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             bucket["implementations"].append({
                 "file_path": route.get("file_path", ""),
                 "line_number": route.get("line_number"),
-                "method": route.get("method", "ANY"),
+                "method": method,
                 "handler": route.get("handler", ""),
                 "platform": route.get("platform", "http"),
                 "repo_role": rrole,
@@ -147,7 +267,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
 
         # 2. 聚合白盒前端 API 调用（过滤动态占位与开发态 HMR）
         for call in g.get("frontend_calls") or []:
-            norm_p = normalize_endpoint_path(call.get("path", ""))
+            method = _method(call)
+            norm_p = paths.add(call.get("path", ""), "fe", method)
             if not norm_p or norm_p in ("/", "/api", "/api/", "/rest/v1/{dynamic}", "/rest/v1/{param}"):
                 continue
             if norm_p.startswith(("/__hmr", "/__vite", "/__webpack", "/@vite", "/sockjs-node")):
@@ -157,49 +278,70 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 cand_tbl = norm_p[len("/rest/v1/"):].split("/")[0].lower()
                 if cand_tbl not in db_tables and cand_tbl.rstrip("s") not in db_tables and call.get("raw_expr", "").startswith("from("):
                     continue
-            bucket = fe_map.setdefault((norm_p, str(call.get("method") or "GET").upper()), {
+            bucket = fe_map.setdefault((norm_p, method), {
                 "path": norm_p,
                 "methods": set(),
                 "call_sites": [],
                 "kinds": set(),
             })
-            bucket["methods"].add(str(call.get("method") or "GET").upper())
+            bucket["methods"].add(method)
             bucket["kinds"].add(str(call.get("kind") or "http"))
             bucket["call_sites"].append({
                 "file_path": call.get("file_path", ""),
                 "line_number": call.get("line_number"),
-                "method": call.get("method", "GET"),
+                "method": method,
                 "kind": call.get("kind", "http"),
                 "repo_role": g.get("repo_role") or "frontend",
                 "source_id": g.get("source_id"),
                 "snippet": call.get("snippet", ""),
+                **{key: call[key] for key in ("call_chain", "source_anchor") if key in call},
             })
 
     # 3. 聚合运行时网络抓包
-    probe_by_path: dict[str, dict[str, Any]] = {}
+    probe_by_path = defaultdict(list)
     for pr in rt.get("probes") or []:
-        np = normalize_endpoint_path(pr.get("path", ""))
-        if np:
-            probe_by_path[np] = pr
+        np = paths.add(pr.get("path", ""), "probe", str(pr.get("method", "GET")).upper())
+        # The crawler's auth probe is GET-only; never bind an explicit different
+        # method (or a redacted ID of uncertain identity) to that operation.
+        if np and str(pr.get("method", "GET")).upper() == "GET":
+            probe_by_path[np].append(pr)
 
     for net in rt.get("network") or []:
-        norm_p = normalize_endpoint_path(net.get("path", ""))
+        method = _method(net)
+        captured = _capture_path(net)
+        norm_p = paths.add(captured, "rt", method)
         if not norm_p or norm_p == "/":
             continue
-        bucket = rt_map.setdefault((norm_p, str(net.get("method") or "GET").upper()), {
+        bucket = rt_map.setdefault((norm_p, method), {
             "path": norm_p,
             "methods": set(),
             "statuses": set(),
+            "unknown_status": False,
+            "contract_gaps": set(),
             "query_keys": set(),
             "body_keys": set(),
             "response_keys": set(),
             "actions": set(),
             "errors": [],
         })
-        bucket["methods"].add(str(net.get("method") or "GET").upper())
+        bucket["methods"].add(method)
         st = net.get("status")
         if type(st) is int and 100 <= st <= 599:
             bucket["statuses"].add(st)
+            # Compare each captured request, not the union of parameters of every visit.
+            for spec in contracts.get((norm_p, method), ()):
+                if not paths._fits(_path(spec["path"]).split("/"), captured.split("/"), "rt"):
+                    continue
+                allowed = {str(code).upper() for code in spec.get("responses") or ()}
+                if allowed and allowed.isdisjoint({str(st), str(st)[0] + "XX", "DEFAULT"}):
+                    bucket["contract_gaps"].add(("response_contract", f"{method} HTTP {st} 未在该操作的响应契约中声明"))
+                keys = net.get("query_keys")
+                if 200 <= st < 300 and isinstance(keys, list) and len(keys) < 20:
+                    missing = sorted(set(spec.get("required_query") or ()) - {k.removesuffix("[redacted]") for k in keys})
+                    if missing:
+                        bucket["contract_gaps"].add(("required_query", f"{method} 成功请求未见契约必填的查询字段：{missing[:6]}"))
+        else:
+            bucket["unknown_status"] = True
         bucket["query_keys"].update(net.get("query_keys") or [])
         bucket["body_keys"].update(net.get("body_keys") or [])
         bucket["response_keys"].update(net.get("response_keys") or [])
@@ -229,7 +371,9 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         be = be_map.get((p,method))
         fe = fe_map.get((p,method))
         rn = rt_map.get((p,method))
-        probe = probe_by_path.get(p) if method == "GET" else None
+        probe = None
+        if method == "GET" and len(probe_by_path[p]) == 1 and not paths.ambiguous(p, method, with_probe=True):
+            probe = probe_by_path[p][0]
 
         # Supabase /rest/v1/<table> 特殊对账 SQL 表
         db_match = None
@@ -271,56 +415,76 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         be_methods = be["methods"] if be else set()
         rt_methods = rn["methods"] if rn else set()
 
-        issue_notes: list[str] = []
+        # An operation is identified by BOTH method and path. A neighbouring
+        # method never supplies parameters, observations or successful outcomes.
+        conflicts: list[str] = []
+        unknown: list[str] = []
+        notes: list[str] = []
         declared = seen_methods[p]["be"]
-        if fe and declared and not _methods_compatible(fe_methods, declared):
-            note = f"HTTP 方法不一致：前端调用 {sorted(fe_methods)}，后端声明 {sorted(declared)}"
-            issue_notes.append(note)
-            mismatches.append({"path": p, "kind": "method_mismatch", "detail": note})
-        if rn:
-            bad_codes = sorted(c for c in rn["statuses"] if c >= 400)
-            if bad_codes:
-                note = f"运行时观测到异常 HTTP 状态码：{bad_codes}"
-                issue_notes.append(note)
-                mismatches.append({"path": p, "kind": "runtime_http_error", "detail": note})
-            if rn["errors"]:
-                note = f"运行时网络请求失败：{rn['errors'][0]}"
-                issue_notes.append(note)
-                mismatches.append({"path": p, "kind": "runtime_net_error", "detail": note})
-            if be and rn["query_keys"] and be["query_keys"]:
-                clean_rt_q = {k.replace("[redacted]", "") for k in rn["query_keys"]}
-                unknown_q = sorted(clean_rt_q - be["query_keys"])
-                if unknown_q:
-                    note = f"运行时传参未在后端静态解析中发现：{unknown_q[:6]}"
-                    issue_notes.append(note)
-                    mismatches.append({"path": p, "kind": "param_drift", "detail": note})
-        if be and len(be["platforms"]) >= 2:
-            # 检测多端部署（如 Cloudflare Functions vs Vercel API vs Node server）方法集是否一致
-            by_plat: dict[str, set[str]] = defaultdict(set)
-            for impl in be["implementations"]:
-                by_plat[impl["platform"]].add(impl["method"])
-            non_any = {pl: ms for pl, ms in by_plat.items() if "ANY" not in ms}
-            if len(non_any) >= 2:
-                method_sets = [frozenset(ms) for ms in non_any.values()]
-                if len(set(method_sets)) > 1:
-                    note = f"多端实现方法存在差异：{ {k: sorted(v) for k, v in non_any.items()} }"
-                    issue_notes.append(note)
-                    mismatches.append({"path": p, "kind": "multi_runtime_drift", "detail": note})
+        ambiguous_path = paths.ambiguous(p, method)
 
-        # 同路径和不同方法、网络失败均不能计入一致来源。
-        if rn and not _methods_compatible(rt_methods, declared or seen_methods[p]["fe"]):
-            note = "运行时请求方法与源码不一致"
-            issue_notes.append(note)
-            mismatches.append({"path": p, "kind": "runtime_method_mismatch", "detail": note})
-        if (not rn and seen_methods[p]["rt"] and not _methods_compatible(seen_methods[p]["rt"], declared or fe_methods)):
-            issue_notes.append("当前路径的运行方法与声明不匹配")
-        if issue_notes:
+        def conflict(kind, message):
+            conflicts.append(message)
+            mismatches.append({"path": p, "method": method, "kind": kind, "detail": message})
+
+        if ambiguous_path:
+            unknown.append("参数路径经归一化后不能唯一对应同一声明，不能据此确认一致")
+        if method == "ANY":
+            unknown.append("未获得确定的方法，不与同路径的具体方法合并")
+        # Implicit HEAD/OPTIONS support depends on the framework and deployment.
+        elif not ambiguous_path and method not in declared and declared and (fe or rn):
+            if p in open_scope or method in {"HEAD", "OPTIONS"}:
+                notes.append(f"后端已识别 {sorted(declared)}，尚未确定是否声明 {method}")
+            else:
+                kind = "method_mismatch" if fe else "runtime_method_mismatch"
+                conflict(kind, f"{method} 与本次静态扫描所见的方法声明 {sorted(declared)} 不一致")
+
+        if not ambiguous_path and be:
+            # A method declared on one platform but expressly excluded by another
+            # complete method set is drift; partial handlers are not proof of drift.
+            peers = deployment_methods[p]
+            complete = {k: v for k, v in peers.items() if k not in partial_deployments[p]}
+            if any(method in v for v in complete.values()) and any(method not in v for v in complete.values()):
+                detail = {k: sorted(v) for k, v in sorted(complete.items())}
+                conflict("multi_runtime_drift", f"{method} 在不同平台的完整方法声明中不一致：{detail}")
+        if rn:
+            if not ambiguous_path:
+                for kind, detail in sorted(rn["contract_gaps"]):
+                    conflict(kind, detail)
+            # Failure of a request is evidence in its own right, not proof of the
+            # business outcome. A documented rejection is not a source contradiction.
+            expected = be["status_codes"] if be else set()
+            errors = sorted(c for c in rn["statuses"] if c >= 500 or (c == 405 and c not in expected and (be or fe)))
+            if errors:
+                conflict("runtime_http_error", f"{method} 运行时返回 HTTP {errors}，未验证成功行为")
+            rejected = sorted(c for c in rn["statuses"] if 400 <= c < 500 and c not in errors)
+            if rejected:
+                unknown.append(f"观测到 HTTP {rejected}，拒绝原因与触发条件待核实")
+            if rn["unknown_status"] or any(c < 200 or 300 <= c < 400 for c in rn["statuses"]):
+                unknown.append("有请求未取得最终的成功或拒绝响应，不能据此确认执行结果")
+            if rn["errors"]:
+                if all("ERR_ABORTED" in err for err in rn["errors"]):
+                    unknown.append("运行时有请求被中止，原因与最终结果未确认")
+                else:
+                    conflict("runtime_net_error", f"{method} 运行时网络请求失败：{next(e for e in rn['errors'] if 'ERR_ABORTED' not in e)}")
+            if be:
+                for field, label in (("query_keys", "查询"), ("body_keys", "请求体")):
+                    # Static extraction lists fields read by the parser, not an
+                    # exhaustive contract; extra request fields are a review gap.
+                    observed = {k.removesuffix("[redacted]") for k in rn[field]}
+                    extra = sorted(observed - be[field])
+                    if be[field] and extra:
+                        unknown.append(f"运行时{label}字段未在该方法的静态读取中定位：{extra[:6]}；是否允许待确认")
+
+        if conflicts:
             status, confidence = "conflict", "low"
-        elif method == "ANY" or (rn and not rn["statuses"]):
+        elif unknown:
             status, confidence = "incomplete", "low"
+        issue_notes = conflicts + unknown + notes
         counts[status] += 1
         endpoints.append({
             "path": p, "method": method,
+            "path_ambiguous": ambiguous_path,
             "status": status,
             "confidence": confidence,
             "fe_methods": sorted(fe_methods),
