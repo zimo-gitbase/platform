@@ -79,3 +79,23 @@ class DiscoverySources(TestCase):
                                                {"network":[{**row,"status":code,"method":method}]})
             self.assertEqual(report["endpoints"][0]["status"],category)
             self.assertEqual(report["summary"]["verified_total"],0)
+
+    def test_both_discovery_paths_validate_the_same_entry(self):
+        from apps.requirements_mgmt.runtime_scope import entry_error
+        from apps.requirements_mgmt.reverse import validate_target
+        safe = "http://127.0.0.1:8800/"
+        self.assertEqual(entry_error(self.project, safe),"")
+        for url in ("file:///tmp/data", "http://unapproved.invalid", "http://127.0.0.1:bad", safe+"?q=1",safe+"#local"):
+            error = entry_error(self.project, url)
+            self.assertTrue(error)
+            self.assertEqual(validate_target(self.project,str(self.root),url),error)
+
+    def test_reverse_does_not_mix_same_named_views(self):
+        from apps.requirements_mgmt.reverse import _observed_views
+        pages = [dict(view_name="相同名称",signature=i,url="http://localhost/?q=1") for i in ("a","b")]
+        views,note = _observed_views({"ax":pages, "blocked":1,"transitions":[
+            dict(from_sig="b", action="查阅", apis=[dict(method="GET",path="/api/list")])]})
+        self.assertTrue(note)
+        self.assertNotIn("?q=1",str(views))
+        self.assertFalse(views[0]["api_calls"])
+        self.assertEqual(views[1]["api_calls"],["GET /api/list（动作 查阅）"])

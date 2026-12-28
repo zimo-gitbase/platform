@@ -94,7 +94,7 @@ def _run_runtime_crawl_inline(
     cancel_check=None,
 ) -> dict[str, Any]:
     """直接调用 runner/dist/crawl.js 进行一次受控、无残留的运行时双源探索。"""
-    from apps.projects.security_scan import host_allowed
+    from .runtime_scope import entry_error
     from apps.elements.services import upsert_page_elements, set_page_shot
     from apps.elements.crawler import _ingest_runtime_api
 
@@ -110,8 +110,8 @@ def _run_runtime_crawl_inline(
     }
     if not runtime_url:
         return out
-    if not host_allowed(project, runtime_url):
-        out["error"] = "运行地址不在授权白名单内（本机/内网可直接抓，公网域名请先加入项目 allowed_hosts）"
+    out["error"] = entry_error(project, runtime_url)
+    if out["error"]:
         return out
     if not RUNNER_DIST_CRAWL.exists():
         out["error"] = "runner/dist/crawl.js 尚未构建，请先在 runner/ 执行 npm run build"

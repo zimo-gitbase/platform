@@ -49,6 +49,7 @@
         <el-form-item label="运行地址">
           <el-input v-model="form.base_url" placeholder="http://localhost:3000（不填则只分析源码）" />
         </el-form-item>
+        <p v-if="form.base_url" class="dim">仅限授权环境。跟随同源导航和页签，拦截写请求与重定向。填写账号后，登录期间允许同源 POST。请确认读取操作无副作用。</p>
         <el-form-item v-if="form.base_url" label="登录账号（可选，不会保存）">
           <div class="rr-login">
             <el-input v-model="form.username" placeholder="账号" autocomplete="off" />
