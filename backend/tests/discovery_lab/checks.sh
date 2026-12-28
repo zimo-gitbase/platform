@@ -12,6 +12,9 @@ python manage.py test --noinput -v 1 \
   test_behavior_semantics \
   test_fact_provenance \
   test_discovery_explicit_leads \
+  test_route_source_boundaries \
+  test_response_helper_proofs \
+  test_service_facts \
   test_discovery_preservation \
   test_dual_source_mining.PolyglotCrossVerifyAndIdempotencyTests \
   test_dual_source_mining.RepoSourceSecurityTests.test_llm_hallucination_guard_blocks_fake_endpoints \
