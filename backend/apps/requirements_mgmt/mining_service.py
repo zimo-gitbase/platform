@@ -544,7 +544,7 @@ def apply_mining_run(
     skipped_unchanged: list[dict[str, Any]] = []
     questions = []
     known_questions = set(RequirementClarification.objects.filter(requirement__project=project).values_list("requirement_id","question"))
-    issues_created = 0
+    pending_issues = []
 
     skipped_archived = []
     existing = list(Requirement.objects.select_for_update().filter(project=project))
@@ -563,7 +563,7 @@ def apply_mining_run(
     previous = (run.stats or {}).get("code_map", {})
     code_map = {k:v for k,v in previous.items() if k in all_keys and k in existing_by_key
                 and existing_by_key[k].status == "active" and existing_by_key[k].code == v}
-    evidence_added = 0
+    new_evidence = []
     req_by_origin: dict[str, Requirement] = {}
     applied_req_ids: set[int] = set()
     for d in drafts:
@@ -649,7 +649,6 @@ def apply_mining_run(
         if okey:
             code_map[okey] = req.code
         applied_req_ids.add(req.id)
-        additions = []
         fields = ("source_type","repo_role","source_ref","file_path","line_number","snippet","content_hash")
         seen = set(ver.evidences.values_list(*fields)) if req.pk in old_ids else set()
         for ev in d.get("evidences") or []:
@@ -667,15 +666,14 @@ def apply_mining_run(
             identity = tuple(getattr(item,field) for field in fields)
             if identity not in seen:
                 seen.add(identity)
-                additions.append(item)
-        if additions:
-            RequirementEvidence.objects.bulk_create(additions)
-            evidence_added += len(additions)
+                new_evidence.append(item)
         for q in d.get("open_questions") or []:
             q_text = str(q).strip()[:500]
             if q_text and (req.pk, q_text) not in known_questions:
                 known_questions.add((req.pk, q_text))
                 questions.append(RequirementClarification(requirement=req, question=q_text, status="pending", asked_by=user))
+    if new_evidence:
+        RequirementEvidence.objects.bulk_create(new_evidence)
     if questions:
         RequirementClarification.objects.bulk_create(questions)
 
@@ -688,6 +686,14 @@ def apply_mining_run(
         return {"ok": False, "error": "所选需求均已归档或无有效标题，本次未写入"}
     filtered_subset = len(code_map) < len(all_drafts)
 
+    # Replaying the same version must respect an earlier human resolution.
+    updated_ids = {item["id"] for item in updated}
+    known_issues = {
+        (pk, category, description)
+        for pk, category, description, status in RequirementReviewIssue.objects.filter(
+            requirement_id__in=applied_req_ids).values_list("requirement_id", "category", "description", "status")
+        if status == "open" or pk not in updated_ids
+    }
     for iss in ((run.review_summary or {}).get("issues") or []):
         ok_key = iss.get("origin_key") or ""
         target_req = req_by_origin.get(ok_key)
@@ -695,14 +701,16 @@ def apply_mining_run(
             continue
         desc = str(iss.get("description") or "")[:500]
         cat = iss.get("category") if iss.get("category") in {c[0] for c in RequirementReviewIssue.CATEGORY_CHOICES} else "scenario_gap"
-        if not RequirementReviewIssue.objects.filter(requirement=target_req, category=cat, description=desc, status="open").exists():
-            RequirementReviewIssue.objects.create(
-                requirement=target_req,
-                category=cat,
-                description=desc,
-                fix_suggestion="请结合代码/运行时交叉映证详情复核并完善验收标准",
-            )
-            issues_created += 1
+        identity = (target_req.pk, cat, desc)
+        if identity not in known_issues:
+            known_issues.add(identity)
+            pending_issues.append(RequirementReviewIssue(
+                requirement=target_req, category=cat, description=desc,
+                code_location="、".join(iss.get("fact_ids") or [])[:500],
+                fix_suggestion="请核对来源及可观察结果，再确认验收条件",
+            ))
+    if pending_issues:
+        RequirementReviewIssue.objects.bulk_create(pending_issues)
 
     sync_label = f"本任务累计关联 {len(code_map)} 条启用需求，未改变历史需求状态"
     synced_prd = apply_code_map_to_prd(
@@ -751,10 +759,10 @@ def apply_mining_run(
         "archived_count": 0,
         "skipped_archived_count": len(skipped_archived),
         "synced_req_count": len(code_map),
-        "evidence_added": evidence_added,
+        "evidence_added": len(new_evidence),
         "code_map": code_map,
         "clarifications_created": len(questions),
-        "review_issues_created": issues_created,
+        "review_issues_created": len(pending_issues),
         "document_id": doc.id if doc else None,
         "document_version": doc.version_label if doc else "",
         "created": created[:50],

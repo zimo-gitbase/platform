@@ -129,3 +129,22 @@ class PreservationTests(TestCase):
         ProjectMember.objects.create(project=self.project,user=viewer,role="viewer")
         self.client.force_login(viewer)
         self.post(path+"/upgrade",{**decision,"base_version":2},403)
+
+    def test_reapply_does_not_reopen_resolved_review_issues(self):
+        item = dict(origin_key="origin-0",category="scenario_gap",description="待复核",fact_ids=["one","two"])
+        self.run.review_summary = {"issues":[item,item]}
+        self.run.save()
+        data = {"selected_origin_keys":["origin-0"]}
+        self.assertEqual(self.post(self.url,data,201)["review_issues_created"],1)
+        req = self.project.requirements.get(origin_key="origin-0")
+        issue = req.review_issues.get()
+        self.assertEqual(issue.code_location, "one、two")
+        issue.status = "resolved"
+        issue.save()
+        self.assertEqual(self.post(self.url,data,201)["review_issues_created"],0)
+        self.assertEqual(req.review_issues.get().status,"resolved")
+        other = RequirementMiningRun.objects.create(project=self.project,status="done",
+            draft_requirements=[{**self.run.draft_requirements[0],"content":"revised"}],
+            review_summary=self.run.review_summary)
+        self.assertEqual(self.post(f"/api/requirements/mining-runs/{other.id}/apply",data,201)["review_issues_created"],1)
+        self.assertEqual(req.review_issues.filter(status="open").count(),1)
