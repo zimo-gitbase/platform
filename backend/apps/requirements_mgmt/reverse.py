@@ -42,7 +42,7 @@ EXTRACT_SYSTEM = """你是资深需求分析师，正在从被测系统源码反
 MODULE_SYSTEM = """下面是从同一系统不同文件提取的模块名及功能点数。把同义或重叠的模块归并成一套统一的业务模块名。
 只输出 JSON 对象：{"原模块名":"统一模块名"}，每个原模块名都要出现。不要把不相关的业务合并在一起。"""
 
-WRITE_SYSTEM = """你是资深需求分析师，要根据已核实的行为清单写出可直接用于设计测试用例的需求。""" + UNTRUSTED + """
+WRITE_SYSTEM = """你是资深需求分析师，要根据当前采集的线索独立提出待评审的候选需求。""" + UNTRUSTED + """
 只输出 JSON 数组，每项：
 {"module":"模块名","title":"需求标题","content":"需求正文","acceptance_criteria":"验收标准","fact_ids":["F1"],
 "evidences":[{"file_path":"文件","line_number":行号}],"confidence":"high|medium|low","open_questions":"代码无法证明的业务背景，没有则留空"}
@@ -52,7 +52,7 @@ WRITE_SYSTEM = """你是资深需求分析师，要根据已核实的行为清�
 3. 前端入口、后端接口和数据表属于同一功能时写在同一条需求里，写明页面操作触发哪个接口、写入哪张表。
 4. acceptance_criteria 用 Given/When/Then，正常、异常、边界分别列出，每条都有可断言的结果。
 5. evidences 只能从输入给出的证据里选；运行页面的证据写 {"view_id":"V1"}。不得编造。
-6. 与 existing_titles 中某条是同一功能时，沿用那个标题。"""
+6. 分开陈述观察、源码推断和待核实假设。当前行为不能直接作为正确预期，没有独立依据时列出待确认问题和对照验证方案。"""
 
 GAP_SYSTEM = WRITE_SYSTEM + """
 这次输入的是上一轮**遗漏**的接口、数据表、页面、运行视图或行为，附有源码片段。请逐项补写需求；接口路径、数据表名必须出现在正文里。
@@ -186,7 +186,7 @@ def _view_brief(v: dict) -> dict:
             "api_calls": v["api_calls"][:15]}
 
 
-def _write_payloads(facts: list[dict], items: list[dict], views: list[dict], titles: list[str], root: str) -> list[dict]:
+def _write_payloads(facts: list[dict], items: list[dict], views: list[dict], root: str) -> list[dict]:
     groups: dict[str, list[dict]] = defaultdict(list)
     for f in facts:
         groups[f["module"]].append(f)
@@ -210,7 +210,6 @@ def _write_payloads(facts: list[dict], items: list[dict], views: list[dict], tit
                                 "called_from": a["callers"][:6]} for a in apis[:12]],
                 "tables": [{"name": t["name"], "columns": t["columns"][:40]} for t in tables[:8]],
                 "running_pages": [_view_brief(v) for v in linked[:6]],
-                "existing_titles": titles[:200],
             })
     return payloads
 
@@ -293,7 +292,7 @@ def _gap_payloads(missing: list[dict], files: list[dict], modules: list[str], ti
                              "methods": it.get("methods"), "columns": it.get("columns"),
                              "called_from": it.get("callers"),
                              "source": [scan.excerpt(files, loc) for loc in it["locations"][:2]]})
-        payloads.append({"modules": modules, "missing": rows, "existing_titles": titles[:200]})
+        payloads.append({"modules": modules, "missing": rows, "current_batch_titles": titles[:200]})
     return payloads
 
 
@@ -403,7 +402,7 @@ def _generate(job: RequirementReverseJob, username: str, password: str) -> None:
     items = inventory["items"]
     checklist = items + views + facts
     view_index, fact_index = {v["id"]: v for v in views}, {f["id"]: f for f in facts}
-    titles = list(Requirement.objects.filter(project=job.project, status="active").values_list("title", flat=True))
+    # Keep historical titles out of extraction, initial writing, and gap filling.
     requirements: list[dict] = []
 
     def write(payload):
@@ -412,7 +411,7 @@ def _generate(job: RequirementReverseJob, username: str, password: str) -> None:
     def fill(payload):
         return _accept(_ask(GAP_SYSTEM, payload), root, view_index, fact_index)
 
-    for batch in _run_parallel(job, write, _write_payloads(facts, items, views, titles, root), "按模块编写需求"):
+    for batch in _run_parallel(job, write, _write_payloads(facts, items, views, root), "按模块编写需求"):
         _merge(requirements, batch)
     cov = scan.coverage(checklist, requirements)
     for round_no in range(1, GAP_ROUNDS + 1):
@@ -421,7 +420,7 @@ def _generate(job: RequirementReverseJob, username: str, password: str) -> None:
         before = cov["covered"]
         modules = sorted({r["module"] for r in requirements})
         payloads = _gap_payloads(cov["missing"], inventory["files"], modules,
-                                 titles + [r["title"] for r in requirements], root)
+                                 [r["title"] for r in requirements], root)
         for batch in _run_parallel(job, fill, payloads, f"补写遗漏（第 {round_no} 轮，{len(cov['missing'])} 项）"):
             _merge(requirements, batch)
         cov = scan.coverage(checklist, requirements)

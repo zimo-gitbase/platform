@@ -122,6 +122,21 @@ class ReverseRequirementsTests(TestCase):
         self.assertIn("数量不能超过 99", evidence.snippet)
         self.assertTrue(evidence.content_hash)
 
+    def test_generation_and_gap_filling_do_not_receive_historical_titles(self):
+        marker = "history-sentinel-784"
+        Requirement.objects.create(project=self.project,title=marker,code="REQ-001")
+        calls = []
+        def capture(system, text, **options):
+            calls.append((system,text))
+            return fake_llm(system, text, **options)
+        with patch("apps.core.llm.chat_json", side_effect=capture):
+            job = reverse.start_job(self.project, code_path=self.root, user=self.user, background=False)
+        self.assertEqual(job.status,"done",job.error)
+        self.assertTrue({reverse.WRITE_SYSTEM, reverse.GAP_SYSTEM}.issubset({system for system,_ in calls}))
+        self.assertNotIn(marker,str(calls))
+        self.assertNotIn("existing_titles",str(calls))
+        self.assertEqual(job.result["created"],2)
+
     def test_rerun_skips_or_upgrades_existing(self):
         self._run()
         self.assertEqual(self._run().result["created"], 0)
