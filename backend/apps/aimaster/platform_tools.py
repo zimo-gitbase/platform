@@ -725,14 +725,11 @@ def debug_and_heal_artifact(
     passed = False
     attempts = 0
 
-    case_version = art.testcase.versions.filter(version_no=art.testcase.current_version).first()
-    reviewed = case_version and (case_version.test_data or {}).get("reviewed_check")
     for attempt in range(rounds + 1):
         attempts = attempt + 1
         cur_ver = art.versions.get(version_no=art.current_version)
         outcome = run_artifact_code(art, cur_ver.content, base_url=target_url)
-        skipped = bool(outcome.get("skipped"))
-        passed = bool(outcome.get("passed")) and not skipped
+        passed = bool(outcome.get("passed"))
         last_output = str(outcome.get("output") or "")
         DebugRun.objects.create(
             artifact=art,
@@ -741,9 +738,9 @@ def debug_and_heal_artifact(
             stdout=last_output[:4000] if passed else "",
             stderr="" if passed else last_output[:4000],
             exit_code=0 if passed else 1,
-            status="skipped" if skipped else ("passed" if passed else "failed"),
+            status="passed" if passed else "failed",
         )
-        if passed or skipped or reviewed or attempt >= rounds:
+        if passed or attempt >= rounds:
             break
 
         cfg = get_global_llm_config()
@@ -794,7 +791,6 @@ def debug_and_heal_artifact(
         "ok": True,
         "passed": passed,
         "healed": healed,
-        "skipped": skipped,
         "attempts": attempts,
         "artifact_id": art.id,
         "version": art.current_version,

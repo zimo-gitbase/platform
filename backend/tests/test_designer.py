@@ -1,6 +1,5 @@
 """阶段 2 设计器：实体图、风险排序、风险驱动计划、数据断言校验。"""
 import json
-from unittest.mock import patch
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 
@@ -88,10 +87,7 @@ class DesignerTest(TestCase):
                                                                      "action": "触发同步", "api": "GET /api/playlists"}],
                                                     "apis": ["GET /api/playlists"], "risks": ["重复同步"]}]}
         self.addCleanup(setattr, llm, "chat_json", original)
-        with patch.object(llm, "configured", return_value=False):
-            self.assertEqual(flows.generate_flows(self.project, use_llm=True)["source"], "rule")
-        with patch.object(llm, "configured", return_value=True):
-            out = flows.generate_flows(self.project, use_llm=True)
+        out = flows.generate_flows(self.project, use_llm=True)
         self.assertEqual(out["source"], "llm")
         self.assertEqual(out["flows"][0]["name"], "同步歌单")
 

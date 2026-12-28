@@ -76,7 +76,6 @@ class ExecutorTest(TestCase):
     def test_log_check_failure_marks_run_failed(self):
         import tempfile
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
-        self.enterContext(mock.patch.dict(os.environ, PLATFORM_LOG_DIRS=tmp.name))
         log_path = os.path.join(tmp.name, "app.log")
         open(log_path, "w").write("ok\nERROR boom\n")
         case = CaseModel.objects.create(project=self.project, code="TC-003", title="日志 · 错误 · 失败",

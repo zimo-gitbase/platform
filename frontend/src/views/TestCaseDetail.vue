@@ -6,25 +6,6 @@
       <span class="chip">v{{ c.current_version }}</span>
     </PageHeader>
 
-    <div v-if="c.test_data?.behavior_review_id" class="callout" style="margin-bottom:14px">
-      <router-link :to="{path:'/behavior-review/' + c.project_id, query:{point:c.test_data.behavior_review_id}}">
-        查看验收依据 · {{ c.test_data.decision_ref }}
-      </router-link>
-      <span v-if="c.status === 'needs_review'">需求已变更，请从最新需求版本重新复核。原计划仍可用于历史复现。</span>
-      <span v-else>重新生成会沿用复核时确认的断言。</span>
-    </div>
-    <div v-else-if="c.status !== 'active' || c.last_review" class="panel" style="margin-bottom:14px">
-      <h3>用例评审</h3>
-      <p v-if="c.last_review">{{ c.last_review.reviewer }} · {{ c.last_review.note }}</p>
-      <template v-if="c.status !== 'active'">
-        <el-input v-model="reviewNote" aria-label="用例评审意见" maxlength="500" placeholder="填写独立验收依据，或说明退回原因" />
-        <div style="margin-top:12px">
-          <el-button :disabled="!reviewNote.trim()" :loading="reviewBusy" @click="reviewCase('approve')">评审通过并启用</el-button>
-          <el-button :disabled="!reviewNote.trim()" :loading="reviewBusy" @click="reviewCase('reject')">退回并停用</el-button>
-        </div>
-        <p v-if="reviewError" role="alert">{{ reviewError }}</p>
-      </template>
-    </div>
     <div class="panel spec">
       <div class="specmeta">
         <span class="sm"><i>{{ t('tcd.priority') }}</i><b class="prio" :class="c.priority?.toLowerCase()">{{ c.priority || 'P2' }}</b></span>
@@ -86,14 +67,10 @@
           </div>
 
           <div class="genbox">
-            <div v-if="c.kind === 'api' && !c.test_data?.reviewed_check" class="genrow">
+            <div class="genrow">
               <div class="gfield">
                 <label>接口路径</label>
                 <el-input v-model="path" placeholder="/api/health/" />
-              </div>
-              <div class="gfield" style="width:112px">
-                <label>预期状态码</label>
-                <el-input v-model="expectedStatus" placeholder="需确认" maxlength="3" />
               </div>
               <div class="gfield" style="width:112px">
                 <label>方法</label>
@@ -106,31 +83,29 @@
             <div v-if="c.kind === 'ui' || c.kind === 'api'" class="gfield">
               <label>代码引擎</label>
               <el-select v-model="language" style="width:100%">
-                <el-option v-if="!isolated" label="TypeScript · Playwright Test（新引擎）" value="ts" />
-                <el-option :label="isolated ? 'Python · pytest + Chromium' : 'Python · pytest + requests（旧引擎）'" value="py" />
+                <el-option label="TypeScript · Playwright Test（新引擎）" value="ts" />
+                <el-option label="Python · pytest + requests（旧引擎）" value="py" />
               </el-select>
             </div>
             <el-button type="primary" style="width:100%" :loading="genBusy" @click="gen">
               <el-icon><MagicStick /></el-icon>一键生成代码
             </el-button>
             <div v-if="genMsg" class="callout" :class="genErr ? 'danger' : 'plain'" style="margin-top:10px">{{ genMsg }}</div>
-            <p v-if="!isolated" class="panel-note" style="margin-top:10px">选 TypeScript 时生成 Playwright 规范文件（UI 为语义定位、接口为状态 / 结构 / 语义三层断言），由 TS 执行服务运行，执行后可下载 trace 回放。</p>
+            <p class="panel-note" style="margin-top:10px">选 TypeScript 时生成 Playwright 规范文件（UI 为语义定位、接口为状态 / 结构 / 语义三层断言），由 TS 执行服务运行，执行后可下载 trace 回放。</p>
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head"><div class="left"><span class="panel-title">执行</span></div></div>
           <div class="gfield">
-            <label>{{ journey ? '路径重放版本' : isolated ? '隔离订单版本' : '被测服务地址' }}</label>
-            <PathBuild v-if="journey" v-model="baseUrl"/>
-            <OrderBuild v-else-if="isolated" v-model="baseUrl" />
-            <el-input v-else v-model="baseUrl" placeholder="http://127.0.0.1:8000" @keyup.enter="run" />
+            <label>被测服务地址</label>
+            <el-input v-model="baseUrl" placeholder="http://127.0.0.1:8000" @keyup.enter="run" />
           </div>
           <div class="row" style="margin-top:12px">
             <el-button type="success" size="large" :loading="runBusy" :disabled="!c.code_artifacts.length" @click="run" style="flex:1">
               <el-icon><VideoPlay /></el-icon>{{ runBusy ? '执行中…' : '执行（失败自动建 BUG）' }}
             </el-button>
-            <el-button v-if="!isolated" :loading="ccBusy" :disabled="!c.code_artifacts.length || !baseUrl" @click="probeConcurrent">
+            <el-button :loading="ccBusy" :disabled="!c.code_artifacts.length || !baseUrl" @click="probeConcurrent">
               <el-icon><Connection /></el-icon>并发探测
             </el-button>
             <el-button v-if="lastTsResultId" @click="trace" title="下载本次 Playwright trace"><el-icon><Download /></el-icon>Trace</el-button>
@@ -184,7 +159,6 @@
             <pre v-if="exploreResult" class="out">{{ exploreResult }}</pre>
           </div>
 
-          <FlowEvidence v-if="flowResult" :cell="flowResult" />
           <pre v-if="runResult" class="out">{{ runResult }}</pre>
         </div>
       </div>
@@ -253,9 +227,6 @@ import { useRoute } from 'vue-router'
 import { api, downloadTrace } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
-import OrderBuild from '../components/OrderBuild.vue'
-import PathBuild from '../components/PathBuild.vue'
-import FlowEvidence from '../components/FlowEvidence.vue'
 import PageHeader from '../components/PageHeader.vue'
 import EntityRef from '../components/EntityRef.vue'
 import { Document, Warning, Right, MagicStick, WarningFilled, VideoPlay, Download } from '@element-plus/icons-vue'
@@ -305,41 +276,15 @@ function kindLabel(kind: string) {
 }
 function originLabel(o: string) {
   return ({ manual: '手工创建', discovery: '接口发现', rule: '规则生成', llm: 'AI 生成', unknown: '历史数据' } as any)[o] || o || '—'
-}
-const path = ref(''), expectedStatus = ref(''), method = ref('GET')
-const reviewNote = ref(''), reviewBusy = ref(false), reviewError = ref('')
-async function reviewCase(action: string) {
-  reviewBusy.value = true
-  reviewError.value = ''
-  try {
-    await api.reviewCase(c.value.id, action, reviewNote.value.trim(), c.value.current_version)
-    reviewNote.value = ''
-    await load()
-  } catch (error: any) { reviewError.value = error.message }
-  finally { reviewBusy.value = false }
-}
+} const path = ref('/api/health/'); const method = ref('GET')
 const language = ref('py'); const lastTsResultId = ref(0)
 const baseUrl = ref(''); const runResult = ref(''); const genMsg = ref(''); const genErr = ref(false)
 const genBusy = ref(false); const runBusy = ref(false); const ccBusy = ref(false)
 const route = useRoute()
-const journey = computed(() => c.value?.test_data?.reviewed_check?.mode === 'journey')
-const isolated = computed(() => journey.value || c.value?.test_data?.reviewed_check?.mode === 'flow')
-const flowResult = ref<any>()
-async function load() {
-  c.value = await api.testcase(Number(route.params.id))
-  if (isolated.value && !baseUrl.value) baseUrl.value = journey.value ? 'lab://observed' : 'order://reference'
-}
+async function load() { c.value = await api.testcase(Number(route.params.id)) }
 async function gen() {
   genErr.value = false; genMsg.value = ''; genBusy.value = true
-  try {
-    const manual = c.value.kind === 'api' && !c.value.test_data?.reviewed_check
-    if (manual && (!path.value.startsWith('/') || !/^[1-5][0-9]{2}$/.test(expectedStatus.value)))
-      throw new Error('请填写接口相对路径和经确认的预期状态码')
-    const params = manual ? {method:method.value, path:path.value, expected_status:Number(expectedStatus.value)} : {}
-    await api.generateCode(Number(route.params.id), {...params, language:language.value})
-    genMsg.value = '已生成新代码版本'
-    await load()
-  }
+  try { await api.generateCode(Number(route.params.id), { method: method.value, path: path.value, language: language.value }); genMsg.value = '代码已生成，可以执行了'; await load() }
   catch (e: any) { genErr.value = true; genMsg.value = e.message }
   finally { genBusy.value = false }
 }
@@ -349,10 +294,8 @@ async function trace() {
 }
 async function run() {
   runResult.value = ''; lastTsResultId.value = 0; runBusy.value = true
-  flowResult.value = undefined
   try {
     const r = await api.runTestcase(Number(route.params.id), baseUrl.value)
-    flowResult.value = r.flow
     const lines = ['执行结果：' + r.status + '（用例 v' + r.testcase_version + '，代码 v' + r.code_version + '，引擎 ' + (r.engine || 'pytest') + '）']
     if (r.engine === 'playwright-ts' && r.result_id) lastTsResultId.value = r.result_id
     if (r.flaky_note) lines.push('🎲 ' + r.flaky_note)
@@ -362,7 +305,7 @@ async function run() {
       lines.push(`数据断言 ${d.table}：${d.passed ? '通过' : '未通过'}` + (d.error ? '（' + d.error + '）' : (d.row_count !== undefined ? '（行数 ' + d.row_count + '）' : '')))
     }
     if (r.defect) lines.push('已自动生成 BUG：' + r.defect.code + (r.defect.created ? '（新建）' : '（与历史失败为同一缺陷，已去重）'))
-    if (r.status === 'skipped') lines.push(r.reason || '本次未完成验证，请检查执行证据。')
+    if (r.status === 'skipped') lines.push('说明：运行环境缺少依赖被跳过，属环境问题，未建 BUG。装好依赖后重新执行。')
     runResult.value = lines.join('\n')
     await load()
   } catch (e: any) { runResult.value = '执行没有成功：' + e.message }

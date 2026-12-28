@@ -46,14 +46,8 @@ def trace_for_requirement(req) -> dict:
             d = link.defect
             defects.append({"id": d.id, "code": d.code, "title": d.title, "status": d.status,
                             "requirement_version": link.requirement_version})
-    from apps.requirements_mgmt.models import BehaviorReview
-    reviews = {}
-    for point in BehaviorReview.objects.filter(requirement_version__requirement=req, project_id=req.project_id):
-        reviews.setdefault(point.requirement_version_id, []).append(
-            {"id": point.id, "title": point.title, "published": bool(point.published_at)})
-    versions = [{"reviews": reviews.get(v.pk, []), "version_no": v.version_no, "content": v.content, "source": v.source,
-                 "change_note": v.change_note, "acceptance_criteria": v.acceptance_criteria}
-                for v in req.versions.order_by("-version_no")]
+    versions = [{"version_no": v.version_no, "content": v.content, "source": v.source,
+                 "change_note": v.change_note} for v in req.versions.all()]
     return {"id": req.id, "project_id": req.project_id, "code": req.code, "title": req.title, "current_version": req.current_version,
             "status": req.status, "versions": versions, "testcases": cases, "defects": defects}
 
@@ -73,7 +67,6 @@ def trace_for_testcase(case) -> dict:
     codes = [{"id": a.id, "kind": a.kind, "file_path": a.file_path,
               "current_version": a.current_version, "status": a.status} for a in case.code_artifacts.all()]
     version = case.versions.order_by("-version_no").first()
-    review = case.reviews.select_related("reviewer").order_by("-id").first()
     return {"id": case.id, "project_id": case.project_id, "code": case.code, "title": case.title, "kind": case.kind,
             "status": case.status, "current_version": case.current_version,
             "priority": case.priority, "tags": case.tags or [], "origin": case.origin,
@@ -83,8 +76,6 @@ def trace_for_testcase(case) -> dict:
             "steps": version.steps if version else [],
             "test_data": version.test_data if version else {},
             "version_source": version.source if version else "",
-            "last_review": {"action": review.action, "note": review.note,
-                            "reviewer": review.reviewer.get_username() if review.reviewer else ""} if review else None,
             "requirements": reqs, "defects": defects, "code_artifacts": codes}
 
 def trace_for_defect(defect) -> dict:
@@ -98,16 +89,7 @@ def trace_for_defect(defect) -> dict:
             c = link.testcase
             cases.append({"id": c.id, "code": c.code, "title": c.title,
                           "testcase_version": link.testcase_version})
-    failures = []
-    for link in defect.case_links.filter(execution_result__isnull=False).select_related(
-            "execution_result__run__plan").order_by("-execution_result_id")[:30]:
-        result = link.execution_result
-        failures.append({"result_id": result.pk, "testcase_version": result.testcase_version,
-                         "code_version": result.code_version, "plan_id": result.run.plan_id,
-                         "replayable": bool(result.run.plan.snapshot.get("cases")),
-                         "flow":next(iter((result.evidence.get("flows") or {}).values()), None),
-                         "output": str(result.evidence.get("output", ""))[-2500:]})
-    return {"id": defect.id, "project_id": defect.project_id, "failures": failures, "code": defect.code, "title": defect.title, "status": defect.status,
+    return {"id": defect.id, "project_id": defect.project_id, "code": defect.code, "title": defect.title, "status": defect.status,
             "severity": defect.severity, "assignee_id": defect.assignee_id,
             "reporter_id": defect.reporter_id, "current_version": defect.current_version,
             "requirements": reqs, "testcases": cases}

@@ -67,8 +67,6 @@ def _wire_cache_invalidation() -> None:
     from django.apps import apps as django_apps
     targets = [("testcases", "TestCase"), ("executions", "ExecutionResult"),
                ("defects", "Defect"), ("requirements_mgmt", "Requirement"),
-               ("requirements_mgmt", "BehaviorReview"),
-               ("requirements_mgmt", "FlowStudy"), ("requirements_mgmt", "FlowCampaign"),
                ("traceability", "RequirementCaseLink"),
                ("traceability", "CaseDefectLink"),
                ("traceability", "RequirementDefectLink"),

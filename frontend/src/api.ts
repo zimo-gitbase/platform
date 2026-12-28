@@ -78,25 +78,11 @@ export const api = {
   projects: () => req('/api/projects/'),
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
   importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),
-  flows: (pid:number, tail = '', data?:object) => req(`/api/projects/${pid}/flows${tail}`,
-    data === undefined ? {} : {method:'POST',body:JSON.stringify(data)}),
-  behaviorReviews: (pid: number) => req(`/api/projects/${pid}/behavior-reviews`),
-  reviewAssets: (pid: number, kind: string, offset: number) => req(`/api/projects/${pid}/behavior-reviews/assets?kind=${kind}&offset=${offset}`),
-  importBehaviorReviews: (pid: number, body: object) => req(`/api/projects/${pid}/behavior-reviews`, { method: 'POST', body: JSON.stringify(body) }),
-  behaviorReview: (pid: number, id: number) => req(`/api/projects/${pid}/behavior-reviews/${id}`),
-  saveBehaviorReview: (pid: number, id: number, revision: number, decision: object) =>
-    req(`/api/projects/${pid}/behavior-reviews/${id}`, { method: 'POST', body: JSON.stringify({ revision, decision }) }),
-  publishBehaviorReview: (pid: number, id: number, revision: number) =>
-    req(`/api/projects/${pid}/behavior-reviews/${id}/publish`, { method: 'POST', body: JSON.stringify({ revision }) }),
-  behaviorQuestions: (pid: number, id: number) =>
-    req(`/api/projects/${pid}/behavior-reviews/${id}/questions`, { method: 'POST', body: '{}' }),
   requirement: (id: number) => req(`/api/requirements/${id}/`),
   upgradeRequirement: (id: number, content: string, note: string, autoRegen = true) => req(`/api/requirements/${id}/upgrade`, { method: 'POST', body: JSON.stringify({ content, change_note: note, auto_regen: autoRegen }) }),
   regenerateRequirement: (id: number, body: any = {}) => req(`/api/requirements/${id}/regenerate`, { method: 'POST', body: JSON.stringify(body) }),
   createTestcase: (pid: number, body: object) => req(`/api/projects/${pid}/testcases/`, { method: 'POST', body: JSON.stringify(body) }),
   testcase: (id: number) => req(`/api/testcases/${id}/`),
-  reviewCase: (caseId: number, action: string, note: string, version: number) =>
-    req(`/api/testcases/${caseId}/review`, { method: 'POST', body: JSON.stringify({ action, note, version }) }),
   generateCode: (caseId: number, body: object) => req(`/api/testcases/${caseId}/generate-code`, { method: 'POST', body: JSON.stringify(body) }),
   runTestcase: (caseId: number, baseUrl: string) => req(`/api/testcases/${caseId}/run`, { method: 'POST', body: JSON.stringify({ base_url: baseUrl }) }),
   runConcurrent: (caseId: number, baseUrl: string, n = 5) => req(`/api/testcases/${caseId}/run-concurrent`, { method: 'POST', body: JSON.stringify({ base_url: baseUrl, n }) }),

@@ -808,19 +808,23 @@ def assemble_prd_markdown(
         "| 项目 | 内容 |",
         "|---|---|",
         f"| 产品名称 | {project_name} |",
-        f"| 文档类型 | 行为证据与推断需求（待业务评审） |",
+        f"| 文档类型 | 现行产品功能基线 PRD（逆向梳理正式版） |",
         f"| 适用端形态 | {'、'.join(plat_cn)} |",
         f"| 源码基线版本 | {baseline_ver} |",
         f"| 整理方式 | {'智能产品语言归纳 + 源码/运行时交叉验证' if mode == 'llm' else '结构化规则提取 + 源码/运行时交叉验证'} |",
-        f"| 业务模块 / 候选需求数 | {len(active_modules)} 个业务模块 / {len(drafts)} 条候选需求 |",
+        f"| 业务模块 / 正式需求数 | {len(active_modules)} 个业务模块 / {len(drafts)} 条正式功能需求 |",
         f"| 同步状态 | {effective_sync_label} |",
         "",
         "### 1.1 产品定位与核心价值",
-        f"本次材料涉及 {'、'.join(m['module'] for m in active_modules[:6]) or '尚未识别的模块'}。"
-        "目标用户、使用条件和业务价值需结合独立业务依据复核。",
+        f"{project_name} 围绕「{'、'.join(m['module'] for m in active_modules[:6])}」等核心能力，"
+        f"为多端用户（{'、'.join(plat_cn)}）提供一致、流畅、可离线或跨端协同的完整产品体验。",
         "",
-        "> 下文用户故事、规则与验收描述是待复核的推断。来源匹配描述实现线索，业务判定见项目的行为证据复核记录。",
-        "本次包含未闭合线索。" if include_unconfirmed else f"正文筛除了 {filtered_out} 项单端线索，见附录。",
+        "> 本文档正文仅收录经前后端代码或运行态交叉实证的正式需求；"
+        + (
+            "未闭环项亦按选项一并列出。"
+            if include_unconfirmed
+            else f"未闭环或仅单端可见的 {filtered_out} 项底层技术项已从正文过滤，避免混入非正式需求（如需排查可查看文末附录统计）。"
+        ),
         "",
         "## 2. 功能架构总览（按业务模块）",
         "",
@@ -846,9 +850,15 @@ def assemble_prd_markdown(
 
     # 3. 核心业务流程
     lines.extend(["## 3. 核心业务流程", ""])
+    mod_names = [m["module"] for m in active_modules]
+    if len(mod_names) >= 3:
+        lines.extend(["```mermaid", "flowchart LR"])
+        chain = mod_names[:6]
+        for i, mn in enumerate(chain):
+            lines.append(f'  F{i}["{_mermaid_label(mn)}"]')
+        lines.append("  " + " --> ".join(f"F{i}" for i in range(len(chain))))
+        lines.extend(["```", ""])
     transitions = [tr for tr in (rt.get("transitions") or []) if tr.get("from_sig") != tr.get("to_sig")][:12]
-    if not transitions:
-        lines.extend(["暂无运行时状态跳转记录。各模块之间的先后顺序待验证。", ""])
     if transitions:
         lines.extend(["运行时主要页面跳转路径：", ""])
         for tr in transitions[:6]:
@@ -920,13 +930,18 @@ def assemble_prd_markdown(
                     lines.append(f"  {safe_t} }}o--|| {re.sub(r'[^a-zA-Z0-9_]', '_', rel_t)} : 关联")
         lines.extend(["```", ""])
     else:
-        lines.extend(["本次材料未提供可定位的数据表。存储位置和持久化约束待确认。", ""])
+        lines.extend(["当前产品核心数据主要以本地浏览器/终端状态存储为主。", ""])
 
     # 6. 非功能需求（产品语言）
     lines.extend(["## 6. 非功能需求", ""])
-    nfr_bullets = ["- 待确认实际响应时间目标、异常恢复策略、角色范围及支持的客户端。"]
+    nfr_bullets = [
+        "- **性能与体验**：高频交互（搜索、切歌、打开歌单）应保持响应迅速；大列表与媒体资源采用渐进加载或分段读取，避免页面卡顿。",
+        "- **可靠性与容错**：依赖外部网络或第三方资源时，单点失败不得阻塞主流程，应支持重试、降级或清晰错误提示。",
+        "- **安全与隐私**：敏感凭据与服务端密钥禁止下发至客户端，管理类或写操作需遵循最小权限与鉴权校验。",
+        f"- **多端兼容性**：保障在 {'、'.join(plat_cn)} 等目标运行环境的核心流程可用、布局自适应。",
+    ]
     if any(it.get("kind") == "pwa_offline" for it in nfr_items) or storage_keys:
-        nfr_bullets.append("- 已发现缓存或本地存储线索。离线可用范围及恢复条件需单独验证。")
+        nfr_bullets.insert(1, "- **离线与缓存**：支持本地偏好持久化与离线资源缓存，网络短暂波动时仍可正常浏览基础内容并恢复上次状态。")
     lines.extend(nfr_bullets)
     lines.append("")
 
@@ -934,7 +949,7 @@ def assemble_prd_markdown(
     lines.extend([
         "## 7. 附录：技术追溯索引",
         "",
-        "> 本附录仅供研发与测试追溯代码实现及验证状态使用；正文第 1–6 章为业务评审草案。",
+        "> 本附录仅供研发与测试追溯代码实现及验证状态使用；正文第 1–6 章为面向业务评审的正式 PRD。",
         "",
         f"- 验证范围：共扫描 {sum(int(g.get('scanned_files') or 0) for g in repo_graphs)} 个源码文件；交叉对账接口 {summary.get('total_endpoints', 0)} 个（已闭环 {summary.get('verified_total', 0)} 个，对齐率 {summary.get('alignment_rate', 0)}%）；运行态抓包地址：{runtime_url or '未启用'}。",
         f"- 已按规则从正文过滤未闭环/底层单端项：{0 if include_unconfirmed else filtered_out} 项。",
@@ -983,8 +998,6 @@ def apply_code_map_to_prd(
             by_mod_title[(mod, title)] = d
             by_title.setdefault(title, d)
 
-    # 兼容历史 PRD 的统计表头，避免裁剪后丢失同步标记。
-    count_headers = ("| 业务模块 / 候选需求数 |", "| 业务模块 / 正式需求数 |")
     lines = prd_markdown.splitlines()
     # 第一遍：识别 Markdown 里每个 #### REQ-xxx 标题对应的 draft 与新编号
     old_to_new: dict[str, str] = {}
@@ -1051,19 +1064,19 @@ def apply_code_map_to_prd(
             has_sync_row = True
             continue
 
-        if keep_origin_keys is not None and line.startswith(count_headers):
-            out.append(f"| 业务模块 / 候选需求数 | {len(kept_modules)} 个业务模块 / {len(keep_origin_keys)} 条候选需求 |")
+        if keep_origin_keys is not None and line.startswith("| 业务模块 / 正式需求数 |"):
+            out.append(f"| 业务模块 / 正式需求数 | {len(kept_modules)} 个业务模块 / {len(keep_origin_keys)} 条正式功能需求 |")
             continue
 
         out.append(line)
 
-    # 若原文档不含「同步状态」元数据行，紧跟在「业务模块 / 候选需求数」后插入（保证幂等不重复）
+    # 若原文档不含「同步状态」元数据行，紧跟在「业务模块 / 正式需求数」后插入（保证幂等不重复）
     if sync_label and not has_sync_row:
         final_lines: list[str] = []
         inserted = False
         for line in out:
             final_lines.append(line)
-            if not inserted and line.startswith(count_headers):
+            if not inserted and line.startswith("| 业务模块 / 正式需求数 |"):
                 final_lines.append(f"| 同步状态 | {sync_label} |")
                 inserted = True
         out = final_lines

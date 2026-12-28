@@ -1,7 +1,6 @@
 <template>
   <div v-if="r">
     <PageHeader :title="r.code + ' · ' + r.title" :crumb="t('req.crumb', { key: r.project_key || '' })" back="/">
-      <el-button :loading="reviewBusy" @click="openReview">从本版证据复核</el-button>
       <el-tag size="large" :type="statusType(r.status)">{{ statusLabel(r.status) }}</el-tag>
       <span class="chip">{{ t('req.currentVersion', { v: r.current_version }) }}</span>
     </PageHeader>
@@ -82,12 +81,6 @@
                   <span class="dim ttime">{{ v.change_note || t('req.noChangeNote') }}</span>
                 </div>
                 <pre class="tcontent">{{ v.content }}</pre>
-                <p v-for="review in v.reviews" :key="review.id">
-                  <router-link :to="{path:'/behavior-review/' + r.project_id, query:{point:review.id}}">
-                    {{ review.published ? '查看验收依据' : '继续复核' }} · {{ review.title }}
-                  </router-link>
-                </p>
-                <details v-if="v.acceptance_criteria"><summary>验收记录</summary><pre class="tcontent">{{ v.acceptance_criteria }}</pre></details>
               </div>
             </div>
           </div>
@@ -123,8 +116,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
@@ -137,15 +129,6 @@ const r = ref<any>(null); const content = ref(''); const note = ref('')
 const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref(''); const genMsg = ref('')
 const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const regenBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
-const router = useRouter()
-const reviewBusy = ref(false)
-async function openReview() {
-  reviewBusy.value = true
-  try {
-    const res = await api.importBehaviorReviews(r.value.project_id, { requirement_id: r.value.id, version: r.value.current_version })
-    await router.push({ path: '/behavior-review/' + r.value.project_id, query: { point: res.ids[0] } })
-  } catch (e: any) { ElMessage.error(e.message) } finally { reviewBusy.value = false }
-}
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
 async function createCase() {
   if (!caseTitle.value.trim()) { caseMsg.value = '先填一个用例标题'; return }

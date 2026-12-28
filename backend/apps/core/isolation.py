@@ -28,8 +28,8 @@ def _resolve_project_id(kw: dict) -> int | None:
         from apps.defects.models import Defect
         return Defect.objects.filter(id=kw["defect_id"]).values_list("project_id", flat=True).first()
     if kw.get("artifact_id"):
-        from apps.codegen.models import TestCodeArtifact
-        return TestCodeArtifact.objects.filter(id=kw["artifact_id"]).values_list(
+        from apps.codegen.models import CodeArtifact
+        return CodeArtifact.objects.filter(id=kw["artifact_id"]).values_list(
             "testcase__project_id", flat=True).first()
     if kw.get("result_id"):
         from apps.executions.models import ExecutionResult

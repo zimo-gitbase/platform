@@ -19,12 +19,8 @@ def fingerprint(project_id: int, testcase_id: int, title: str) -> str:
 @transaction.atomic
 def create_defect_from_failure(*, project, testcase, execution_result, title: str,
                                description: str = "", user=None):
-    title = title[:300]
     fp = fingerprint(project.id, testcase.id, title)
-    from apps.projects.models import Project
-    Project.objects.select_for_update().get(pk=project.pk)
-    case_version = execution_result.testcase_version if execution_result else testcase.current_version
-    existing = Defect.objects.filter(project=project, title=title, case_links__testcase=testcase).exclude(
+    existing = Defect.objects.filter(project=project, title=title).exclude(
         status__in=["closed", "verified"]).first()
     if existing is not None:
         defect, created = existing, False
@@ -36,18 +32,16 @@ def create_defect_from_failure(*, project, testcase, execution_result, title: st
                                        current_version=1, source="execution")
         DefectVersion.objects.create(defect=defect, version_no=1,
                                      description=description or title,
-                                     reproduce_steps=[f"执行用例 {testcase.code} v{case_version}",
+                                     reproduce_steps=[f"执行用例 {testcase.code} v{testcase.current_version}",
                                                       "查看执行证据", "实际结果与预期不符"],
                                      status_snapshot="new", created_by=user)
         created = True
     from apps.traceability.models import CaseDefectLink, RequirementDefectLink
-    CaseDefectLink.objects.get_or_create(testcase=testcase, defect=defect, execution_result=execution_result,
-                                         defaults={"testcase_version": case_version})
-    if execution_result:
-        refs = {r["code"]: r["version"] for r in execution_result.requirement_refs if "code" in r and "version" in r}
-    else:
-        refs = dict(testcase.requirement_links.filter(testcase_version=case_version).values_list("requirement__code", "requirement_version"))
-    for req in project.requirements.filter(code__in=refs):
+    CaseDefectLink.objects.get_or_create(testcase=testcase, defect=defect,
+                                         defaults={"testcase_version": testcase.current_version,
+                                                   "execution_result": execution_result})
+    for link in testcase.requirement_links.select_related("requirement").all():
         RequirementDefectLink.objects.get_or_create(
-            requirement=req, requirement_version=refs[req.code], defect=defect, defaults={"via_testcase": testcase})
+            requirement=link.requirement, defect=defect,
+            defaults={"requirement_version": link.requirement_version, "via_testcase": testcase})
     return defect, created, fp

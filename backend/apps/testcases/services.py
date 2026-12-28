@@ -13,7 +13,7 @@ def create_testcase(project, title: str, kind: str = "api", user=None, steps=Non
                     preconditions: str = "", requirement=None, iteration=None,
                     priority: str | None = None, tags: list | None = None,
                     subject: str = "", origin: str = "manual", status: str = "active",
-                    module: str = "", test_data: dict | None = None) -> TestCase:
+                    module: str = "") -> TestCase:
     from apps.core.module_views import normalize_module
     from .standard import normalize_case
     norm = normalize_case(title, kind, steps=steps, preconditions=preconditions,
@@ -28,7 +28,7 @@ def create_testcase(project, title: str, kind: str = "api", user=None, steps=Non
                                    origin=origin if origin in ("manual", "discovery", "rule", "llm") else "manual")
     TestCaseVersion.objects.create(testcase=case, version_no=1,
                                    preconditions=norm["preconditions"],
-                                   steps=norm["steps"], source="manual", created_by=user, test_data=test_data or {})
+                                   steps=norm["steps"], source="manual", created_by=user)
     if requirement is not None:
         from apps.traceability.models import RequirementCaseLink
         RequirementCaseLink.objects.create(requirement=requirement,

@@ -1,37 +1,16 @@
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
-from apps.core.api import ok, fail, parse_body, current_operator, can_write_project
+from apps.core.api import ok, fail, parse_body, current_operator
 from apps.projects.models import Project
 from apps.testcases.models import TestCase
 from .models import TestPlan, ExecutionRun, ExecutionResult
 from . import services
 
-
-def _check_execution(request, project, data, isolated, journey=False):
-    # Preserve the existing single-user development mode for legacy cases.
-    if (isolated or journey or request.user.is_authenticated) and not can_write_project(current_operator(request), project):
-        return fail("无项目执行权限", status=403)
-    if journey:
-        target = data.get("base_url") or "lab://observed"
-        if not isinstance(target,str) or target not in services.checks.TARGETS:
-            return fail("请选择探索时的隔离版本或修正版")
-        data["base_url"] = target
-    elif isolated:
-        from apps.flow_lab.order_fixture import BUILDS
-        target = data.get("base_url") or "order://reference"
-        if target not in ["order://" + build for build in BUILDS]:
-            return fail("请选择内置隔离订单版本")
-        data["base_url"] = target
-
 @csrf_exempt
 def run_testcase_view(request, case_id: int):
     """执行一条用例的当前代码版本；失败自动建 BUG 并挂钩（免审批）。"""
-    if request.method != "POST":
-        return fail("仅支持 POST", status=405)
     case = get_object_or_404(TestCase, id=case_id)
     data = parse_body(request)
-    if not isinstance(data, dict) or not isinstance(data.get("base_url", ""), str):
-        return fail("请输入有效的执行参数")
     platforms = [t.split(":", 1)[1] for t in (case.tags or []) if t.startswith("platform:")]
     unsupported = [p for p in platforms if p not in ("web", "api")]
     if unsupported:
@@ -44,44 +23,100 @@ def run_testcase_view(request, case_id: int):
     artifact = case.code_artifacts.first()
     if artifact is None:
         return fail("该用例尚未生成代码，请先一键生成代码", status=409)
-    from .plans import pending_review
-    if pending_review(case):
-        return fail(pending_review(case), status=409)
-    current = artifact.versions.filter(version_no=artifact.current_version).first()
-    if not current or current.based_on_testcase_version != case.current_version:
-        return fail("代码与当前用例版本不一致，请重新生成代码", status=409)
-    from .reviewed_replay import binding, run_bound
-    case_version = case.versions.filter(version_no=case.current_version).first()
-    bound = binding(case, case_version, current.content)
-    error = _check_execution(request, case.project, data, bool(bound and bound.mode == "flow"),
-                             bool(bound and bound.mode == "journey"))
-    if error is not None:
-        return error
+    current = artifact.versions.get(version_no=artifact.current_version)
     operator = current_operator(request)
     plan, _ = TestPlan.objects.get_or_create(project=case.project, name="即时执行",
                                              defaults={"snapshot": {}})
-    from .flaky import execution_scope, flaky_versions
+    from .flaky import flaky_case_ids
     from apps.core.tracing import trace_span
-    scope = execution_scope(data.get("base_url", ""))
-    is_flaky = (case.id, case.current_version, artifact.current_version) in flaky_versions(case.project, scope)
+    is_flaky = case.id in flaky_case_ids(case.project)  # 以本次执行之前的历史判定
     run = ExecutionRun.objects.create(plan=plan, status="running",
                                       environment=data.get("environment", "test"))
+    with trace_span("execution.run", {"case_id": case.id, "project_id": case.project_id}):
+        outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
+    req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
+                for l in case.requirement_links.select_related("requirement").all()]
+    from . import attribution as attribution_mod
+    attribution = None
+    if not outcome.get("passed") and not outcome.get("skipped"):
+        attribution = attribution_mod.classify(outcome)
+    evidence = services.evidence_of(outcome)
+    result = ExecutionResult.objects.create(
+        run=run, testcase=case, testcase_version=case.current_version,
+        code_version=artifact.current_version, requirement_refs=req_refs,
+        status="skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed"),
+        evidence=evidence, attribution=attribution or {})
+
+    # 日志断言执行：证据里出现指定模式（默认视为不该出现），失败改判 product 类
     try:
-        with trace_span("execution.run", {"case_id": case.id, "project_id": case.project_id}):
-            target = data.get("base_url", "")
-            outcome = run_bound(case, bound, current.content, artifact.language, target,
-                                lambda: services.run_artifact_code(artifact, current.content, base_url=target))
-        from .plans import requirement_refs
-        req_refs = requirement_refs(case, case.current_version)
-        from .evaluation import record_result
-        result = record_result(run=run, case=case, case_version=case.current_version,
-                               code_version=artifact.current_version, refs=req_refs, scope=scope,
-                               outcome=outcome, log=data.get("log"), loaded_version=case_version)
-        attribution = result.attribution
-    except Exception:
-        run.status = "error"
-        run.save(update_fields=["status"])
-        raise
+        version = case.versions.filter(version_no=case.current_version).first()
+        log_spec = (version.test_data or {}).get("log_checks") if version else None
+        if not log_spec and isinstance(data.get("log"), dict):
+            log_spec = [data["log"]]
+        if log_spec:
+            from .logcheck import check_log
+            checks = []
+            for spec in log_spec if isinstance(log_spec, list) else [log_spec]:
+                if not isinstance(spec, dict) or not spec.get("path"):
+                    continue
+                try:
+                    res = check_log(spec["path"], spec.get("patterns") or [])
+                except ValueError as exc:
+                    checks.append({"path": spec.get("path"), "error": str(exc)})
+                    continue
+                bad = [r for r in res["results"] if r.get("count")]
+                checks.append({"path": spec["path"], "matched": sum(r.get("count", 0) for r in res["results"]),
+                               "expect": spec.get("expect", "absent"),
+                               "passed": (not bad) if spec.get("expect", "absent") == "absent" else bool(bad),
+                               "hits": [h for r in res["results"] for h in r.get("hits", [])][:5]})
+            if checks:
+                evidence = dict(result.evidence or {})
+                evidence["log_checks"] = checks
+                result.evidence = evidence
+                failed_logs = [c for c in checks if c.get("passed") is False]
+                if failed_logs and result.status == "passed":
+                    result.status = "failed"
+                    result.attribution = {"category": "product", "confidence": 0.8,
+                                          "reason": f"{len(failed_logs)} 条日志断言未通过",
+                                          "action": "检查日志中的异常/错误关键字，定位对应代码路径"}
+                result.save(update_fields=["evidence", "status", "attribution"])
+    except Exception as exc:
+        evidence = dict(result.evidence or {})
+        evidence["log_check_error"] = str(exc)[:300]
+        result.evidence = evidence
+        result.save(update_fields=["evidence"])
+
+    # 数据断言执行：只读 SELECT，失败则把结果改判为 data 类失败
+    try:
+        from apps.executions.dbcheck import run_checks
+        version = case.versions.filter(version_no=case.current_version).first()
+        checks = ((version.test_data or {}).get("data_checks") if version else None) or []
+        runnable = [c for c in checks if isinstance(c, dict) and c.get("sql")]
+        from apps.executions.dbcheck import dsn_for
+        if runnable and not dsn_for(case.project):
+            evidence = dict(result.evidence or {})
+            evidence["data_check_error"] = "未配置被测数据库（项目 db_url 或知识库 db_path），已跳过数据断言；" \
+                                          "这是环境配置问题，不记为用例失败"
+            result.evidence = evidence
+            result.save(update_fields=["evidence"])
+            runnable = []
+        if runnable:
+            results = run_checks(case.project, runnable)
+            evidence = dict(result.evidence or {})
+            evidence["data_checks"] = results
+            result.evidence = evidence
+            failed_checks = [c for c in results if not c.get("passed")]
+            if failed_checks and result.status == "passed":
+                result.status = "failed"
+                result.attribution = {"category": "data", "confidence": 0.85,
+                                      "reason": f"{len(failed_checks)} 条数据断言未通过",
+                                      "action": "检查写入/事务/幂等逻辑，修复后重跑"}
+            result.save(update_fields=["evidence", "status", "attribution"])
+    except Exception as exc:
+        evidence = dict(result.evidence or {})
+        evidence["data_check_error"] = str(exc)[:300]
+        result.evidence = evidence
+        result.save(update_fields=["evidence"])
     run.status = "finished"
     run.save(update_fields=["status"])
     data_checks = (result.evidence or {}).get("data_checks") or []
@@ -91,10 +126,6 @@ def run_testcase_view(request, case_id: int):
                "requirement_refs": req_refs, "auto_provisioned": bool(outcome.get("auto_provisioned")),
                "data_checks": [{"table": c.get("table"), "passed": c.get("passed"),
                                 "row_count": c.get("row_count"), "error": c.get("error")} for c in data_checks]}
-    if result.evidence.get("flows"):
-        payload["flow"] = next(iter(result.evidence["flows"].values()))
-    if result.status == "skipped":
-        payload["reason"] = result.evidence["output"][:500]
     if result.status == "failed" and is_flaky:
         payload["flaky_note"] = "该用例历史结果存在翻转（flaky），本次失败已隔离：不自动建 BUG，结果照实记录"
     env_failure = bool(attribution and attribution.get("category") == "environment")
@@ -106,7 +137,7 @@ def run_testcase_view(request, case_id: int):
         defect, created, fp = create_defect_from_failure(
             project=case.project, testcase=case, execution_result=result,
             title=f"用例 {case.code}《{case.title}》执行失败",
-            description=result.evidence["output"][:2000], user=operator)
+            description=outcome["output"][:2000], user=operator)
         payload["defect"] = {"id": defect.id, "code": defect.code, "created": created, "fingerprint": fp}
     return ok(payload)
 
@@ -444,9 +475,7 @@ def create_plan_view(request, project_id: int):
         rows = [{"id": pl.id, "name": pl.name, "snapshot": pl.snapshot, **plan_schedule_dict(pl)}
                 for pl in project.test_plans.all().order_by("-id")]
         return ok({"plans": rows})
-    if request.method != "POST":
-        return fail("仅支持 POST", status=405)
-    if not isinstance(data, dict) or not data.get("name") or not data.get("testcase_ids"):
+    if not data.get("name") or not data.get("testcase_ids"):
         return fail("name 与 testcase_ids 必填")
     ids = data["testcase_ids"]
     if not isinstance(ids, list):
@@ -456,17 +485,7 @@ def create_plan_view(request, project_id: int):
     except (TypeError, ValueError):
         return fail("testcase_ids 必须全部是整数", status=400)
     from .plans import create_plan
-    # A manually rebuilt plan needs the same target picker and permissions as its source.
-    paths = dict(project.behavior_reviews.filter(
-        testcase_id__in=ids, study__adapter__in=services.journeys.ADAPTERS,
-        study__project=project, published_at__isnull=False
-    ).values_list("testcase_id", "study_id"))
-    if paths and (set(paths) != set(ids) or len(set(paths.values())) != 1):
-        return fail("路径重放需要同一组探索的隔离环境，请将其他用例另建计划")
-    try:
-        plan = create_plan(project, data["name"], ids, journey=next(iter(paths.values()), None))
-    except ValueError as exc:
-        return fail(str(exc))
+    plan = create_plan(project, data["name"], ids)
     return ok({"plan_id": plan.id, "snapshot": plan.snapshot}, status=201)
 
 MATRIX_BROWSERS = {"chromium", "firefox", "webkit"}
@@ -475,17 +494,8 @@ MATRIX_DEVICES = {"iPhone 14", "iPhone 15", "Pixel 7", "Pixel 8", "iPad Pro 11"}
 
 @csrf_exempt
 def run_plan_view(request, plan_id: int):
-    if request.method != "POST":
-        return fail("仅支持 POST", status=405)
-    plan = get_object_or_404(TestPlan.objects.select_related("project"), id=plan_id)
+    plan = get_object_or_404(TestPlan, id=plan_id)
     data = parse_body(request)
-    if not isinstance(data, dict) or not isinstance(data.get("base_url", ""), str):
-        return fail("请输入有效的执行参数")
-    if not plan.snapshot.get("cases"):
-        return fail("计划中没有可复跑的快照，请先创建计划", status=409)
-    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"), plan.snapshot.get("journey"))
-    if error is not None:
-        return error
     browsers = [b for b in (data.get("browsers") or []) if b in MATRIX_BROWSERS]
     devices = [d for d in (data.get("devices") or []) if d in MATRIX_DEVICES]
     matrix = {"browsers": browsers, "devices": devices} if (browsers or devices) else None
@@ -495,15 +505,8 @@ def run_plan_view(request, plan_id: int):
     return ok(summary)
 @csrf_exempt
 def set_plan_schedule_view(request, plan_id: int):
-    if request.method != "POST":
-        return fail("仅支持 POST", status=405)
     plan = get_object_or_404(TestPlan, id=plan_id)
     data = parse_body(request)
-    if not isinstance(data,dict):
-        return fail("请输入有效的执行参数")
-    error = _check_execution(request, plan.project, data, plan.snapshot.get("flow_study"), plan.snapshot.get("journey"))
-    if error is not None:
-        return error
     from .plans import compute_next_run, plan_schedule_dict
     plan.schedule_enabled = bool(data.get("enabled"))
     plan.schedule_type = data.get("type") or plan.schedule_type
