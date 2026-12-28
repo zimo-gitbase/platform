@@ -84,7 +84,7 @@
           <div class="m-checks">
             <el-checkbox v-model="runForm.probe_auth">执行安全只读未登录鉴权探针（仅 GET 非破坏性端点）</el-checkbox>
             <el-checkbox v-model="runForm.use_llm">允许把标题、候选正文摘要及证据编号发送给配置的模型，首批最多 8 条，仅生成待复核问题</el-checkbox>
-            <el-checkbox v-model="runForm.use_semantic_llm" data-testid="mining-semantic-consent">启用模型业务语义推断（将脱敏事实类型、字段符号、条件与结果摘要发送至已配置模型；不发送原始源码或运行数据，结果仅供复核）</el-checkbox>
+            <el-checkbox v-model="runForm.use_semantic_llm" data-testid="mining-semantic-consent">启用模型业务语义推断（将筛选后的事实类型、字段符号、条件类型、状态码和匿名动作/状态变化摘要发送至已配置模型；不发送源码原文或实际请求/响应值，结果仅供复核）</el-checkbox>
             <el-checkbox v-model="runForm.include_unconfirmed">包含单源线索、条件分支与差异项</el-checkbox>
             <el-checkbox v-model="runForm.force_refresh_repos">强制重新浅克隆 GitHub 缓存</el-checkbox>
           </div>
