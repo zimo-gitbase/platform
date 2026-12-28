@@ -54,6 +54,10 @@ def _validated_flow(data):
             return False
     try:
         if journey:
+            if adapter == journeys.recovery.ADAPTER:
+                from apps.flow_lab.recovery.driver import valid_evidence
+                if not valid_evidence(data["scenario"], steps, checks.TARGETS[data["build"]]):
+                    return False
             if adapter == journeys.tickets.ADAPTER:
                 from apps.flow_lab.crossmodule.evidence import validate_run
                 validate_run(steps, data["scenario"], checks.TARGETS[data["build"]])
