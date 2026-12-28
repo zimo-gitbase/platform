@@ -223,6 +223,13 @@ def build_index(graphs, runtime, drafts, report, run_id):
                     # The same branch line can serve two methods or paths.
                     add("源码分支", "", describe(rule), graph=g, row={**row, **rule}, op=op,
                         token=[token, rule], meta={"rule": dict(rule)})
+                for service in row.get("service_facts", []):
+                    add("服务源码观察", "", service.get("detail", ""), graph=g,
+                        row=service, op=op, token=[token, service],
+                        meta={"service_kind": service.get("kind"), "condition": service.get("condition"),
+                              "service_chain": service.get("call_chain", []), "execution_state": "unknown"})
+                for gap in row.get("service_gaps", []):
+                    gaps.append(f"{method} {route} · {gap}")
         for test in g.get("tests", []):
             add("测试定义", "", test["name"], graph=g, row=test, token=test["name"])
         for file in g.get("files", []):

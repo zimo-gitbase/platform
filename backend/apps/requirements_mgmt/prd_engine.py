@@ -361,6 +361,62 @@ def _rule_drafts(endpoint, base, roots):
                    "content":content, "acceptance_criteria":checks}
 
 
+def _service_drafts(endpoint, base, roots):
+    """Preserve bounded interprocedural evidence as review leads, not acceptance results."""
+    groups = defaultdict(dict)
+    for impl in endpoint.get("implementations", []):
+        for fact in impl.get("service_facts", []):
+            kind = fact.get("kind")
+            if kind not in ("service_persistence", "service_calculation", "service_raise", "service_return"):
+                continue
+            if kind == "service_return" and not fact.get("condition"):
+                continue
+            fp, line, fn = fact.get("file_path"), fact.get("line_number"), fact.get("function")
+            if not fp or type(line) is not int or not fn:
+                continue
+            method, sid = impl.get("method", "ANY"), impl.get("source_id")
+            key = (method, sid, impl.get("repo_role"), fp, fn)
+            groups[key][(line, fact.get("kind"), fact.get("condition", ""), fact.get("detail", ""))] = fact
+    for (method, sid, role, fp, fn), group in groups.items():
+        role = role or "backend"
+        rows = sorted(group.values(), key=lambda f: (f["line_number"], f.get("kind", ""), f.get("detail", "")))
+        observations, evidences, keys = [], [], set()
+        def anchor(file, line, detail):
+            key = (file, line)
+            if file and type(line) is int and line > 0 and key not in keys:
+                keys.add(key)
+                evidences.append({"source_type":"code_ast", "source_id":sid, "repo_role":role,
+                                  "source_ref":f"{file}:{line}", "file_path":file, "line_number":line,
+                                  "snippet":str(detail)[:350], "confidence":"low",
+                                  "content_hash":_safe_hash_file_line(roots,sid or role,file,line)})
+        lines = []
+        for fact in rows:
+            line = fact["line_number"]
+            condition = fact.get("condition") or "未独立证明前置条件"
+            detail = fact.get("detail", "")
+            lines.append(f"- {fp}:{line} · 条件：{condition} · {detail}")
+            anchor(fp,line,detail)
+            for hop in fact.get("call_chain", []):
+                for side in ("caller", "callee"):
+                    loc = hop.get(side) or {}
+                    anchor(loc.get("file_path"), loc.get("line_number"), f"静态调用链 · {side}")
+            observations.append({"kind":"service_source", "detail":detail, "condition":condition,
+                                 "method":method, "path":endpoint["path"], "source_id":sid,
+                                 "repo_role":role, "file_path":fp, "line_number":line,
+                                 "execution_state":"unknown"})
+        title = f"技术线索 · 服务行为 {fn} · {method} {endpoint['path']}"
+        question = "确认该调用链的适用输入、角色、业务条件与预期数据/响应结果。"
+        yield {**base, "origin_key":_origin_key(base["module"],"service",
+                    f"{method}|{endpoint['path']}|{sid}|{fp}|{fn}"),
+               "title":title[:280], "summary":f"{fn} 的静态服务行为",
+               "user_story":title, "content":"**静态可能的业务处理路径（未执行）**\n" + "\n".join(lines),
+               "acceptance_criteria":"在隔离环境中验证明确输入与条件成立/不成立的对照结果；另行观察持久化、计算及异常，不以静态调用证明写入或成功。",
+               "semantic_kind":"technical_lead", "intent_status":"unconfirmed", "confidence":"low",
+               "cross_status":"backend_only" if method != "ANY" else "incomplete",
+               "observations":observations, "evidences":evidences, "open_questions":[question],
+               "methods":[method], "non_goals":"不声称服务调用实际执行、数据已写入或业务规则已通过。"}
+
+
 def synthesize_requirements(
     modules: list[dict[str, Any]],
     repo_graphs: list[dict[str, Any]],
@@ -425,7 +481,9 @@ def synthesize_requirements(
                 "target_ref": ep["path"], "methods": methods,
             })
             if include_unconfirmed:
-                drafts.extend(_rule_drafts(ep, drafts[-1], root_map))
+                endpoint_base = drafts[-1]
+                drafts.extend(_rule_drafts(ep, endpoint_base, root_map))
+                drafts.extend(_service_drafts(ep, endpoint_base, root_map))
 
         # 仅在前端实际引用该数据表且尚未被同名 /rest/v1/<table> 覆盖时补充数据实体需求
         covered_tbls = {_endpoint_slug(e["path"]) for e in http_eps if str(e.get("path", "")).startswith("/rest/v1/")}

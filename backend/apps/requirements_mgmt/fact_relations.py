@@ -171,6 +171,9 @@ def relate_candidates(records, drafts, report):
                     elif k == "网络观察":
                         link(f, "observation", method != "ANY" and f.get("http_status") is not None
                              and f.get("outcome") in ("response", "http_error"))
+                    elif k == "服务源码观察":
+                        if anchored:
+                            link(f, "source_anchor" if method != "ANY" else "operation_context", method != "ANY")
                     elif k in ("后端声明", "路由声明", "前端调用"):
                         # A method/path typed by a scanner supports only that operation's
                         # existence. Explicitly versioned/multi-repo anchors must resolve.
