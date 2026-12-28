@@ -9,6 +9,7 @@ from apps.requirements_mgmt.behavior_review import ReviewConflict
 from . import analysis, probe, services
 from .exploration import browser, search
 from .forms import driver
+from .recovery import driver as recovery
 from .crossmodule import driver as ticket_driver
 
 
@@ -59,6 +60,8 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             meta = None
             if data == {"adapter":"orders"}:
                 traces = capture()
+            elif data == {"adapter":recovery.ADAPTER}:
+                traces = run_walk(recovery.explore)
             elif set(data)=={"adapter","limit"} and data["adapter"]==driver.ADAPTER:
                 traces,meta = run_walk(driver.explore,data["limit"])
             elif set(data)=={"adapter","limit"} and data["adapter"]==ticket_driver.ADAPTER:
@@ -70,10 +73,10 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             else:
                 return fail("请选择已注册的隔离应用或上传脱敏流程")
             study = services.create(project,user,traces,data["adapter"],meta)
-        elif action == "challenge":
+        elif action in ("challenge","window"):
             if set(data)!={"revision","spec"}:
                 return fail("请选择比较字段和当前版本")
-            services.challenge(study,data["revision"],data["spec"])
+            services.challenge(study,data["revision"],data["spec"],temporal=action=="window")
         elif action == "hypothesis":
             if set(data) != {"index"}:
                 return fail("只能选择已记录的控件")

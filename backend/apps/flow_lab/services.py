@@ -11,11 +11,17 @@ from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaig
 from . import analysis, oracle, probe, journeys
 from .forms import compare, driver, museum
 from .exploration import browser, checks, graph, search
+from .recovery import driver as recovery, settlement, windows
 from .crossmodule import driver as ticket_driver, evidence as ticket_evidence
 
 
 def source_notes(adapter):
     # Read only the registered sample after exploration, never to choose actions or assertions.
+    if adapter == recovery.ADAPTER:
+        import inspect
+        lines, start = inspect.getsourcelines(settlement.consume)
+        return [{"ref":f"settlement.py:{start+i}", "note":line.strip()[:170]}
+                for i,line in enumerate(lines) if "processed" in line or "INSERT INTO refunds" in line]
     if adapter == ticket_driver.ADAPTER:
         return [{"ref":"crossmodule/fixture.py", "note":"隔离票务应用的事务、事件投递与退款流水实现；仅供定位，不能替代独立业务规则。"}]
     if adapter == driver.ADAPTER:
@@ -66,6 +72,20 @@ def add_paths(study, traces):
         key = f"flow-{study.pk}-{trace['key']}"
         reads = analysis.observations(trace,key,study.sources)
         context = journeys.ADAPTERS[study.adapter] + " · " + analysis.propose(trace)["verification"]
+        if study.adapter == recovery.ADAPTER:
+            requests = trace["steps"][0]["requests"]
+            reads.append({"kind":"api","facet":"concurrency","ref":key+"/1/overlap",
+                          "note":f"服务端处理区间重叠 {recovery.overlap(requests)} 微秒。"
+                                 + " ".join(f"{r['path']} 返回 {r['http']}" for r in requests)})
+            for i, step in enumerate(trace["steps"],1):
+                for layer, kind, field in (("ui","ui","回执分"),("api","api","回执分"),("db","data","refunded")):
+                    if field in step[layer]:
+                        value = step[layer][field]
+                        reads.append({"kind":kind,"facet":"data","signal":f"第 {i} 步累计退款",
+                                      "value":value,"ref":f"{key}/{i}/{layer}/{field}",
+                                      "note":f"{step['action']} 后 {layer}.{field} 记录 {value} 分"})
+            reads.extend({**s,"kind":"code","facet":"dependency"} for s in study.sources
+                         if not any(r["ref"]==s["ref"] for r in reads))
         if study.adapter == driver.ADAPTER:
             first,last = trace["steps"]
             context += " 输入" + "、".join(f"{k}={v}" for k,v in first["inputs"].items())
@@ -84,15 +104,21 @@ def add_paths(study, traces):
     transaction.on_commit(invalidate_report_cache)
 
 
-def challenge(study, revision, spec):
-    if study.adapter not in ("import",driver.ADAPTER,ticket_driver.ADAPTER):
+def challenge(study, revision, spec, *, temporal=False):
+    if temporal and study.adapter not in ("import", recovery.ADAPTER, ticket_driver.ADAPTER):
+        raise ValueError("请选择补偿样例或导入轨迹")
+    if not temporal and study.adapter not in ("import",driver.ADAPTER,ticket_driver.ADAPTER):
         raise ValueError("请选择表单、票务或导入轨迹")
     if type(revision) is not int or revision!=study.revision:
         raise review.ReviewConflict("观察记录已有更新，请刷新后重试")
     # Store only validated questions. Compute witnesses from immutable raw observations.
-    compare.compare(study.traces,spec)
-    history = study.exploration.get("questions",[])
-    updated = {**study.exploration,"questions":[spec]+[s for s in history if s!=spec][:19]}
+    if temporal:
+        windows.validate(study.traces,spec)
+    else:
+        compare.compare(study.traces,spec)
+    key = "windows" if temporal else "questions"
+    history = study.exploration.get(key,[])
+    updated = {**study.exploration,key:[spec]+[s for s in history if s!=spec][:19]}
     if not FlowStudy.objects.filter(pk=study.pk,revision=revision).update(
             exploration=updated,revision=F("revision")+1,updated_at=timezone.now()):
         raise review.ReviewConflict("已有新分析，请刷新后查看")
@@ -341,7 +367,12 @@ def detail(study):
     if study.adapter in ("import",driver.ADAPTER,ticket_driver.ADAPTER):
         comparisons = {**compare.catalog(study.traces),"suggestions":compare.suggestions(study.traces),
                        "history":[compare.compare(study.traces,s) for s in study.exploration.get("questions",[])]}
+    timeline = None
+    if study.adapter in ("import",recovery.ADAPTER,ticket_driver.ADAPTER):
+        timeline = {"fields":windows.catalog(study.traces),
+                    "history":[windows.compare(study.traces,s) for s in study.exploration.get("windows",[])]}
     return {"id":study.pk, "adapter":study.adapter, "revision":study.revision, "draft":study.draft,
+            "timeline":timeline,
             "comparisons":comparisons,
             "exploration":study.exploration,"graph":graph.graph(study.traces),
             "version":study.fingerprint, "traces":rows, "sources":study.sources, "model":analysis.model(study.traces),

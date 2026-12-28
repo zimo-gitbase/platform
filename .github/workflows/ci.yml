@@ -121,7 +121,10 @@ jobs:
           CHROMIUM_PATH=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
           test -x "$CHROMIUM_PATH"
           export CHROMIUM_PATH
-          python manage.py test test_behavior_review test_flow_lab test_state_exploration test_form_exploration --noinput -v 2
+          python manage.py test test_behavior_review test_flow_lab test_state_exploration \
+            test_form_exploration test_crossmodule_acceptance test_crossmodule_api \
+            test_crossmodule_driver test_crossmodule_evidence test_crossmodule_fixture \
+            test_crossmodule_replay test_recovery_evidence --noinput -v 2
 
       - name: Set up Node.js 22
         if: steps.sources.outputs.nestjs == 'true'

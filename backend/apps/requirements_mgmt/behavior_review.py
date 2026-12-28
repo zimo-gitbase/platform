@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.projects.models import Project
 from apps.flow_lab.exploration import checks
 from apps.flow_lab import journeys
+from apps.flow_lab.recovery import windows
 from .models import BehaviorReview, Requirement, RequirementEvidence, RequirementVersion
 from .services import create_requirement
 
@@ -200,6 +201,7 @@ def review_data(point):
     trace = journeys.trace_for(point)
     return {"id": point.id, "study_id":point.study_id,
             "path_fields": checks.choices(trace) if trace else None,
+            "window_options":windows.candidates(point,trace),
             "order_flow":bool(point.study_id and point.study.adapter == "orders"), "key": point.scenario_key, "title": point.title, "context": point.context,
             "observations": point.observations, "assessment": analysis, "proposal": investigation(point, analysis),
             "revision": point.revision, "decision": point.decision, "published_at": point.published_at,
