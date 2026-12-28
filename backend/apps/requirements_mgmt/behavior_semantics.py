@@ -81,6 +81,35 @@ def _label(value):
     return text
 
 
+def condition_checks(rule):
+    """Use the expression as the test dimension, not the response status as a business oracle."""
+    expr = rule.get("condition") or ""
+    if rule["kind"] == "state":
+        field = rule["field"]
+        where = f"在 {expr} 对应的条件下" if expr else "定位到该返回分支后"
+        return ("响应字段", f"响应中的 {field} 代表什么，是否还应改变持久化数据？",
+                f"{where}，记录实际响应字段 {field}；仅在独立规则要求落库时另行读取隔离对象核对，返回值本身不能证明落库。")
+    # No assumption of a particular unit or integer-only API.
+    boundary = re.search(r"(?:[<>]=?|[!=]={1,2})\s*(-?\d{1,12})$", expr)
+    if boundary:
+        n = int(boundary[1])
+        return ("输入边界", f"表达式 {expr} 涉及的单位、精度和允许范围由哪项独立规则定义？",
+                f"固定其他条件，对照 {expr}；若输入为整数且值可合法构造，比较 {n-1}、{n}、{n+1}，"
+                "否则按该输入实际精度选择界值两侧；记录实际响应与可见状态。")
+    # A business value such as action == "role" is not an identity predicate.
+    # AST limits this to identifiers and attributes; unsupported languages stay neutral.
+    try:
+        fields = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(ast.parse(expr, mode="eval"))
+                  if isinstance(n, (ast.Name, ast.Attribute))}
+    except (SyntaxError, ValueError, RecursionError):
+        fields = set()
+    mentions_identity = fields & {"is_authenticated", "has_permission", "role", "roles", "permissions"}
+    access = rule.get("http_status") in (401, 403) and mentions_identity
+    label = "访问条件" if access else "条件分支"
+    return (label, f"当 {expr} 成立与不成立时，业务约定的可见结果分别是什么？",
+            f"用已授权的隔离场景让 {expr} 分别成立和不成立，其余条件保持一致，比较实际响应和页面或对象的可见变化；不以源码状态码作为预期。")
+
+
 def _node_dict(node):
     if not isinstance(node, ast.Dict):
         return {}

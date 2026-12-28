@@ -12,8 +12,8 @@ from typing import Any
 import requests
 
 from apps.core.module_views import normalize_module
-from .behavior_semantics import SourceReader, endpoint_behavior, field_names, handler_scopes
-from .conditions import describe, review_steps
+from .behavior_semantics import SourceReader, condition_checks, endpoint_behavior, field_names, handler_scopes
+from .conditions import describe
 from .proposition_review import review_claims
 
 VERIFIED_STATUSES = {"verified_triple", "verified_fe_be", "verified_be_runtime", "verified_fe_runtime"}
@@ -312,7 +312,7 @@ def _rule_drafts(endpoint, base, roots):
     seen = set()
     for impl in endpoint.get("implementations", []):
         for rule in impl.get("conditions", []):
-            label, question, procedure = review_steps(rule)
+            label, question, procedure = condition_checks(rule)
             observed = describe(rule)
             method = impl["method"]
             ref = f"{method} {endpoint['path']}"
@@ -325,6 +325,14 @@ def _rule_drafts(endpoint, base, roots):
             anchor = {"source_type":"code_ast", "source_id":impl.get("source_id"), "repo_role":role, "source_ref":f"{file}:{line}",
                       "file_path":file, "line_number":line, "snippet":observed, "confidence":"low",
                       "content_hash":_safe_hash_file_line(roots, impl.get("source_id") or role, file, line)}
+            evidences = [anchor]
+            end = rule.get("outcome_line")
+            if type(end) is int and end > 0 and end != line:
+                evidences.append({**anchor, "source_ref":f"{file}:{end}", "line_number":end,
+                                  "snippet":"与前述条件相连的返回/抛出语句：" + observed,
+                                  "content_hash":_safe_hash_file_line(roots, impl.get("source_id") or role, file, end)})
+            if method == "ANY":
+                procedure = "先确定调用方法与此分支是否可达，在此之前不执行请求。" + procedure
             proposed = f"{ref} · {label}待复核"
             title = f"{label} · {observed} · {ref}"
             if len(title)>280:
@@ -340,7 +348,7 @@ def _rule_drafts(endpoint, base, roots):
                    "observations":[{"kind":"source_condition", "detail":observed, "method":method,
                                     "path":endpoint["path"], "source_id":impl.get("source_id"),
                                     "repo_role":role, "file_path":file, "line_number":line}],
-                   "evidences":[anchor], "open_questions":[question],
+                   "evidences":evidences, "open_questions":[question],
                    "content":content, "acceptance_criteria":checks}
 
 

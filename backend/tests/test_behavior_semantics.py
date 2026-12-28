@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 
 from django.test import SimpleTestCase
 
-from apps.requirements_mgmt.behavior_semantics import SourceReader, endpoint_behavior
+from apps.requirements_mgmt.behavior_semantics import SourceReader, condition_checks, endpoint_behavior
 from apps.requirements_mgmt.cross_verify import build_cross_verification, cluster_modules
 from apps.requirements_mgmt.prd_engine import assemble_prd_markdown, synthesize_requirements
 from apps.requirements_mgmt.static_scanner import scan_repository
@@ -146,6 +146,34 @@ function discard() { api.drop(); }
         self.assertNotIn("另一个按钮", str(got))
         for args in [("",9), ("preview",2), ("preview",9,8)]:
             self.assertNotIn("预览印样", str(behavior(*args)))
+
+    def test_403_without_an_identity_predicate_is_not_a_role_rule(self):
+        source = 'from fastapi import FastAPI, HTTPException\napp=FastAPI()\n@app.get("/api/limit")\ndef check(width:int):\n    if width >= 16:\n        raise HTTPException(403)\n    return {"width":width}\n'
+        (self.root / "main.py").write_text(source)
+        g = scan_repository(self.root, role="fullstack")
+        g["source_id"] = 7
+        report = build_cross_verification([g])
+        drafts, _ = synthesize_requirements(cluster_modules([g],report),[g],{7:self.root},include_unconfirmed=True)
+        row, = (d for d in drafts if d.get("rule",{}).get("http_status") == 403)
+        self.assertIn("输入边界",row["title"])
+        self.assertIn("width >= 16",row["acceptance_criteria"])
+        self.assertIn("15、16、17",row["acceptance_criteria"])
+        self.assertNotIn("403",row["acceptance_criteria"])
+        self.assertNotIn("角色",row["acceptance_criteria"])
+        self.assertEqual({e["line_number"] for e in row["evidences"]},{5,6})
+
+    def test_rejection_does_not_invent_permissions_or_persistence(self):
+        for expr in ("seal == 'broken'", "document.phase == 'proof'", "tab == 'role'"):
+            label, question, procedure = condition_checks(dict(kind="guard",condition=expr,http_status=403))
+            self.assertEqual(label,"条件分支")
+            self.assertIn(expr,question)
+            self.assertNotIn("角色",procedure)
+        label, _, _ = condition_checks(dict(kind="guard",condition="user.role != 'editor'",http_status=403))
+        self.assertEqual(label,"访问条件")
+        _, _, state_check = condition_checks(dict(kind="state",condition="batch.ready",field="stage",value="sealed"))
+        self.assertIn("batch.ready",state_check)
+        self.assertIn("stage",state_check)
+        self.assertIn("返回值本身不能证明落库",state_check)
 
     def test_bare_route_stays_searchable_and_not_asserted_or_executed(self):
         mods=[dict(module="spool",endpoints=[dict(path="/opaque",method="ANY",be_methods=["ANY"],status="incomplete")])]
