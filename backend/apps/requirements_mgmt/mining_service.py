@@ -423,6 +423,15 @@ def execute_mining_pipeline(
         }
         if suggestions:
             run.stats["suggestions"] = suggestions
+        # The fact index is the canonical service record. Do not serialize it
+        # again in every implementation (large projects otherwise duplicate
+        # the full chain into every API response).
+        for endpoint in cross_report.get("endpoints", []):
+            for impl in endpoint.get("implementations", []):
+                if "service_facts" in impl:
+                    impl["service_fact_count"] = len(impl.pop("service_facts"))
+                if "service_gaps" in impl:
+                    impl["service_gap_count"] = len(impl.pop("service_gaps"))
         run.cross_verify_report = cross_report
         run.module_tree = [
             {

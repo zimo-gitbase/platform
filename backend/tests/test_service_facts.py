@@ -166,6 +166,8 @@ def tally(data):
         index = build_index([graph], {}, drafts, report, 3)
         candidates = [d for d in drafts if any(o.get("kind") == "service_source" for o in d.get("observations", []))]
         self.assertTrue(candidates)
-        self.assertTrue(all(d["semantic_kind"] == "technical_lead" and d["intent_status"] == "unconfirmed" for d in candidates))
+        self.assertTrue(all(d["intent_status"] == "unconfirmed" for d in candidates))
+        self.assertEqual(len(candidates), 1) # one existing operation, not a row for each service function
+        self.assertTrue(candidates[0]["service_observation_count"])
         self.assertTrue(any("count" in d["content"] and any(e["file_path"].endswith("services.py") for e in d["evidences"]) for d in candidates))
         self.assertTrue(any(f["kind"] == "服务源码观察" and f["execution_state"] == "unknown" for f in index["facts"]))
