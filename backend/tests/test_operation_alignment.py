@@ -86,10 +86,17 @@ class OperationAlignmentTests(SimpleTestCase):
         spec = self.op("GET", required_query=["locale"], responses=["2XX"])
         post = self.op("POST", required_query=["cursor"], responses=["201"])
         report, rows = self.run_report(be=ops, rt=[
-            self.op("GET", status=200, query_keys=["locale"]), self.op("GET", status=201, query_keys=[]),
-            self.op("POST", status=201, query_keys=["cursor[redacted]"])], contracts=[spec, post])
+            self.op("GET", status=200, query_keys=["locale"], query_keys_complete=True),
+            self.op("GET", status=201, query_keys=[], query_keys_complete=True),
+            self.op("POST", status=201, query_keys=["cursor[redacted]"], query_keys_complete=True)], contracts=[spec, post])
         self.assertEqual([(d["method"], d["kind"]) for d in report["mismatches"]], [("GET", "required_query")])
         self.assertEqual(rows["POST", self.path]["status"], "verified_be_runtime")
+        # A shorter/empty buffer does not prove absence either, unless the
+        # collector explicitly attests completeness.
+        partial, _ = self.run_report(be=ops, contracts=[spec], rt=[
+            self.op("GET", status=200, query_keys=[])])
+        self.assertFalse(partial["mismatches"])
+        self.assertEqual(partial["endpoints"][0]["runtime_contract_findings"][0]["category"], "scenario_gap")
         # The collector keeps at most 20 names. A full buffer is not proof of absence.
         report, _ = self.run_report(be=ops, contracts=[spec], rt=[
             self.op("GET", status=200, query_keys=[str(x) for x in range(20)])])
