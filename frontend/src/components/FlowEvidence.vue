@@ -2,6 +2,11 @@
   <div class="flow-evidence">
     <b v-if="cell.summary" class="difference">{{ cell.summary }}</b>
     <TicketCheckpoints v-if="ticket" :steps="steps" :build="cell.build" :decision-ref="cell.decision_ref" :rules="cell.rules" :differences="cell.differences" />
+    <details v-else-if="cell.adapter==='walk-recovery' && steps.length===4">
+      <summary>{{ shown(cell.decision_ref) }} · {{ shown(cell.build) }} · {{ steps.length }} 步 / {{ list(cell.rules).length }} 项断言</summary>
+      <RecoverySteps :steps="steps" />
+      <details><summary>完整执行记录</summary><pre>{{ JSON.stringify(steps,null,2) }}</pre></details>
+    </details>
     <details v-else>
       <summary>{{ shown(cell.decision_ref) }} · {{ shown(cell.build) }} · {{ steps.length }} 步 / {{ list(cell.rules).length }} 项断言</summary>
       <section v-for="(s,i) in steps" :key="i">
@@ -22,6 +27,7 @@
 </template>
 <script setup lang="ts">
 import {computed} from 'vue'
+import RecoverySteps from './RecoverySteps.vue'
 import TicketCheckpoints from './TicketCheckpoints.vue'
 import {hasTickets,list,shown} from './ticketEvidence.js'
 const props=defineProps<{cell:any}>()
@@ -32,5 +38,6 @@ const ticket=computed(()=>hasTickets(props.cell.adapter,steps.value))
 .flow-evidence {font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 .difference {display:block;white-space:pre-line;color:var(--danger-ink)}
 summary {cursor:pointer;color:var(--brand-ink)}
+pre {white-space:pre-wrap;max-height:380px;overflow:auto}
 section {padding:8px 0;border-bottom:1px solid var(--line)}
 </style>
