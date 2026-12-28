@@ -73,10 +73,10 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             else:
                 return fail("请选择已注册的隔离应用或上传脱敏流程")
             study = services.create(project,user,traces,data["adapter"],meta)
-        elif action == "challenge":
+        elif action in ("challenge","window"):
             if set(data)!={"revision","spec"}:
                 return fail("请选择比较字段和当前版本")
-            services.challenge(study,data["revision"],data["spec"])
+            services.challenge(study,data["revision"],data["spec"],temporal=action=="window")
         elif action == "hypothesis":
             if set(data) != {"index"}:
                 return fail("只能选择已记录的控件")
