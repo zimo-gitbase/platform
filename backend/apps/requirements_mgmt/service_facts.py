@@ -8,6 +8,7 @@ import re
 
 from .django_routes import _method_test
 from .conditions import _condition
+from . import service_flow as flow
 
 _FUN = (ast.FunctionDef, ast.AsyncFunctionDef)
 _PRIVATE = re.compile(r"passw|secret|token|credential|api_?key|cookie|authorization|private", re.I)
@@ -200,42 +201,72 @@ class ServiceIndex:
             if item not in gaps and len(gaps) < 60:
                 gaps.append(item)
 
-        def visit(file, owner, chain, active, stack, request=None):
+        def visit(file, owner, chain, active, stack, request=None, initial=None, conditions=()):
             nonlocal visits
             local = _bindings(owner.body, file)
             args = owner.args
+            env = dict(initial or {})
+            calls = {}
+            returns = []
+            complete = True
             for a in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
                 if a:
                     local[0][a.arg].append(("unknown", None, False, owner.lineno))
+                    if initial is None:
+                        env[a.arg] = flow.Origin(ast.Name(id=a.arg, ctx=ast.Load()), (_anchor(file, a, owner),))
+            if request and len(local[0].get(request, ())) != 1:
+                request = None
 
-            def emit(n, kind, detail, context, links=chain):
+            def emit(n, kind, detail, context, links=chain, value=None, guard_sources=()):
                 if len(facts) >= self.facts:
                     gap(file, n, "达到事实采集上限")
-                    return
-                facts.append({**_anchor(file, n, owner), "kind": kind, "detail": detail,
-                    "condition": " and ".join(context)[:300], "call_chain": list(links),
-                    "source_kind": "static", "execution_state": "unknown"})
+                    return None
+                row = {**_anchor(file, n, owner), "kind": kind, "detail": detail,
+                       "condition": " and ".join(context)[:300], "call_chain": list(links),
+                       "source_kind": "static", "execution_state": "unknown",
+                       "condition_sources": list(guard_sources)}
+                if value is not None:
+                    row["dataflow"] = flow.describe(value, _display)
+                    resolved = row["dataflow"].get("expression")
+                    if resolved and resolved != _display(n.value if isinstance(n, ast.Return) else n):
+                        row["detail"] += "；符号来源：" + resolved
+                    if value.returns:
+                        refs = ", ".join(f"{a['file_path']}:{a['line_number']}" for a in value.returns[:4])
+                        row["detail"] += "；依赖服务返回：" + refs
+                proven_guards = []
+                for guard in guard_sources:
+                    source_expr = guard.get("origin", {}).get("expression")
+                    if source_expr and source_expr != guard["expression"]:
+                        proven_guards.append(source_expr if guard["polarity"] else f"not ({source_expr})")
+                if proven_guards:
+                    row["detail"] += "；条件来源：" + " and ".join(proven_guards)[:300]
+                facts.append(row)
+                return row
 
-            def expr(n, context, awaited=False):
+            def expr(n, context, state, guards, awaited=False):
                 nonlocal visits
                 if n is None:
                     return
                 if isinstance(n, _COMPLEX):
                     gap(file, n, "表达式内控制流未解析")
                     return
-                # Expression arguments can contain separate calls and calculations.
                 for child in ast.iter_child_nodes(n):
                     if isinstance(child, ast.expr):
-                        expr(child, context, awaited=isinstance(n, ast.Await))
+                        expr(child, context, state, guards, awaited=isinstance(n, ast.Await))
                     elif isinstance(child, ast.keyword):
-                        expr(child.value, context)
+                        expr(child.value, context, state, guards)
                 if isinstance(n, ast.BinOp) and chain:
-                    emit(n, "service_calculation", "源码计算：" + _display(n), context)
+                    emit(n, "service_calculation", "源码计算：" + _display(n), context,
+                         value=flow.expression(n, state, calls), guard_sources=guards)
                 if not isinstance(n, ast.Call):
                     return
                 persist = self._orm(file, n, local)
                 if persist and chain:
-                    emit(n, "service_persistence", f"源码调用 {persist}（持久化结果未知）", context)
+                    row = emit(n, "service_persistence", f"源码调用 {persist}（持久化结果未知）", context,
+                        value=flow.expression(n, state, calls), guard_sources=guards)
+                    if row is not None:
+                        row["field_origins"] = {k.arg: flow.describe(flow.expression(k.value, state, calls), _display)
+                                                for k in n.keywords if k.arg and not _PRIVATE.search(k.arg)}
                 dest = self._resolve(file, _name(n.func), local, n.lineno)
                 if not dest or not isinstance(dest[1], _FUN):
                     if not persist and not (dest and isinstance(dest[1], ast.ClassDef)):
@@ -243,8 +274,18 @@ class ServiceIndex:
                     return
                 target_file, target = dest
                 key = target_file, target.lineno
-                links = (*chain, {"caller": _anchor(file, n, owner), "callee": _anchor(target_file, target, target)})
-                emit(n, "service_call", f"静态调用 {target.name}", context, links)
+                call_anchor = _anchor(file, n, owner)
+                links = (*chain, {"caller": call_anchor, "callee": _anchor(target_file, target, target)})
+                bindings = flow.bind_arguments(n, target, state, calls, call_anchor, _anchor(target_file, target, target))
+                row = emit(n, "service_call", f"静态调用 {target.name}", context, links, guard_sources=guards)
+                if bindings is not None:
+                    # A private formal parameter cannot become a public literal
+                    # under a less revealing callee-local alias.
+                    bindings = {k: flow.Origin(None, v.sources) if _PRIVATE.search(k) else v
+                                for k, v in bindings.items()}
+                if row is not None and bindings is not None:
+                    row["argument_origins"] = {k: flow.describe(v, _display) for k, v in bindings.items()
+                                               if not _PRIVATE.search(k)}
                 if key in stack:
                     gap(file, n, "循环调用未展开")
                 elif len(links) > self.depth or visits >= self.calls or len(facts) >= self.facts:
@@ -253,50 +294,102 @@ class ServiceIndex:
                     gap(file, n, "异步执行未知")
                 elif any(isinstance(x, (ast.Yield, ast.YieldFrom)) for st in target.body for x in _nodes(st)):
                     gap(file, n, "生成器是否执行未知")
+                elif bindings is None:
+                    gap(file, n, "服务调用的参数绑定不完整，未推断返回值")
                 else:
                     visits += 1
-                    visit(target_file, target, links, context, (*stack, key))
+                    # A decorator may wrap the call and alter its result. Its function
+                    # body remains a source observation, not a guaranteed return.
+                    value = visit(target_file, target, links, context, (*stack, key),
+                                  initial=bindings, conditions=guards)
+                    calls[id(n)] = value.extend(call_anchor)
 
-            def block(statements, context):
+            def block(statements, context, state, guards):
+                nonlocal complete
                 for n in statements:
                     if isinstance(n, ast.If):
                         check = _method_test(n.test, request) if request else None
                         if check:
                             positive, verbs = check
-                            if block(n.body if (method in verbs) == positive else n.orelse, context):
+                            if block(n.body if (method in verbs) == positive else n.orelse, context, state, guards):
                                 return True
                             continue
-                        expr(n.test, context)
+                        expr(n.test, context, state, guards)
                         label = _condition(n.test) or f"未解析分支@{n.lineno}"
-                        a = block(n.body, (*context, label))
-                        b = block(n.orelse, (*context, f"not ({label})"))
+                        test_value = flow.expression(n.test, state, calls)
+                        anchor = {**_anchor(file, n.test, owner), "expression": label,
+                                  "origin": flow.describe(test_value, _display)}
+                        yes_guard = {**anchor, "polarity": True}
+                        no_guard = {**anchor, "polarity": False}
+                        left, right = dict(state), dict(state)
+                        a = block(n.body, (*context, label), left, (*guards, yes_guard))
+                        b = block(n.orelse, (*context, f"not ({label})"), right, (*guards, no_guard))
                         if a and b:
                             return True
                         if a or b:
                             context = (*context, f"not ({label})" if a else label)
+                            guards = (*guards, no_guard if a else yes_guard)
+                            merged = right if a else left
+                        else:
+                            merged = flow.merge_paths(left, right)
+                        state.clear()
+                        state.update(merged)
                     elif isinstance(n, (ast.Return, ast.Raise)):
                         value = n.value if isinstance(n, ast.Return) else n.exc
-                        expr(value, context)
-                        if chain:
+                        expr(value, context, state, guards)
+                        origin = flow.expression(value, state, calls)
+                        if isinstance(n, ast.Return):
+                            anchor = _anchor(file, n, owner)
+                            result_anchor = {**anchor, "conditions": [
+                                {k: guard[k] for k in ("file_path", "line_number", "function", "expression", "polarity")}
+                                for guard in guards[-8:]],
+                                             "expression": _display(origin.node) if origin.node is not None else "未知"}
+                            # Return anchors indicate concrete source locations,
+                            # not actual invocation or a guaranteed API response.
+                            returns.append(flow.combine(origin.node, [origin], anchors=(anchor,), returns=(result_anchor,)))
+                        else:
+                            complete = False
+                        if chain or origin.returns:
                             kind, label = ("service_return", "返回") if isinstance(n, ast.Return) else ("service_raise", "抛出")
-                            emit(n, kind, label + "：" + _display(value), context)
+                            row = emit(n, kind, label + "：" + _display(value), context,
+                                       value=origin, guard_sources=guards)
+                            if row is not None and isinstance(value, ast.Dict):
+                                row["field_origins"] = {
+                                    k.value: flow.describe(flow.expression(v, state, calls), _display)
+                                    for k, v in zip(value.keys, value.values)
+                                    if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                                    and re.fullmatch(r"[\w.-]{1,40}", k.value) and not _PRIVATE.search(k.value)}
                         return True
                     elif isinstance(n, (ast.For, ast.AsyncFor, ast.While, ast.Try, ast.TryStar, ast.With, ast.AsyncWith, ast.Match)):
-                        # Inner facts remain possible paths; no claimed loop count or commit.
+                        complete = False
                         label = f"控制流@{n.lineno} 未证实进入"
+                        flow.invalidate_statements([n], state)
                         for part in ("body", "orelse", "finalbody"):
-                            block(getattr(n, part, ()), (*context, label))
+                            block(getattr(n, part, ()), (*context, label), dict(state), guards)
                         for branch in (*getattr(n, "handlers", ()), *getattr(n, "cases", ())):
-                            block(branch.body, (*context, label))
+                            block(branch.body, (*context, label), dict(state), guards)
                         context = (*context, f"经过控制流@{n.lineno}（未知）")
                     elif isinstance(n, (ast.Break, ast.Continue)):
                         return False
+                    elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+                        expr(n.value, context, state, guards)
+                        origin = flow.expression(n.value, state, calls).extend(_anchor(file, n, owner))
+                        flow.invalidate_statements([n], state)
+                        targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                        for target_ in targets:
+                            if isinstance(target_, ast.Name) and n.value is not None:
+                                state[target_.id] = flow.Origin(None, origin.sources) if _PRIVATE.search(target_.id) else origin
                     elif not isinstance(n, (*_FUN, ast.ClassDef, ast.Import, ast.ImportFrom)):
                         for child in ast.iter_child_nodes(n):
                             if isinstance(child, ast.expr):
-                                expr(child, context)
+                                expr(child, context, state, guards)
+                        flow.invalidate_statements([n], state)
                 return False
-            block(owner.body, active)
+
+            terminated = block(owner.body, active, env, conditions)
+            # If a decorator alters the return, or opaque control flow/implicit
+            # None is possible, retain provenance but do not substitute a value.
+            return flow.summary(returns, complete and terminated and not owner.decorator_list)
 
         args = fn.args.posonlyargs + fn.args.args
         request = args[0].arg if args and route.get("platform") == "django" and method != "ANY" else None

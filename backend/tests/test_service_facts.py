@@ -171,3 +171,73 @@ def tally(data):
         self.assertTrue(candidates[0]["service_observation_count"])
         self.assertTrue(any("count" in d["content"] and any(e["file_path"].endswith("services.py") for e in d["evidences"]) for d in candidates))
         self.assertTrue(any(f["kind"] == "服务源码观察" and f["execution_state"] == "unknown" for f in index["facts"]))
+
+    def test_caller_arguments_and_returned_calculation_reach_observable_field(self):
+        self.write("backend/items/views.py", '''from .services import amount
+def handler(request):
+    quantity = request.data["count"]
+    value = amount(quantity, multiplier=3)
+    return {"total": value}
+''')
+        self.write("backend/items/services.py", '''def amount(n, multiplier=2):
+    subtotal = n * multiplier
+    return subtotal + 1
+''')
+        row, = self.inspect("POST")
+        calls = [f for f in row["service_facts"] if f["kind"] == "service_call"]
+        self.assertEqual(calls[0]["argument_origins"]["n"]["expression"], "request.data['count']")
+        self.assertEqual(calls[0]["argument_origins"]["multiplier"]["expression"], "3")
+        observed = next(f for f in row["service_facts"] if f["kind"] == "service_return"
+                        and f["function"] == "handler")
+        self.assertEqual(observed["field_origins"]["total"]["expression"], "request.data['count'] * 3 + 1")
+        refs = {(p["file_path"], p["line_number"]) for p in observed["dataflow"]["source_anchors"]}
+        self.assertIn(("backend/items/views.py", 3), refs)
+        self.assertIn(("backend/items/services.py", 2), refs)
+        self.assertIn(("backend/items/services.py", 3), refs)
+
+    def test_branch_result_provenance_without_forcing_one_alternative(self):
+        self.write("backend/items/views.py", '''from .services import classify
+def handler(request):
+    value = classify(request.data["size"])
+    return {"classification": value}
+''')
+        self.write("backend/items/services.py", '''def classify(size):
+    measured = size + 2
+    if measured <= 4:
+        return "small"
+    return "large"
+''')
+        row, = self.inspect("POST")
+        low = next(f for f in row["service_facts"] if f["kind"]=="service_return" and "small" in f["detail"])
+        guard, = low["condition_sources"]
+        self.assertTrue(guard["polarity"])
+        self.assertEqual(guard["origin"]["expression"], "request.data['size'] + 2 <= 4")
+        self.assertEqual(guard["line_number"], 3)
+        response = next(f for f in row["service_facts"] if f["function"]=="handler" and f["kind"]=="service_return")
+        data = response["field_origins"]["classification"]
+        self.assertEqual(data["state"], "unresolved")
+        self.assertNotIn("expression", data)
+        self.assertEqual({x["line_number"] for x in data["return_anchors"]}, {4, 5})
+
+    def test_branch_rebinding_unknown_and_dynamic_binding_fail_closed(self):
+        self.write("backend/items/views.py", '''from .services import transform
+def handler(request):
+    initial = 1
+    if request.data["mode"]:
+        initial = 3
+    return {"value": transform(initial)}
+''')
+        self.write("backend/items/services.py", '''def transform(value):
+    return value * 2
+''')
+        row, = self.inspect("POST")
+        call = next(f for f in row["service_facts"] if f["kind"]=="service_call")
+        self.assertEqual(call["argument_origins"]["value"]["state"], "unresolved")
+        self.write("backend/items/views.py", '''from .services import transform
+def handler(request):
+    return transform(*request.data)
+''')
+        row, = self.inspect("POST")
+        self.assertFalse(any(f["kind"]=="service_return" for f in row["service_facts"]))
+        self.assertTrue(any("参数绑定" in item for item in row["service_gaps"]))
+
