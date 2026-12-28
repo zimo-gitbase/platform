@@ -16,6 +16,11 @@ class DjangoFunctionDiscoveryTests(SimpleTestCase):
             (root / "backend/config").mkdir(parents=True)
             (root / "backend/catalog").mkdir()
             (root / "backend/catalog/views.py").write_text('''
+from django.http import JsonResponse
+
+def fail(message, status=400):
+    return JsonResponse({"error":message},status=status)
+
 def records(request):
     """查看记录。"""
     if request.method == "GET":
@@ -78,7 +83,7 @@ urlpatterns = [
             root=Path(d)
             for folder in ("a/catalog","b/catalog"):
                 (root/folder).mkdir(parents=True)
-                (root/folder/"views.py").write_text('def get(request):\n    if request.method != "GET":\n        return fail("method", status=405)\n    return ok({})\n')
+                (root/folder/"views.py").write_text('from django.http import JsonResponse\ndef fail(message, status=400):\n    return JsonResponse({"error":message},status=status)\ndef get(request):\n    if request.method != "GET":\n        return fail("method", status=405)\n    return ok({})\n')
             (root/"a/catalog/urls.py").write_text('from . import views\nurlpatterns=[path("api/local", views.get)]')
             (root/"urls.py").write_text('from catalog import views\nurlpatterns=[path("api/ambiguous", views.get)]')
             graph=scan_repository(root)

@@ -331,6 +331,15 @@ def _rule_drafts(endpoint, base, roots):
                 evidences.append({**anchor, "source_ref":f"{file}:{end}", "line_number":end,
                                   "snippet":"与前述条件相连的返回/抛出语句：" + observed,
                                   "content_hash":_safe_hash_file_line(roots, impl.get("source_id") or role, file, end)})
+            # A response wrapper's default/status constructor is a separate source fact.
+            for status_anchor in rule.get("status_evidence", []):
+                sf, sl = status_anchor.get("file_path"), status_anchor.get("line_number")
+                if not sf or type(sl) is not int or sl < 1 or any(
+                        e["file_path"] == sf and e["line_number"] == sl for e in evidences):
+                    continue
+                evidences.append({**anchor, "file_path":sf, "line_number":sl, "source_ref":f"{sf}:{sl}",
+                                  "snippet":f"HTTP 返回包装的源码依据：{status_anchor.get('kind', '')}",
+                                  "content_hash":_safe_hash_file_line(roots, impl.get("source_id") or role, sf, sl)})
             if method == "ANY":
                 procedure = "先确定调用方法与此分支是否可达，在此之前不执行请求。" + procedure
             proposed = f"{ref} · {label}待复核"

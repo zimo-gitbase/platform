@@ -9,7 +9,7 @@ _STATE = {"status", "state", "phase", "stage", "mode"}
 
 
 def _condition(node):
-    if not isinstance(node, (ast.Compare, ast.BoolOp, ast.Name, ast.UnaryOp, ast.Attribute, ast.Subscript)):
+    if not isinstance(node, (ast.Compare, ast.BoolOp, ast.Name, ast.UnaryOp, ast.Attribute, ast.Subscript, ast.Call)):
         return ""
     for child in ast.walk(node):
         if isinstance(child, ast.Call):
@@ -21,7 +21,10 @@ def _condition(node):
                               and isinstance(child.args[0], ast.Constant)
                               and isinstance(child.args[0].value, str)
                               and all(isinstance(a, ast.Constant) for a in child.args))
-            if not (is_len or is_literal_get):
+            is_type_check = (isinstance(child.func,ast.Name) and child.func.id == "isinstance"
+                             and len(child.args)==2 and not child.keywords and isinstance(child.args[1],ast.Name)
+                             and child.args[1].id in ("str","int","float","bool","list","dict","tuple","set"))
+            if not (is_len or is_literal_get or is_type_check):
                 return ""
         if isinstance(child, ast.Constant) and isinstance(child.value, str):
             if not re.fullmatch(r"[\w .-]{0,32}", child.value):
@@ -30,10 +33,13 @@ def _condition(node):
     return value if len(value) <= 150 and not _PRIVATE.search(value) else ""
 
 
-def _status(stmt):
+def _status(stmt, resolve=None):
     if not isinstance(stmt, (ast.Raise, ast.Return)):
         return None
     expr = stmt.exc if isinstance(stmt, ast.Raise) else stmt.value
+    if resolve and isinstance(stmt,ast.Return):
+        proof = resolve(stmt)
+        return proof["http_status"] if proof else None
     if isinstance(expr, ast.Call):
         for kw in expr.keywords:
             if kw.arg in ("status_code", "status") and isinstance(kw.value, ast.Constant):
@@ -46,7 +52,7 @@ def _status(stmt):
     return None
 
 
-def _branches(statements, parents=()):
+def _branches(statements, parents=(), resolve=None):
     for stmt in statements:
         if isinstance(stmt, ast.If):
             test = _condition(stmt.test)
@@ -54,13 +60,16 @@ def _branches(statements, parents=()):
                 continue
             guard = " and ".join((*parents, test))
             for child in stmt.body:
-                status = _status(child)
+                proof = resolve(child) if resolve else None
+                status = proof["http_status"] if proof else _status(child, resolve)
                 if type(status) is int and 100 <= status <= 599:
                     yield {"kind":"guard", "line_number":stmt.lineno, "outcome_line":child.lineno,
-                           "condition":guard, "http_status":status}
+                           "condition":guard, "http_status":status, **(proof or {})}
                     break
-            yield from _branches(stmt.body, (*parents, test))
-            yield from _branches(stmt.orelse, (*parents, f"not ({test})"))
+                if isinstance(child,(ast.Return,ast.Raise)):
+                    break
+            yield from _branches(stmt.body, (*parents, test), resolve)
+            yield from _branches(stmt.orelse, (*parents, f"not ({test})"), resolve)
         if isinstance(stmt, ast.Return) and isinstance(stmt.value, ast.Dict):
             for key, value in zip(stmt.value.keys, stmt.value.values):
                 if (isinstance(key, ast.Constant) and key.value in _STATE and isinstance(value, ast.Constant)
@@ -112,7 +121,15 @@ def describe(rule):
     if rule["kind"]=="state":
         name = f"{rule['field']} = {rule['value']}"
         return f"{rule['condition']} → {name}" if rule["condition"] else name
-    return f"{rule['condition']} → HTTP {rule['http_status']}"
+    out = f"{rule['condition']} → HTTP {rule['http_status']}"
+    if rule.get("message"):
+        out += f" · {rule['message_field']}：{rule['message']}"
+    if rule.get("status_evidence"):
+        refs = list(dict.fromkeys(f"{a['file_path']}:{a['line_number']}" for a in rule["status_evidence"]
+                                  if a["kind"] in ("helper_default","helper_return","http_response")))
+        if refs:
+            out += " · 状态依据：" + "、".join(refs)
+    return out
 
 
 def review_steps(rule):

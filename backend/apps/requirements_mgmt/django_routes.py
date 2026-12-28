@@ -9,6 +9,7 @@ import ast
 from pathlib import PurePosixPath
 
 from .conditions import _branches, _status
+from .response_helpers import WrapperProofs
 
 HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
@@ -49,7 +50,7 @@ def _method_test(test, request):
     return isinstance(op, (ast.Eq, ast.In)), values
 
 
-def _known_methods(fn, request):
+def _known_methods(fn, request, resolve=None):
     """Explicit decorators, branch entry tests, and reject-other-method guards."""
     methods = set()
     for dec in fn.decorator_list:
@@ -76,7 +77,7 @@ def _known_methods(fn, request):
         if not test:
             continue
         positive, values = test
-        rejects = any(_status(x) == 405 for x in stmt.body)
+        rejects = any(_status(x, resolve) == 405 for x in stmt.body)
         if not positive and rejects:
             return values, True
         if positive and not rejects:
@@ -174,6 +175,7 @@ def resolve_django_routes(root, routes, candidates, extract):
         fns = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == fn]
         return (file, text, fns[0]) if len(fns) == 1 else None
 
+    proofs = WrapperProofs(load,resolve_module)
     result = []
     for route in routes:
         if route.get("platform") != "django":
@@ -186,7 +188,8 @@ def resolve_django_routes(root, routes, candidates, extract):
         fp, text, fn = found
         args = fn.args.posonlyargs + fn.args.args
         request = args[0].arg if args else "request"
-        methods, complete = _known_methods(fn, request)
+        resolve = proofs.resolver(fp,fn)
+        methods, complete = _known_methods(fn, request, resolve)
         # Preserve unknown fallback instead of manufacturing a second operation.
         known = sorted(methods) or ["ANY"]
         lines = text.splitlines()
@@ -197,7 +200,7 @@ def resolve_django_routes(root, routes, candidates, extract):
                         "line_number": fn.lineno, "handler": fn.name,
                         "doc_summary": (ast.get_docstring(fn) or "")[:180],
                         "snippet": "\n".join(lines[max(fn.lineno-1, 0):fn.lineno+1])[:600],
-                        "conditions": list(_branches(statements)),
+                        "conditions": list(_branches(statements, resolve=resolve)),
                         "route_declaration": {"file_path": route["file_path"], "line_number": route["line_number"], "snippet": route.get("snippet", "")},
                         "method_scope_complete": complete}
             result.append(enriched)
