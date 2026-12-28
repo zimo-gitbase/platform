@@ -230,9 +230,12 @@
       <!-- 4. 原子需求预览 & 完整 PRD -->
       <el-tab-pane label="4. 需求预览与完整 PRD" name="prd" :disabled="!activeRun || activeRun.status !== 'done'">
         <p>候选需求需业务复核。来源匹配仅表明存在相关记录，不能证明功能正确或测试通过。</p>
+        <p v-if="activeRun?.stats?.synced_req_count">
+          此任务已累计关联 {{ activeRun.stats.synced_req_count }} 条，已入库文档可在文档历史中查看。此处保留完整草稿。
+        </p>
         <div class="m-prd-toolbar">
           <el-radio-group v-model="prdViewMode" size="small">
-            <el-radio-button value="markdown">PRD 排版预览（{{ activeRun?.prd_total_chars || 0 }} 字）</el-radio-button>
+            <el-radio-button value="markdown">完整草稿（{{ activeRun?.prd_total_chars || 0 }} 字）</el-radio-button>
             <el-radio-button value="reqs">需求条目清单（{{ (activeRun?.draft_requirements || []).length }}）</el-radio-button>
           </el-radio-group>
           <div class="m-inline" style="flex-wrap: wrap;">
@@ -267,6 +270,9 @@
                 <p>关联证据 {{ row.fact_ids?.join('、') || '未建立关联' }}</p>
               </section>
             </template>
+          </el-table-column>
+          <el-table-column label="关联编号" width="108">
+            <template #default="{ row }">{{ activeRun?.stats?.code_map?.[row.origin_key] || '未关联' }}</template>
           </el-table-column>
           <el-table-column label="来源范围" width="130">
             <template #default="{ row }">{{ crossStatusLabel(row.cross_status) }}</template>
@@ -632,7 +638,7 @@ async function applyRun() {
       only_confirmed: applyOnlyConfirmed.value,
     })
     ElMessage.success(
-      `入库完成：新增 ${res.created_count}、更新 ${res.updated_count}、跳过未变 ${res.skipped_unchanged_count}、保护人工 ${res.skipped_manual_count}` +
+      `入库完成：新增 ${res.created_count}、更新 ${res.updated_count}、正文未变 ${res.skipped_unchanged_count}、新增证据 ${res.evidence_added || 0}、保护已有版本 ${res.skipped_manual_count}` +
       (res.skipped_archived_count ? `、保留归档 ${res.skipped_archived_count}` : ''),
     )
     resetSelection()

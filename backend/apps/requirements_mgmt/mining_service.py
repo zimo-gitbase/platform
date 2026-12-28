@@ -495,11 +495,10 @@ def apply_mining_run(
     """将一次挖掘产出的需求、证据、复核问题、澄清卡片与 PRD 文档幂等写入平台业务表。
 
     不变量：
-    - 写入/匹配到的真实 Requirement.code 会通过 apply_code_map_to_prd 回填至 run.prd_markdown 与 RequirementDocument；
+    - 写入/匹配到的真实 Requirement.code 会通过 apply_code_map_to_prd 从原始草稿回填至 RequirementDocument，保留完整快照用于下一批；
     - 重复执行 N 次不会堆积重复需求或文档，也不会覆盖人工编辑过的 v2+ 需求；
     - 挖掘任务无权改变历史记录的启用状态，旧版批量归档参数必须显式拒绝。
     """
-    from .services import _next_code
 
     if archive_previous:
         return {"ok": False, "error": "已停用批量归档。请在单条需求详情中提供依据并确认。"}
@@ -521,7 +520,6 @@ def apply_mining_run(
         allow = set(selected_origin_keys)
         drafts = [d for d in drafts if d.get("origin_key") in allow]
 
-    filtered_subset = bool(selected_origin_keys or only_confirmed)
 
     if not drafts:
         return {"ok": False, "error": "该任务无可入库需求"}
@@ -530,21 +528,29 @@ def apply_mining_run(
     updated: list[dict[str, Any]] = []
     skipped_manual: list[dict[str, Any]] = []
     skipped_unchanged: list[dict[str, Any]] = []
-    clarifications_created = 0
+    questions = []
+    known_questions = set(RequirementClarification.objects.filter(requirement__project=project).values_list("requirement_id","question"))
     issues_created = 0
 
     skipped_archived = []
-    existing_by_key = {
-        r.origin_key: r
-        for r in Requirement.objects.filter(project=project).exclude(origin_key="")
-    }
-    existing_by_mod_title = {
-        (r.module, r.title): r
-        for r in Requirement.objects.filter(project=project, status="active")
-    }
-
+    existing = list(Requirement.objects.select_for_update().filter(project=project))
+    old_ids = {r.pk for r in existing}
+    incoming = {d.get("origin_key") for d in drafts}
+    previous_keys = [r.origin_key for r in existing if r.origin_key in incoming]
+    if len(previous_keys) != len(set(previous_keys)):
+        return {"ok": False, "error": "历史需求包含重复来源，需人工核对归属"}
+    existing_by_key = {r.origin_key: r for r in existing if r.origin_key}
+    unkeyed = {(r.module, r.title): r for r in existing if not r.origin_key}
+    used_codes = {r.code for r in existing}
+    next_number = len(used_codes) + 1
+    all_keys = {d.get("origin_key") for d in all_drafts}
+    if not all(all_keys) or len(all_keys) != len(all_drafts):
+        return {"ok": False, "error": "候选标识缺失或重复，无法安全入库，请重新挖掘"}
+    previous = (run.stats or {}).get("code_map", {})
+    code_map = {k:v for k,v in previous.items() if k in all_keys and k in existing_by_key
+                and existing_by_key[k].status == "active" and existing_by_key[k].code == v}
+    evidence_added = 0
     req_by_origin: dict[str, Requirement] = {}
-    code_map: dict[str, str] = {}
     applied_req_ids: set[int] = set()
     for d in drafts:
         okey = str(d.get("origin_key") or "")
@@ -556,47 +562,50 @@ def apply_mining_run(
         if not title:
             continue
 
-        req = existing_by_key.get(okey) if okey else None
-        if req is None:
-            req = existing_by_mod_title.get((module, title))
+        req = existing_by_key.get(okey)
+        if not req and (module, title) in unkeyed:
+            # A title alone cannot establish identity or authorize a version upgrade.
+            old = unkeyed[module, title]
+            skipped_manual.append({"code": old.code, "title": old.title})
+            continue
 
         if req is not None:
             if req.status != "active":
                 skipped_archived.append(req.code)
                 continue
             latest_ver = req.versions.filter(version_no=req.current_version).first()
-            if latest_ver and latest_ver.source not in ("mined",):
+            if not latest_ver or latest_ver.source != "mined":
                 skipped_manual.append({"code": req.code, "title": req.title})
-                req_by_origin[okey] = req
-                if okey:
-                    code_map[okey] = req.code
-                applied_req_ids.add(req.id)
+                code_map.pop(okey, None)
                 continue
-            if latest_ver and latest_ver.content == content and latest_ver.acceptance_criteria == ac:
+            if latest_ver.content == content and latest_ver.acceptance_criteria == ac:
                 skipped_unchanged.append({"code": req.code, "title": req.title})
-                req_by_origin[okey] = req
-                if okey:
-                    code_map[okey] = req.code
-                applied_req_ids.add(req.id)
+                ver = latest_ver
+            elif latest_ver.created_at > run.created_at:
+                skipped_manual.append({"code": req.code, "title": req.title})
+                code_map.pop(okey, None)
                 continue
-            new_no = req.current_version + 1
-            ver = RequirementVersion.objects.create(
-                requirement=req,
-                version_no=new_no,
-                content=content,
-                acceptance_criteria=ac,
-                change_note=f"由双源挖掘任务 #{run.id} 增量更新",
-                source="mined",
-                created_by=user,
-            )
-            req.current_version = new_no
-            req.confidence = conf
-            if not req.origin_key and okey:
-                req.origin_key = okey
-            req.save(update_fields=["current_version", "confidence", "origin_key", "updated_at"])
-            updated.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
+            else:
+                new_no = req.current_version + 1
+                ver = RequirementVersion.objects.create(
+                    requirement=req,
+                    version_no=new_no,
+                    content=content,
+                    acceptance_criteria=ac,
+                    change_note=f"由双源挖掘任务 #{run.id} 增量更新",
+                    source="mined",
+                    created_by=user,
+                )
+                req.current_version = new_no
+                req.confidence = conf
+                req.title, req.module = title, module
+                req.save(update_fields=["current_version", "confidence", "title", "module", "updated_at"])
+                updated.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
         else:
-            code = _next_code(project)
+            while f"REQ-{next_number:03d}" in used_codes:
+                next_number += 1
+            code = f"REQ-{next_number:03d}"
+            next_number += 1
             req = Requirement.objects.create(
                 project=project,
                 code=code,
@@ -618,15 +627,17 @@ def apply_mining_run(
                 created_by=user,
             )
             existing_by_key[okey] = req
-            existing_by_mod_title[(module, title)] = req
             created.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
 
         req_by_origin[okey] = req
         if okey:
             code_map[okey] = req.code
         applied_req_ids.add(req.id)
-        for ev in (d.get("evidences") or [])[:12]:
-            RequirementEvidence.objects.create(
+        additions = []
+        fields = ("source_type","repo_role","source_ref","file_path","line_number","snippet","content_hash")
+        seen = set(ver.evidences.values_list(*fields)) if req.pk in old_ids else set()
+        for ev in d.get("evidences") or []:
+            item = RequirementEvidence(
                 requirement_version=ver,
                 source_type=ev.get("source_type") or "code_ast",
                 repo_role=str(ev.get("repo_role") or "")[:20],
@@ -637,20 +648,29 @@ def apply_mining_run(
                 confidence=ev.get("confidence") if ev.get("confidence") in ("high", "medium", "low") else conf,
                 content_hash=str(ev.get("content_hash") or "")[:64],
             )
-        for q in (d.get("open_questions") or [])[:6]:
+            identity = tuple(getattr(item,field) for field in fields)
+            if identity not in seen:
+                seen.add(identity)
+                additions.append(item)
+        if additions:
+            RequirementEvidence.objects.bulk_create(additions)
+            evidence_added += len(additions)
+        for q in d.get("open_questions") or []:
             q_text = str(q).strip()[:500]
-            if q_text and not RequirementClarification.objects.filter(requirement=req, question=q_text, status="pending").exists():
-                RequirementClarification.objects.create(
-                    requirement=req,
-                    question=q_text,
-                    status="pending",
-                    asked_by=user,
-                )
-                clarifications_created += 1
+            if q_text and (req.pk, q_text) not in known_questions:
+                known_questions.add((req.pk, q_text))
+                questions.append(RequirementClarification(requirement=req, question=q_text, status="pending", asked_by=user))
+    if questions:
+        RequirementClarification.objects.bulk_create(questions)
 
+    if not applied_req_ids and skipped_manual:
+        return {"ok": True, "run_id":run.id, "created_count":0, "updated_count":0,
+                "skipped_manual_count":len(skipped_manual), "skipped_unchanged_count":0,
+                "archived_count":0, "skipped_archived_count":len(skipped_archived),
+                "synced_req_count":len(code_map), "code_map":code_map, "evidence_added":0, "created":[]}
     if not applied_req_ids:
         return {"ok": False, "error": "所选需求均已归档或无有效标题，本次未写入"}
-    filtered_subset = filtered_subset or bool(skipped_archived)
+    filtered_subset = len(code_map) < len(all_drafts)
 
     for iss in ((run.review_summary or {}).get("issues") or []):
         ok_key = iss.get("origin_key") or ""
@@ -668,7 +688,7 @@ def apply_mining_run(
             )
             issues_created += 1
 
-    sync_label = f"本次关联 {len(applied_req_ids)} 条启用需求，未改变历史需求状态"
+    sync_label = f"本任务累计关联 {len(code_map)} 条启用需求，未改变历史需求状态"
     synced_prd = apply_code_map_to_prd(
         run.prd_markdown or "",
         all_drafts,
@@ -677,14 +697,11 @@ def apply_mining_run(
         sync_label=sync_label,
     )
     run_updates: list[str] = []
-    if synced_prd and synced_prd != run.prd_markdown:
-        run.prd_markdown = synced_prd
-        run_updates.append("prd_markdown")
 
     new_stats = dict(run.stats or {})
     new_stats["code_map"] = code_map
-    new_stats["synced_req_count"] = len(applied_req_ids)
-    new_stats["prd_chars"] = len(synced_prd or run.prd_markdown or "")
+    new_stats["synced_req_count"] = len(code_map)
+    new_stats["synced_prd_chars"] = len(synced_prd or "")
     if new_stats != (run.stats or {}):
         run.stats = new_stats
         run_updates.append("stats")
@@ -717,9 +734,10 @@ def apply_mining_run(
         "skipped_unchanged_count": len(skipped_unchanged),
         "archived_count": 0,
         "skipped_archived_count": len(skipped_archived),
-        "synced_req_count": len(applied_req_ids),
+        "synced_req_count": len(code_map),
+        "evidence_added": evidence_added,
         "code_map": code_map,
-        "clarifications_created": clarifications_created,
+        "clarifications_created": len(questions),
         "review_issues_created": issues_created,
         "document_id": doc.id if doc else None,
         "document_version": doc.version_label if doc else "",

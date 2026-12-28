@@ -71,3 +71,42 @@ class PreservationTests(TestCase):
         ProjectMember.objects.create(project=self.project,user=user,role="viewer")
         self.client.force_login(user)
         self.post(self.archive,self.decision,403)
+
+    def test_two_batches_share_a_document_without_losing_the_source_preview(self):
+        self.run.prd_markdown = "| 业务模块 / 候选需求数 | 20 |\n### 4.1 current\n" + "".join(
+            f"#### REQ-{i+1:03d} candidate-{i}\ntext-{i}\n" for i in range(20))
+        self.run.save()
+        for n, i in enumerate([12,1,12]):
+            summary = self.post(self.url, {"selected_origin_keys":[f"origin-{i}"]},201)
+            self.assertEqual(summary["synced_req_count"],min(n+1,2))
+        self.run.refresh_from_db()
+        self.assertEqual(self.run.prd_markdown.count("#### REQ-"),20)
+        md = self.run.prd_document.content
+        self.assertIn("#### REQ-002 candidate-12\n",md)
+        self.assertIn("#### REQ-003 candidate-1\n",md)
+        self.assertEqual(md.count("#### REQ-"),2)
+
+    def test_add_evidence_without_rewriting_identical_version_or_same_title(self):
+        data = {"selected_origin_keys":["origin-0"]}
+        self.post(self.url,data,201)
+        first = self.project.requirements.get(origin_key="origin-0")
+        self.run.draft_requirements[0]["evidences"] = [{"source_type":"runtime_api","source_ref":"GET /a"}]*2
+        self.run.save()
+        self.assertEqual(self.post(self.url,data,201)["evidence_added"],1)
+        self.assertEqual(self.post(self.url,data,201)["evidence_added"],0)
+        self.assertEqual(first.versions.get().evidences.count(),1)
+        self.run.draft_requirements[1].update(title=first.title,content="other")
+        self.run.save()
+        self.assertEqual(self.post(self.url,{"selected_origin_keys":["origin-1"]},201)["created_count"],1)
+        self.assertEqual(first.versions.get().content,"v1")
+
+    def test_replaying_an_older_snapshot_does_not_revert_a_newer_version(self):
+        data = {"selected_origin_keys":["origin-0"]}
+        self.post(self.url,data,201)
+        newer = RequirementMiningRun.objects.create(project=self.project,status="done",draft_requirements=[
+            {**self.run.draft_requirements[0],"content":"v2"}])
+        self.assertEqual(self.post(f"/api/requirements/mining-runs/{newer.id}/apply",data,201)["updated_count"],1)
+        self.assertEqual(self.post(self.url,data,201)["updated_count"],0)
+        req = self.project.requirements.get(origin_key="origin-0")
+        self.assertEqual(req.current_version,2)
+        self.assertEqual(req.versions.get(version_no=2).content,"v2")
