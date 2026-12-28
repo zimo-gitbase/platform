@@ -98,6 +98,13 @@ def build_index(graphs, runtime, drafts, report, run_id):
                 if collection == "test_references":
                     detail += " · 仅定位调用，未执行"
                 key = add(label, "", detail, graph=g, row=r, action=(method, route))
+                if r.get("route_declaration"):
+                    declaration = r["route_declaration"]
+                    add("路由声明", "", detail, graph=g, row=declaration, action=(method, route))
+                    if r.get("method_scope_complete") is False:
+                        gap = f"{route}：处理函数 {r.get('handler')} 的完整 HTTP 方法范围未证实"
+                        if gap not in gaps:
+                            gaps.append(gap)
                 if collection == "contracts":
                     records[key]["responses"] = r["responses"]
                     records[key]["required_query"] = r.get("required_query", [])

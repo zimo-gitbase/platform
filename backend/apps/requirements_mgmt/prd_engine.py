@@ -207,6 +207,16 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> li
             "confidence": "high" if status == "verified_triple" else "medium",
             "content_hash": _safe_hash_file_line(root_map, impl.get("source_id") or impl.get("repo_role") or "backend", fp, ln),
         })
+        declaration = impl.get("route_declaration")
+        if declaration:
+            dfp, dln = declaration["file_path"], declaration["line_number"]
+            evidences.append({
+                "source_type": "code_ast", "source_id": impl.get("source_id"),
+                "repo_role": impl.get("repo_role") or "backend",
+                "source_ref": f"{dfp}:{dln}", "file_path": dfp, "line_number": dln,
+                "snippet": str(declaration.get("snippet") or "")[:400], "confidence": "medium",
+                "content_hash": _safe_hash_file_line(root_map, impl.get("source_id") or impl.get("repo_role") or "backend", dfp, dln),
+            })
     for cs in (ep.get("call_sites") or []):
         fp = cs.get("file_path", "")
         ln = cs.get("line_number")

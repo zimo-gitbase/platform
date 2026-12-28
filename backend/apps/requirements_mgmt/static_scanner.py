@@ -1011,6 +1011,10 @@ def scan_repository(root: Path, role: str = "fullstack", source_name: str = "") 
             "model_count": len(file_models),
         })
 
+    # Django 路由与跨文件真实处理函数关联（仅静态解析被测源码）。
+    from .django_routes import resolve_django_routes
+    backend_routes = resolve_django_routes(root, backend_routes, all_files_set, _extract_request_response_contract)
+
     # 解析文件间 import 边
     import_edges: list[tuple[str, str]] = []
     seen_edges: set[tuple[str, str]] = set()

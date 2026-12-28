@@ -12,8 +12,17 @@ def _condition(node):
     if not isinstance(node, (ast.Compare, ast.BoolOp, ast.Name, ast.UnaryOp, ast.Attribute, ast.Subscript)):
         return ""
     for child in ast.walk(node):
-        if isinstance(child, ast.Call) and not (isinstance(child.func, ast.Name) and child.func.id == "len"):
-            return ""
+        if isinstance(child, ast.Call):
+            is_len = isinstance(child.func, ast.Name) and child.func.id == "len"
+            # Record the literal field access expression as a static observation;
+            # never call it or assume a default, return value, or data source.
+            is_literal_get = (isinstance(child.func, ast.Attribute) and child.func.attr == "get"
+                              and len(child.args) in (1, 2) and not child.keywords
+                              and isinstance(child.args[0], ast.Constant)
+                              and isinstance(child.args[0].value, str)
+                              and all(isinstance(a, ast.Constant) for a in child.args))
+            if not (is_len or is_literal_get):
+                return ""
         if isinstance(child, ast.Constant) and isinstance(child.value, str):
             if not re.fullmatch(r"[\w .-]{0,32}", child.value):
                 return ""

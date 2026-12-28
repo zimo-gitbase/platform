@@ -132,6 +132,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "platform": route.get("platform", "http"),
                 "repo_role": rrole,
                 "conditions": route.get("conditions", []),
+                "route_declaration": route.get("route_declaration"),
+                "method_scope_complete": route.get("method_scope_complete"),
                 "source_id": g.get("source_id"),
                 "doc_summary": route.get("doc_summary", ""),
                 "snippet": route.get("snippet", ""),
