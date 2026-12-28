@@ -131,7 +131,7 @@
             <span class="kpi-sub">启用 {{ reqStats.active }} · 归档 {{ reqStats.archived }}</span>
           </button>
           <button type="button" class="kpi-card ok" :class="{ on: reqFilter.coverage === 'covered' }" @click="toggleReqCoverage('covered')">
-            <span class="kpi-label">用例覆盖率</span>
+            <span class="kpi-label">用例关联率</span>
             <b class="kpi-val">{{ reqStats.coverageRate }}%</b>
             <span class="kpi-sub">已覆盖 {{ reqStats.covered }} 条</span>
           </button>
