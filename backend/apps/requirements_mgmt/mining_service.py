@@ -537,6 +537,13 @@ def apply_mining_run(
     if only_confirmed:
         drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES
                   and d.get("review_state", "inference") == "inference"]
+    # No implicit promotion of technical leads to active requirements. Old snapshots
+    # lack semantic_kind; preserve their previous API behaviour without rewriting them.
+    deferred_technical = 0
+    if selected_origin_keys is None:
+        eligible = [d for d in drafts if d.get("semantic_kind") != "technical_lead"]
+        deferred_technical = len(drafts) - len(eligible)
+        drafts = eligible
     if selected_origin_keys is not None:
         if (not isinstance(selected_origin_keys, list) or not selected_origin_keys
                 or not all(isinstance(key, str) and key for key in selected_origin_keys)
@@ -547,6 +554,9 @@ def apply_mining_run(
 
 
     if not drafts:
+        if deferred_technical:
+            return {"ok": False, "error": "本次只有技术线索，不会自动入库。请在预览中复核并明确选择需要保存的条目。",
+                    "deferred_technical_count": deferred_technical}
         return {"ok": False, "error": "该任务无可入库需求"}
 
     created: list[dict[str, Any]] = []
@@ -691,6 +701,7 @@ def apply_mining_run(
     if not applied_req_ids and skipped_manual:
         return {"ok": True, "run_id":run.id, "created_count":0, "updated_count":0,
                 "skipped_manual_count":len(skipped_manual), "skipped_unchanged_count":0,
+                "deferred_technical_count":deferred_technical,
                 "archived_count":0, "skipped_archived_count":len(skipped_archived),
                 "synced_req_count":len(code_map), "code_map":code_map, "evidence_added":0, "created":[]}
     if not applied_req_ids:
@@ -764,6 +775,7 @@ def apply_mining_run(
         "ok": True,
         "run_id": run.id,
         "created_count": len(created),
+        "deferred_technical_count": deferred_technical,
         "updated_count": len(updated),
         "skipped_manual_count": len(skipped_manual),
         "skipped_unchanged_count": len(skipped_unchanged),
