@@ -53,13 +53,15 @@
         <el-button v-if="!local" :disabled="!!busy" @click="download">导出探索记录</el-button>
       </div>
       <el-tabs v-model="tab">
+        <el-tab-pane v-if="study.timeline" name="timeline" label="恢复时序" />
         <el-tab-pane v-if="study.comparisons" name="compare" label="反例检索" />
         <el-tab-pane v-if="!local" name="map" label="状态地图" />
         <el-tab-pane name="model" label="流程与风险" />
         <el-tab-pane v-if="local" name="review" label="独立会审" />
         <el-tab-pane v-if="local" name="matrix" label="故障检出矩阵" />
       </el-tabs>
-      <Counterexamples v-if="tab==='compare'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @challenge="challenge"/>
+      <RecoveryTimeline v-if="tab==='timeline'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @check="checkWindow"/>
+      <Counterexamples v-else-if="tab==='compare'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @challenge="challenge"/>
       <PathMap v-else-if="tab==='map'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @expand="expand" @hypothesis="hypothesis"/>
       <div v-else-if="tab!=='matrix'" class="columns">
         <aside class="panel">
@@ -111,6 +113,7 @@
               </table>
             </div>
             <div v-if="walk" class="actions">
+              <el-button v-if="study.timeline" @click="tab='timeline'">返回恢复时序</el-button>
               <el-button @click="tab='map'">{{ isTicketPath?'查看状态地图':'返回状态地图' }}</el-button>
               <router-link :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">复核本条路径 →</router-link>
               <router-link v-if="active.plan_id" :to="{path:'/plans/'+pid,query:{plan:active.plan_id}}">运行冻结计划 #{{ active.plan_id }}</router-link>
@@ -228,6 +231,7 @@ import {useRoute, useRouter, onBeforeRouteLeave} from 'vue-router'
 import {ElMessage, ElMessageBox} from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
+import RecoveryTimeline from '../components/RecoveryTimeline.vue'
 import TicketCheckpoints from '../components/TicketCheckpoints.vue'
 import { hasTickets, traceState } from '../components/ticketEvidence.js'
 import PathMap from '../components/PathMap.vue'
@@ -290,6 +294,7 @@ function show(data:any, reset=false){
     idx.value=Math.max(0,data.traces.findIndex((t:any)=>String(t.point)===route.query.point))
     tab.value=local.value && route.query.tab==='matrix'?'matrix':walk.value && !route.query.point?'map':'model'
     if (data.adapter==='walk-museum' && !route.query.point) tab.value='compare'
+    if (data.adapter==='walk-recovery' && !route.query.point) tab.value='timeline'
     if (data.adapter==='walk-tickets' && !route.query.point) {
       idx.value=Math.max(0,data.traces.findIndex((t:any)=>t.key==='ticket-redelivery'))
       tab.value='model'
@@ -323,6 +328,9 @@ async function explore(){
   const {adapter,limit,depth}=config.value
   const options=recoveryMode.value ? {adapter} : formMode.value || ticketMode.value ? {adapter,limit} : {adapter,limit,depth}
   if(await leave())await act(ticketMode.value || recoveryMode.value?'采集票务路径':'逐层探索',async()=>select(await api.flows(pid,'',options)))
+}
+async function checkWindow(spec:any){
+  await act('检查恢复时序',async()=>show(await flow('/window',{revision:study.value.revision,spec})))
 }
 async function challenge(spec:any){
   await act('核对反例',async()=>show(await flow('/challenge',{revision:study.value.revision,spec})))
