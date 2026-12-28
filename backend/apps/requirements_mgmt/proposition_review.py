@@ -2,33 +2,7 @@
 from collections import defaultdict
 
 from .cross_verify import normalize_endpoint_path
-
-
-def _status_declared(spec, status):
-    responses = {str(s).upper() for s in spec.get("responses", [])}
-    if not responses:
-        return None
-    return not responses.isdisjoint({"DEFAULT", str(status), str(status)[0] + "XX"})
-
-
-def _applicable(fact, specs):
-    """Keep alternative contracts visible. Unrelated repos needn't share Git SHAs."""
-    if fact.get("scope") == "source":
-        source, rev = fact.get("source_id"), fact.get("source_version")
-    else:
-        source = fact.get("deployment_source_id")
-        rev = fact.get("deployment_commit") or fact.get("source_commit")
-    if source is not None and rev:
-        same = [s for s in specs if s.get("source_id") == source]
-        if same:
-            return [s for s in same if s.get("source_version") == rev or s.get("commit") == rev]
-    if rev and fact.get("scope") == "runtime" and source is None:
-        matched = [s for s in specs if s.get("commit") == rev]
-        if matched:
-            return matched
-        if all(s.get("commit") for s in specs):
-            return []
-    return specs
+from .evidence_outcomes import contract_checks
 
 
 def review_claims(drafts, index):
@@ -97,45 +71,14 @@ def review_claims(drafts, index):
             if type(status) is not int or not 100 <= status <= 599:
                 continue
             specs = contracts.get(observed.get("operation"), [])
-            if not specs:
-                continue
+            if "comparable_contract_ids" in observed:
+                eligible = set(observed["comparable_contract_ids"])
+                if specs and not eligible:
+                    flag("scenario_gap", "同展示路径的契约无法与当前记录的具体路由匹配", observed, *specs)
+                specs = [spec for spec in specs if spec["id"] in eligible]
             if not rule:
-                # Only compare contracts selected for this unambiguous operation.
                 referenced = {f["id"] for f in linked if f["kind"] == "接口契约"}
                 specs = [s for s in specs if s["id"] in referenced]
-                if not specs:
-                    continue
-            applied = _applicable(observed, specs)
-            if not applied:
-                flag("scenario_gap", "方法和路径相同，但证据的来源版本与契约不一致，不作矛盾判定", observed, *specs)
-                continue
-            decisions = {_status_declared(spec, status) for spec in applied}
-            if decisions == {False}:
-                flag("contradiction", f"{observed['kind']}中的 HTTP {status} 未在所比契约声明；请核对适用部署和错误约定",
-                     *applied, observed)
-            elif False in decisions and len(decisions) > 1:
-                flag("scenario_gap", f"不同契约对 HTTP {status} 的声明不一致或不完整，适用版本待核对", *applied, observed)
-            keys = observed.get("query_keys")
-            if keys is None or not 200 <= status < 300:
-                continue
-            observed_keys = {k.removesuffix("[redacted]") for k in keys}
-            required = [set(s.get("required_query", [])) for s in applied]
-            common = set.intersection(*required) - observed_keys
-            disputed = set.union(*required) - observed_keys - common
-            if disputed:
-                flag("scenario_gap", "不同契约对必填查询参数 " + "、".join(sorted(disputed)) + " 的要求不一致",
-                     *applied, observed)
-            if not common:
-                continue
-            fields = "、".join(sorted(common))
-            complete = observed.get("query_keys_complete")
-            if not all(s.get("query_contract_complete", True) for s in applied):
-                flag("scenario_gap", f"契约含未解析的参数引用，无法确认 {fields} 在此操作是否必填",
-                     *applied, observed)
-            elif complete is True:
-                flag("contradiction", f"成功响应的完整请求键清单缺少契约必填查询参数 {fields}，需核实部署或代理补全",
-                     *applied, observed)
-            elif complete is False or len(keys) < 20:
-                flag("scenario_gap", f"采集的查询键未见 {fields}，但键清单完整性未证实，不能判定违反契约",
-                     *applied, observed)
+            for category, _, message, applied in contract_checks(dict(observed, http_status=status), specs):
+                flag(category, message, *applied, observed)
     return issues

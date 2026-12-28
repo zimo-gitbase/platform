@@ -7,7 +7,8 @@ import re
 
 from .conditions import describe
 from .fact_relations import relate_candidates
-from .cross_verify import normalize_endpoint_path
+from .cross_verify import normalize_endpoint_path, _capture_path, _path, _PathEvidence, _method as http_method
+from .evidence_outcomes import network_outcome, expected_rule_outcome
 
 
 def digest(value):
@@ -122,12 +123,12 @@ def _ref(value):
 
 
 def _method(row):
-    return str(row.get("method") or "ANY").upper()
+    return http_method(row)
 
 
 def build_index(graphs, runtime, drafts, report, run_id):
     """Index observations and references, not business acceptance or test execution."""
-    records, gaps = {}, []
+    records, gaps, operation_paths = {}, [], {}
     names = [g.get("source_id") if g.get("source_id") is not None else f"graph:{i}"
              for i, g in enumerate(graphs, 1)]
     counts = Counter(names)
@@ -157,6 +158,10 @@ def build_index(graphs, runtime, drafts, report, run_id):
         if meta.get("call_chain"):
             # The wrapper can change without touching the call site.
             version, vk = digest([version, meta["call_chain"]]), "call_chain"
+        if meta.get("outcome_anchors") or meta.get("service_anchors") or meta.get("service_chain"):
+            # Guards and delegated service facts may depend on other files.
+            version, vk = digest([version, meta.get("outcome_anchors"), meta.get("service_anchors"),
+                                  meta.get("service_chain")]), "source_chain"
         data = dict(id=key, kind=kind, ref=ref, detail=detail, version=version,
                     version_kind=vk, run_id=run_id, scope="runtime" if graph is None else "source",
                     source_id=sid, source_version=revision, commit=commit, links=[])
@@ -169,6 +174,18 @@ def build_index(graphs, runtime, drafts, report, run_id):
             # Never overwrite a conflicting snapshot/event in the same run.
             key = data["id"] = digest([identity, version])[:20]
         return records.setdefault(key, data)
+
+    def anchors_at(value, graph):
+        """Preserve nested static provenance; attach versions only to coordinates."""
+        if isinstance(value, list):
+            return [anchors_at(item, graph) for item in value]
+        if isinstance(value, dict):
+            item = {key: anchors_at(child, graph) for key, child in value.items()}
+            if item.get("file_path") and _line(item.get("line_number")):
+                item.update(source_id=names[graph_ids[id(graph)]], source_version=revisions[id(graph)],
+                            file_version=graph.get("digests", {}).get(item["file_path"], ""))
+            return item
+        return value
 
     graph_ids = {id(g): i for i, g in enumerate(graphs)}
     for g in graphs:
@@ -213,7 +230,8 @@ def build_index(graphs, runtime, drafts, report, run_id):
                     if chain:
                         extra["call_chain"] = chain
                         token.append([(a["file_path"], a["line_number"]) for a in chain])
-                add(kind, "", detail, graph=g, row=row, op=op, token=token, meta=extra)
+                fact = add(kind, "", detail, graph=g, row=row, op=op, token=token, meta=extra)
+                operation_paths[fact["id"]] = _path(raw)
                 if row.get("route_declaration"):
                     add("路由声明", "", f"{method} {route}", graph=g, row=row["route_declaration"], op=op, token=token)
                     if row.get("method_scope_complete") is False:
@@ -221,13 +239,30 @@ def build_index(graphs, runtime, drafts, report, run_id):
                 for rule in row.get("conditions", []):
                     # Include operation, typed trigger/outcome and exact handler provenance.
                     # The same branch line can serve two methods or paths.
-                    add("源码分支", "", describe(rule), graph=g, row={**row, **rule}, op=op,
-                        token=[token, rule], meta={"rule": dict(rule)})
+                    expected = expected_rule_outcome(rule)
+                    anchor_rows = [{"file_path": row.get("file_path"), "line_number": rule.get("line_number"), "kind": "trigger"},
+                                   {"file_path": row.get("file_path"), "line_number": rule.get("outcome_line") or rule.get("line_number"), "kind": "result"},
+                                   *rule.get("status_evidence", [])]
+                    anchors = []
+                    for anchor in anchor_rows:
+                        fp, ln = anchor.get("file_path"), _line(anchor.get("line_number"))
+                        if fp and ln:
+                            anchors.append(dict(source_id=names[graph_ids[id(g)]], file_path=fp, line_number=ln,
+                                                kind=anchor.get("kind"), source_version=revisions[id(g)],
+                                                file_version=g.get("digests", {}).get(fp, "")))
+                    item = add("源码分支", "", describe(rule), graph=g, row={**row, **rule}, op=op,
+                        token=[token, rule], meta={"rule": dict(rule), "expected_outcome": expected,
+                                                  "outcome_anchors": anchors})
+                    operation_paths[item["id"]] = _path(raw)
                 for service in row.get("service_facts", []):
+                    provenance = anchors_at({k: service[k] for k in ("dataflow", "condition_sources", "field_origins",
+                                                                     "argument_origins", "call_chain") if k in service}, g)
                     add("服务源码观察", "", service.get("detail", ""), graph=g,
                         row=service, op=op, token=[token, service],
                         meta={"service_kind": service.get("kind"), "condition": service.get("condition"),
-                              "service_chain": service.get("call_chain", []), "execution_state": "unknown"})
+                              "service_chain": provenance.pop("call_chain", []), "service_anchors": provenance,
+                              **provenance,
+                              "source_kind": "static", "execution_state": "unknown", "business_verified": False})
                 for gap in row.get("service_gaps", []):
                     gaps.append(f"{method} {route} · {gap}")
         for test in g.get("tests", []):
@@ -245,31 +280,17 @@ def build_index(graphs, runtime, drafts, report, run_id):
     runtime = runtime or {}
     for i, ev in enumerate(runtime.get("network", []), 1):
         method, path = _method(ev), normalize_endpoint_path(ev.get("path"))
-        http = _status(ev.get("status"))
-        rid, aid = _ref(ev.get("request_id")), _ref(ev.get("action_id"))
-        outcome = str(ev.get("outcome") or ("http_error" if http and http >= 400 else
-                      "response" if http else "transport_failure" if ev.get("error") else "unknown"))
-        extra = dict(request_id=rid, action_id=aid, action_label=_ref(ev.get("action_label")),
-                     action_kind=_ref(ev.get("action_kind")), association=_ref(ev.get("association")),
-                     outcome=outcome, http_status=http)
-        for field in ("response_keys", "body_keys"):
-            if isinstance(ev.get(field), list):
-                extra[field] = _public_keys(ev[field])
+        extra = network_outcome(ev, i)
+        http, rid = extra["http_status"], extra["request_id"]
+        extra.update(action_label=_ref(ev.get("action_label")),
+                     action_kind=_ref(ev.get("action_kind")), association=_ref(ev.get("association")))
         if isinstance(ev.get("same_origin"), bool):
             extra["same_origin"] = ev["same_origin"]
-        if isinstance(ev.get("query_keys"), list):
-            extra["query_keys"] = _public_keys(ev["query_keys"])
-            complete = ev.get("query_keys_complete")
-            lossless = (len(ev["query_keys"]) <= 40 and all(isinstance(k, str) and len(k) <= 100
-                                                         for k in ev["query_keys"]))
-            extra["query_keys_complete"] = (complete and lossless) if isinstance(complete, bool) else None
-        for field in ("source_commit", "deployment_commit", "path_template"):
-            if ev.get(field):
-                extra[field] = _ref(ev[field])
-        if ev.get("deployment_source_id") is not None:
-            extra["deployment_source_id"] = ev["deployment_source_id"]
-        add("网络观察", f"请求 {rid or i}", f"{method} {path} · 响应 {http or '未知'} · {extra['action_label'] or '动作未知'}",
+        if ev.get("path_template"):
+            extra["path_template"] = _ref(ev["path_template"])
+        fact = add("网络观察", f"请求 {rid or i}", f"{method} {path} · 响应 {http or '未知'} · {extra['action_label'] or '动作未知'}",
             op=(method, path), token=["request", rid or i], meta=extra)
+        operation_paths[fact["id"]] = _capture_path(ev)
     for i, page in enumerate(runtime.get("ax", []), 1):
         signature = _sig(page.get("signature"))
         labels = [str(s)[:60] for k in ("headings", "buttons") for s in page.get(k, [])]
@@ -310,7 +331,60 @@ def build_index(graphs, runtime, drafts, report, run_id):
     if not any(g.get("test_references") for g in graphs):
         gaps.append("未定位到现有测试对接口的直接调用")
 
+    # Index comparisons as narrowly scoped pairs. A matching observed HTTP
+    # status is not a witness that a source condition triggered or caused it.
+    ambiguous = {(ep.get("method"), ep.get("path")) for ep in (report or {}).get("endpoints", [])
+                 if ep.get("path_ambiguous")}
+    by_operation = {}
+    for f in records.values():
+        if f.get("operation"):
+            by_operation.setdefault(f["operation"], []).append(f)
+    for f in records.values():
+        if f["kind"] not in ("源码分支", "网络观察") or not f.get("operation"):
+            continue
+        method, path = f["method"], f["path"]
+        peers = by_operation[f["operation"]]
+        f["comparable_contract_ids"] = []
+        if method == "ANY" or f.get("same_origin") is False or (method, path) in ambiguous:
+            continue
+        raw = operation_paths[f["id"]].split("/")
+        for spec in peers:
+            if spec["kind"] == "接口契约" and _PathEvidence._fits(
+                    operation_paths[spec["id"]].split("/"), raw,
+                    "rt" if f["kind"] == "网络观察" else "be"):
+                f["comparable_contract_ids"].append(spec["id"])
+        if f["kind"] != "源码分支":
+            continue
+        expected = f["expected_outcome"]["outcome"]
+        related = []
+        for observation in peers:
+            if observation["kind"] != "网络观察" or not observation.get("http_status") or observation.get("same_origin") is False:
+                continue
+            if not _PathEvidence._fits(raw, operation_paths[observation["id"]].split("/"), "rt"):
+                continue
+            # Known deployments at another revision are not evidence of this source guard.
+            deployed_id = observation.get("deployment_source_id")
+            deployed_commit = observation.get("deployment_commit") or observation.get("source_commit")
+            if (deployed_id is not None and deployed_id != f.get("source_id")
+                    or deployed_commit and f.get("source_version") and deployed_commit != f["source_version"]):
+                continue
+            status = "different_outcome_not_a_contradiction"
+            if expected["type"] == "http_status" and observation["http_status"] == expected["value"]:
+                status = "matching_http_status_only"
+            elif expected["type"] == "response_field_value" and expected.get("field") in observation.get("response_keys", []):
+                status = "matching_field_name_only"
+            related.append(dict(fact_id=observation["id"], relation=status,
+                                trigger_execution="unknown", result_verification="unknown"))
+        if related:
+            f["related_runtime_outcomes"] = related
     coverage = relate_candidates(records, drafts, report)
+    for draft in drafts:
+        if draft.get("rule"):
+            draft["expected_outcome"] = expected_rule_outcome(draft["rule"])
+            draft["related_runtime_outcomes"] = [dict(source_fact_id=k, **r)
+                for k in draft.get("direct_fact_ids", [])
+                for r in records[k].get("related_runtime_outcomes", [])]
+
     facts = list(records.values())
     return {"schema": 2, "run_id": run_id, "facts": facts, "gaps": list(dict.fromkeys(gaps)),
             "unlinked": sum(not f["links"] for f in facts), "link_summary": coverage}

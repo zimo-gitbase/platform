@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import networkx as nx
+from .evidence_outcomes import contract_checks, network_outcome, expected_rule_outcome
 
 HUB_STEMS = {
     "index", "main", "app", "server", "utils", "util", "helper", "helpers",
@@ -208,7 +209,9 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             verb = _method(contract)
             key = paths.add(contract.get("path", ""), "contract", verb)
             if key and verb != "ANY":
-                contracts[key, verb].append(contract)
+                contracts[key, verb].append({**contract, "source_id": g.get("source_id"),
+                                              "commit": g.get("commit", ""),
+                                              "source_version": g.get("commit", "")})
         for route in g.get("backend_routes") or []:
             method = _method(route)
             norm_p = paths.add(route.get("path", ""), "be", method)
@@ -251,12 +254,15 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "handler": route.get("handler", ""),
                 "platform": route.get("platform", "http"),
                 "repo_role": rrole,
-                "conditions": route.get("conditions", []),
+                "conditions": [{**rule, "expected_outcome": expected_rule_outcome(rule)}
+                               for rule in route.get("conditions", [])],
                 "service_facts": route.get("service_facts", []),
                 "service_gaps": route.get("service_gaps", []),
                 "route_declaration": route.get("route_declaration"),
                 "method_scope_complete": route.get("method_scope_complete"),
                 "source_id": g.get("source_id"),
+                "commit": g.get("commit", ""),
+                "file_version": g.get("digests", {}).get(route.get("file_path", ""), ""),
                 "doc_summary": route.get("doc_summary", ""),
                 "snippet": route.get("snippet", ""),
             })
@@ -296,6 +302,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "repo_role": g.get("repo_role") or "frontend",
                 "source_id": g.get("source_id"),
                 "snippet": call.get("snippet", ""),
+                "commit": g.get("commit", ""),
+                "file_version": g.get("digests", {}).get(call.get("file_path", ""), ""),
                 **{key: call[key] for key in ("call_chain", "source_anchor", "caller") if key in call},
             })
 
@@ -308,7 +316,9 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         if np and str(pr.get("method", "GET")).upper() == "GET":
             probe_by_path[np].append(pr)
 
-    for net in rt.get("network") or []:
+    for ordinal, net in enumerate(rt.get("network") or [], 1):
+        if net.get("same_origin") is False:
+            continue
         method = _method(net)
         captured = _capture_path(net)
         norm_p = paths.add(captured, "rt", method)
@@ -319,7 +329,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "methods": set(),
             "statuses": set(),
             "unknown_status": False,
-            "contract_gaps": set(),
+            "contract_gaps": [],
+            "observations": [],
             "query_keys": set(),
             "body_keys": set(),
             "response_keys": set(),
@@ -327,26 +338,25 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "errors": [],
         })
         bucket["methods"].add(method)
-        st = net.get("status")
-        if type(st) is int and 100 <= st <= 599:
+        observation = network_outcome(net, ordinal)
+        st = observation.get("http_status")
+        bucket["observations"].append(observation)
+        if st is not None:
             bucket["statuses"].add(st)
-            # Compare each captured request, not the union of parameters of every visit.
-            for spec in contracts.get((norm_p, method), ()):
-                if not paths._fits(_path(spec["path"]).split("/"), captured.split("/"), "rt"):
-                    continue
-                allowed = {str(code).upper() for code in spec.get("responses") or ()}
-                if allowed and allowed.isdisjoint({str(st), str(st)[0] + "XX", "DEFAULT"}):
-                    bucket["contract_gaps"].add(("response_contract", f"{method} HTTP {st} 未在该操作的响应契约中声明"))
-                keys = net.get("query_keys")
-                if 200 <= st < 300 and isinstance(keys, list) and len(keys) < 20:
-                    missing = sorted(set(spec.get("required_query") or ()) - {k.removesuffix("[redacted]") for k in keys})
-                    if missing:
-                        bucket["contract_gaps"].add(("required_query", f"{method} 成功请求未见契约必填的查询字段：{missing[:6]}"))
+            # Every request carries its own observed fields/status. Never fuse
+            # differing response shapes or pick one of competing contract versions.
+            applicable_path = [spec for spec in contracts.get((norm_p, method), ())
+                               if paths._fits(_path(spec["path"]).split("/"), captured.split("/"), "rt")]
+            for category, kind, detail, selected in contract_checks(observation, applicable_path):
+                bucket["contract_gaps"].append(dict(category=category, kind=kind, detail=detail,
+                    request_id=observation["request_id"], request_ordinal=ordinal,
+                    contract_sources=[{k: spec.get(k) for k in ("source_id", "commit", "file_path", "line_number")}
+                                      for spec in selected]))
         else:
             bucket["unknown_status"] = True
-        bucket["query_keys"].update(net.get("query_keys") or [])
-        bucket["body_keys"].update(net.get("body_keys") or [])
-        bucket["response_keys"].update(net.get("response_keys") or [])
+        bucket["query_keys"].update(observation.get("query_keys") or [])
+        bucket["body_keys"].update(observation.get("body_keys") or [])
+        bucket["response_keys"].update(observation.get("response_keys") or [])
         if net.get("action_label"):
             bucket["actions"].add(str(net["action_label"]))
         if net.get("error"):
@@ -451,8 +461,12 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 conflict("multi_runtime_drift", f"{method} 在不同平台的完整方法声明中不一致：{detail}")
         if rn:
             if not ambiguous_path:
-                for kind, detail in sorted(rn["contract_gaps"]):
-                    conflict(kind, detail)
+                for finding in rn["contract_gaps"]:
+                    if finding["category"] == "contradiction":
+                        conflict(finding["kind"], finding["detail"])
+                        mismatches[-1].update({k: finding[k] for k in ("request_id","request_ordinal","contract_sources")})
+                    else:
+                        unknown.append(finding["detail"])
             # Failure of a request is evidence in its own right, not proof of the
             # business outcome. A documented rejection is not a source contradiction.
             expected = be["status_codes"] if be else set()
@@ -495,6 +509,10 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "rt_statuses": sorted(rn["statuses"]) if rn else [],
             "rt_actions": sorted(rn["actions"])[:8] if rn else [],
             "rt_response_keys": sorted(rn["response_keys"])[:12] if rn else [],
+            "rt_response_keys_semantics": "union_of_observed_key_names_only",
+            "runtime_observations": rn["observations"] if rn else [],
+            "runtime_contract_findings": rn["contract_gaps"] if rn and not ambiguous_path else [],
+            "business_verified": False,
             "query_keys": sorted((be["query_keys"] if be else set()) | (rn["query_keys"] if rn else set()))[:12],
             "body_keys": sorted((be["body_keys"] if be else set()) | (rn["body_keys"] if rn else set()))[:12],
             "status_codes": sorted(be["status_codes"])[:10] if be else [],
