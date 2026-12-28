@@ -252,6 +252,7 @@ def execute_mining_pipeline(
     runtime_url: str = "",
     crawl_opts: dict[str, Any] | None = None,
     use_llm: bool = False,
+    use_semantic_llm: bool = False,
     include_unconfirmed: bool = False,
     force_refresh_repos: bool = False,
     login_username: str = "",
@@ -357,7 +358,24 @@ def execute_mining_pipeline(
         index = build_index(repo_graphs, runtime_data, drafts, cross_report, run.pk)
         index["gaps"].extend(f"数据源 {m.get('source_id')} 无法读取" for m in sources_meta if m.get("error"))
         cross_report["fact_index"] = index
+        semantic_stats = None
+        if use_semantic_llm is True and not _is_cancelled(run):
+            from .semantic_discovery import generate_semantic_candidates
+            _record_stage(run, "阶段 4/5：按已授权的脱敏事实生成业务假设并独立质疑…", 85)
+            semantic_stats = generate_semantic_candidates(
+                drafts, index, enabled=True, allow_fact_transfer=True,
+                cancel_check=lambda: _is_cancelled(run),
+            )
         review_summary = verify_and_review_drafts(drafts, cross_report, root_map)
+        # A model hypothesis cannot become an admitted requirement or an actual
+        # business assertion by matching provenance or surviving an AI review.
+        for draft in drafts:
+            if draft.get("candidate_origin") == "model_hypothesis":
+                draft["semantic_kind"] = "technical_lead"
+                if draft.get("review_state") != "conflict":
+                    draft["review_state"] = "unknown"
+                draft["confidence"] = "low"
+                draft["intent_status"] = "unconfirmed"
 
         suggestions = None
         if use_llm and not _is_cancelled(run):
@@ -423,6 +441,8 @@ def execute_mining_pipeline(
         }
         if suggestions:
             run.stats["suggestions"] = suggestions
+        if semantic_stats is not None:
+            run.stats["semantic_discovery"] = semantic_stats
         # The fact index is the canonical service record. Do not serialize it
         # again in every implementation (large projects otherwise duplicate
         # the full chain into every API response).
@@ -468,6 +488,7 @@ def start_mining_run_async(
     runtime_url: str = "",
     crawl_opts: dict[str, Any] | None = None,
     use_llm: bool = False,
+    use_semantic_llm: bool = False,
     include_unconfirmed: bool = False,
     force_refresh_repos: bool = False,
     login_username: str = "",
@@ -477,6 +498,8 @@ def start_mining_run_async(
     safe_opts = {
         "runtime_url": (runtime_url or "").strip(),
         "use_llm": bool(use_llm),
+        # Separate, per-run authorization: old question-only opt-in is not consent.
+        "use_semantic_llm": use_semantic_llm is True,
         "include_unconfirmed": bool(include_unconfirmed),
         "force_refresh_repos": bool(force_refresh_repos),
         "max_pages": int((crawl_opts or {}).get("max_pages") or 12),
@@ -504,6 +527,7 @@ def start_mining_run_async(
                 runtime_url=safe_opts["runtime_url"],
                 crawl_opts=safe_opts,
                 use_llm=safe_opts["use_llm"],
+                use_semantic_llm=safe_opts["use_semantic_llm"],
                 include_unconfirmed=safe_opts["include_unconfirmed"],
                 force_refresh_repos=safe_opts["force_refresh_repos"],
                 login_username=login_username,
@@ -542,7 +566,13 @@ def apply_mining_run(
 
     project = run.project
     all_drafts = list(run.draft_requirements or [])
-    drafts = list(all_drafts)
+    model_hypotheses = {d.get("origin_key") for d in all_drafts
+                        if d.get("candidate_origin") == "model_hypothesis"}
+    if isinstance(selected_origin_keys, list) and any(
+        isinstance(key, str) and key in model_hypotheses for key in selected_origin_keys
+    ):
+        return {"ok": False, "error": "模型业务假设只能复核，不能直接入库。请核对真实业务预期及证据后手动创建需求。"}
+    drafts = [d for d in all_drafts if d.get("candidate_origin") != "model_hypothesis"]
     if only_confirmed:
         drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES
                   and d.get("review_state", "inference") == "inference"]

@@ -595,7 +595,7 @@ def start_mining_view(request, project_id: int):
     if runtime_url and not runtime_url.startswith(("http://", "https://")):
         return fail("运行界面地址必须以 http:// 或 https:// 开头")
 
-    for option in ("use_llm", "include_unconfirmed", "probe_auth", "force_refresh_repos"):
+    for option in ("use_llm", "use_semantic_llm", "include_unconfirmed", "probe_auth", "force_refresh_repos"):
         if option in data and type(data[option]) is not bool:
             return fail(f"{option} 必须使用布尔值")
     for field,low,high in (("max_depth",0,4),("max_pages",1,40),("timeout_seconds",15,300)):
@@ -616,6 +616,7 @@ def start_mining_view(request, project_id: int):
             "timeout_seconds": data.get("timeout_seconds", 120),
         },
         use_llm=bool(data.get("use_llm", False)),
+        use_semantic_llm=data.get("use_semantic_llm") is True,
         include_unconfirmed=bool(data.get("include_unconfirmed", False)),
         force_refresh_repos=bool(data.get("force_refresh_repos", False)),
         login_username=str(data.get("login_username") or "").strip(),

@@ -11,7 +11,7 @@ BATCH_SIZE = 8
 
 
 def progress(drafts, attempts=0, message=""):
-    eligible = [d for d in drafts if d.get("fact_ids")]
+    eligible = [d for d in drafts if d.get("fact_ids") and d.get("candidate_origin") != "model_hypothesis"]
     return dict(batch_size=BATCH_SIZE, attempts=attempts, message=message,
                 pending=sum("model_attempt" not in d for d in eligible),
                 accepted=sum("model_note" in d for d in eligible),
@@ -21,7 +21,8 @@ def progress(drafts, attempts=0, message=""):
 
 def suggest_next(drafts, attempts=0):
     from .prd_engine import _llm_chat_json
-    remaining = [d for d in drafts if d.get("fact_ids") and not d.get("model_note")]
+    remaining = [d for d in drafts if d.get("fact_ids") and not d.get("model_note")
+                 and d.get("candidate_origin") != "model_hypothesis"]
     # A rejected element cannot starve untouched elements, even when every call fails.
     remaining.sort(key=lambda d: d.get("model_attempt", 0))
     batch = remaining[:BATCH_SIZE]

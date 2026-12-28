@@ -84,6 +84,7 @@
           <div class="m-checks">
             <el-checkbox v-model="runForm.probe_auth">执行安全只读未登录鉴权探针（仅 GET 非破坏性端点）</el-checkbox>
             <el-checkbox v-model="runForm.use_llm">允许把标题、候选正文摘要及证据编号发送给配置的模型，首批最多 8 条，仅生成待复核问题</el-checkbox>
+            <el-checkbox v-model="runForm.use_semantic_llm" data-testid="mining-semantic-consent">启用模型业务语义推断（将脱敏事实类型、字段符号、条件与结果摘要发送至已配置模型；不发送原始源码或运行数据，结果仅供复核）</el-checkbox>
             <el-checkbox v-model="runForm.include_unconfirmed">包含单源线索、条件分支与差异项</el-checkbox>
             <el-checkbox v-model="runForm.force_refresh_repos">强制重新浅克隆 GitHub 缓存</el-checkbox>
           </div>
@@ -233,6 +234,11 @@
         <p v-if="activeRun?.stats?.synced_req_count">
           此任务已累计关联 {{ activeRun.stats.synced_req_count }} 条，已入库文档可在文档历史中查看。此处保留完整草稿。
         </p>
+        <section v-if="semanticStats" class="m-inline" data-testid="mining-semantic-summary" style="flex-wrap:wrap">
+          <el-tag size="small" type="warning">业务语义假设 · 需独立验证</el-tag>
+          <span>{{ semanticStats.message || '请展开候选查看依据与尚待验证的问题。' }}</span>
+          <small>模型假设不可直接入库，请核对后手动创建需求。</small>
+        </section>
         <section v-if="suggestions" class="m-inline" style="flex-wrap:wrap">
           <span>模型辅助 · 已尝试 {{ suggestions.attempts }} 批 · 问题 {{ suggestions.accepted }} 条 · 未处理 {{ suggestions.pending }} 条 · 未采纳 {{ suggestions.rejected }} 条 · 无证据跳过 {{ suggestions.unsupported }} 条</span>
           <el-button size="small" v-if="suggestions.pending || suggestions.rejected"
@@ -268,7 +274,7 @@
           max-height="380"
           @selection-change="onSelectionChange"
         >
-          <el-table-column type="selection" width="42" :reserve-selection="true" />
+          <el-table-column type="selection" width="42" :reserve-selection="true" :selectable="canSelectDraft" />
           <el-table-column type="expand">
             <template #default="{row}">
               <section style="padding:6px 40px;white-space:pre-wrap;overflow-wrap:anywhere">
@@ -276,6 +282,7 @@
                 <p v-for="(note,i) in row.review_notes" :key="i">
                   {{ note.message }} · {{ note.fact_ids.join('、') }}
                 </p>
+                <p v-if="row.candidate_origin === 'model_hypothesis'"><b>模型业务假设 · 尚未独立证实，不可直接入库。</b></p>
                 <p v-if="row.model_note">模型提出的待复核问题（未写入验收标准） · {{ row.model_note.question }} · {{ row.model_note.fact_id }}</p>
                 <p>{{ row.content }}</p>
                 <p>{{ row.acceptance_criteria }}</p>
@@ -294,7 +301,7 @@
           <el-table-column label="复核" width="98">
             <template #default="{ row }">
               <el-tag :type="row.review_state === 'conflict' ? 'danger' : 'info'" size="small">
-                {{ row.review_state === 'conflict' ? '存在差异' : row.review_state === 'inference' ? '推断需求' : '待核实' }}
+                {{ row.candidate_origin === 'model_hypothesis' ? '模型假设' : row.review_state === 'conflict' ? '存在差异' : row.review_state === 'inference' ? '推断需求' : '待核实' }}
               </el-tag>
             </template>
           </el-table-column>
@@ -401,6 +408,8 @@ const starting = ref(false)
 const applying = ref(false)
 const suggesting = ref(false)
 const suggestions = computed(() => activeRun.value?.stats?.suggestions)
+const semanticStats = computed(() => activeRun.value?.stats?.semantic_discovery)
+function canSelectDraft(row: any) { return row.candidate_origin !== "model_hypothesis" }
 async function continueSuggestions() {
   if (!activeRun.value || suggesting.value) return
   suggesting.value = true
@@ -450,6 +459,7 @@ const runForm = reactive({
   login_password: '',
   probe_auth: false,
   use_llm: false,
+  use_semantic_llm: false,
   include_unconfirmed: true,
   force_refresh_repos: false,
 })
@@ -637,6 +647,7 @@ async function startRun() {
   try {
     const created: any = await api.startRequirementMining(props.projectId, { ...runForm })
     runForm.login_password = ''
+    runForm.use_semantic_llm = false
     resetSelection()
     prdViewMode.value = 'reqs'
     fullPrdMarkdown.value = ''
@@ -662,7 +673,7 @@ async function cancelRun() {
 }
 
 function onSelectionChange(rows: any[]) {
-  selectedKeys.value = rows.map((r) => r.origin_key).filter(Boolean)
+  selectedKeys.value = rows.filter(canSelectDraft).map((r) => r.origin_key).filter(Boolean)
 }
 
 async function applyRun() {
