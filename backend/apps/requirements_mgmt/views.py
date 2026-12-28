@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 from apps.core.api import ok, fail, parse_body, current_operator, can_write_project
@@ -68,6 +69,39 @@ def create_requirement_view(request, project_id: int):
 def requirement_detail(request, req_id: int):
     req = get_object_or_404(Requirement, id=req_id)
     return ok(trace_for_requirement(req))
+
+@csrf_exempt
+@transaction.atomic
+def archive_requirement_view(request, req_id: int):
+    """只接受对一条当前版本的明确决定。状态与审计记录必须同时写入。"""
+    from django.utils import timezone
+    from apps.core.models import AuditLog
+    if request.method != "POST":
+        return fail("仅支持 POST", status=405)
+    req = get_object_or_404(Requirement.objects.select_for_update(), pk=req_id)
+    operator = current_operator(request)
+    if not can_write_project(operator, req.project):
+        return fail("无项目写权限", status=403)
+    data = parse_body(request)
+    if not isinstance(data, dict) or data.get("confirmed") is not True or data.get("code") != req.code:
+        return fail("请明确确认本条需求编号")
+    version = data.get("version")
+    refs = [data.get("reason"), data.get("evidence")]
+    if not all(isinstance(v, str) and 1 <= len(v.strip()) <= 500 for v in refs):
+        return fail("归档原因与证据引用均必填，每项最多 500 字")
+    if type(version) is not int or version != req.current_version or req.status != "active":
+        return fail("需求版本或状态已更新，请刷新后重新复核", status=409)
+    changed = Requirement.objects.filter(pk=req.pk, current_version=version, status="active").update(
+        status="archived", updated_at=timezone.now())
+    if not changed:
+        return fail("需求已变更，请重新复核", status=409)
+    AuditLog.objects.create(actor=operator, action="requirement.archive", object_type="requirement",
+                            object_id=str(req.id), detail={"project_id": req.project_id, "version": version,
+                            "code": req.code, "reason": refs[0].strip(), "evidence": refs[1].strip()})
+    from apps.projects.standards import invalidate_report_cache
+    transaction.on_commit(invalidate_report_cache)
+    return ok({"id": req.id, "status": "archived"})
+
 
 @csrf_exempt
 def upgrade_requirement_view(request, req_id: int):

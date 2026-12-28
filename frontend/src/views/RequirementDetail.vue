@@ -3,7 +3,21 @@
     <PageHeader :title="r.code + ' · ' + r.title" :crumb="t('req.crumb', { key: r.project_key || '' })" back="/">
       <el-tag size="large" :type="statusType(r.status)">{{ statusLabel(r.status) }}</el-tag>
       <span class="chip">{{ t('req.currentVersion', { v: r.current_version }) }}</span>
+      <el-button v-if="r.status === 'active'" plain @click="openArchive">归档本条需求</el-button>
     </PageHeader>
+    <el-dialog v-model="archiveOpen" title="复核归档依据" width="min(510px,94vw)">
+      <p>{{ r.code }} · {{ r.title }} · v{{ r.current_version }}</p>
+      <p>归档后仍保留全部版本、{{ r.testcases.length }} 条用例关联和 {{ r.defects.length }} 条缺陷关联。</p>
+      <el-form label-position="top">
+        <el-form-item label="归档原因"><el-input v-model="reason" maxlength="500" /></el-form-item>
+        <el-form-item label="证据引用"><el-input v-model="evidence" placeholder="例如评审记录编号或变更单" maxlength="500" /></el-form-item>
+        <el-checkbox v-model="confirmed">已核对依据，确认归档 {{ r.code }}</el-checkbox>
+      </el-form>
+      <template #footer>
+        <el-button @click="archiveOpen=false">取消</el-button>
+        <el-button type="danger" :disabled="!confirmed || !reason.trim() || !evidence.trim()" :loading="archiving" @click="archive">确认归档</el-button>
+      </template>
+    </el-dialog>
 
     <div class="cols">
       <div class="side">
@@ -116,6 +130,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel } from '../status'
@@ -130,6 +145,25 @@ const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref('');
 const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const regenBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
+const archiveOpen = ref(false), archiving = ref(false), confirmed = ref(false)
+const reason = ref(''), evidence = ref('')
+let reviewed: {id:number;code:string;version:number}
+function openArchive() {
+  reviewed = {id:r.value.id, code:r.value.code, version:r.value.current_version}
+  reason.value = evidence.value = ''
+  confirmed.value = false
+  archiveOpen.value = true
+}
+async function archive() {
+  if (archiving.value || reviewed.id !== Number(route.params.id)) return
+  archiving.value = true
+  try {
+    await api.archiveRequirement(reviewed.id, {...reviewed, confirmed:confirmed.value, reason:reason.value, evidence:evidence.value})
+    archiveOpen.value = false
+    await load()
+    ElMessage.success('本条需求已归档，历史关联已保留')
+  } catch (e:any) { ElMessage.error(e.message) } finally { archiving.value = false }
+}
 async function createCase() {
   if (!caseTitle.value.trim()) { caseMsg.value = '先填一个用例标题'; return }
   caseBusy.value = true

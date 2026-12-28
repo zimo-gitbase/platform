@@ -475,10 +475,20 @@ class PolyglotCrossVerifyAndIdempotencyTests(TestCase):
             project=legacy_proj, status="done", draft_requirements=drafts, prd_markdown=raw_prd,
         )
 
-        res = apply_mining_run(run, user=self.user, only_confirmed=True, archive_previous=True)
+        rejected = apply_mining_run(run, user=self.user, only_confirmed=True, archive_previous=True)
+        self.assertFalse(rejected["ok"])
+        self.assertEqual(legacy_proj.requirements.count(), 3)
+        res = apply_mining_run(run, user=self.user, only_confirmed=True)
         self.assertTrue(res["ok"])
         self.assertEqual(res["created_count"], 2)
-        self.assertEqual(res["archived_count"], 3)
+        self.assertEqual(res["archived_count"], 0)
+        self.assertEqual(legacy_proj.requirements.filter(status="active").count(), 5)
+        self.client.force_login(self.user)
+        for old in legacy_reqs:
+            response = self.client.post(f"/api/requirements/{old.id}/archive", {
+                "version": 1, "confirmed": True, "code": old.code, "evidence": "review-"+old.code,
+                "reason": "逐条复核通过"}, content_type="application/json")
+            self.assertEqual(response.status_code, 200)
         self.assertEqual(Requirement.objects.filter(project=legacy_proj, status="archived").count(), 3)
         # 历史用例关联必须 100% 保留
         self.assertEqual(RequirementCaseLink.objects.filter(testcase=tc, requirement=legacy_reqs[0]).count(), 1)
@@ -499,7 +509,7 @@ class PolyglotCrossVerifyAndIdempotencyTests(TestCase):
 
         # 二次幂等重跑不得产生重复同步行或改动 PRD
         first_content = doc.content
-        res2 = apply_mining_run(run, user=self.user, only_confirmed=True, archive_previous=True)
+        res2 = apply_mining_run(run, user=self.user, only_confirmed=True)
         self.assertTrue(res2["ok"])
         self.assertEqual(res2["created_count"], 0)
         self.assertEqual(res2["archived_count"], 0)

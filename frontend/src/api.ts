@@ -79,6 +79,8 @@ export const api = {
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
   importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),
   requirement: (id: number) => req(`/api/requirements/${id}/`),
+  archiveRequirement: (id: number, decision: {code:string; version:number; confirmed:boolean; reason:string; evidence:string}) =>
+    req(`/api/requirements/${id}/archive`, {method: 'POST', body: JSON.stringify(decision)}),
   upgradeRequirement: (id: number, content: string, note: string, autoRegen = true) => req(`/api/requirements/${id}/upgrade`, { method: 'POST', body: JSON.stringify({ content, change_note: note, auto_regen: autoRegen }) }),
   regenerateRequirement: (id: number, body: any = {}) => req(`/api/requirements/${id}/regenerate`, { method: 'POST', body: JSON.stringify(body) }),
   createTestcase: (pid: number, body: object) => req(`/api/projects/${pid}/testcases/`, { method: 'POST', body: JSON.stringify(body) }),
@@ -275,7 +277,7 @@ export const api = {
   cancelMiningRun: (runId: number) => req(`/api/requirements/mining-runs/${runId}/cancel`, { method: 'POST', body: '{}' }),
   applyMiningRun: (
     runId: number,
-    opts?: string[] | { selected_origin_keys?: string[]; only_confirmed?: boolean; archive_previous?: boolean },
+    opts?: string[] | { selected_origin_keys?: string[]; only_confirmed?: boolean },
   ) => {
     const payload = Array.isArray(opts)
       ? { selected_origin_keys: opts }

@@ -21,6 +21,7 @@ from django.db import OperationalError, close_old_connections, connection, trans
 from django.utils import timezone
 
 from apps.core.module_views import normalize_module
+from apps.projects.models import Project
 from .cross_verify import build_cross_verification, cluster_modules
 from .models import (
     CodebaseScanResult,
@@ -477,10 +478,14 @@ def apply_mining_run(
     不变量：
     - 写入/匹配到的真实 Requirement.code 会通过 apply_code_map_to_prd 回填至 run.prd_markdown 与 RequirementDocument；
     - 重复执行 N 次不会堆积重复需求或文档，也不会覆盖人工编辑过的 v2+ 需求；
-    - 若 archive_previous=True，仅将未入选的旧 active 需求标记为 archived，绝不删除记录或破坏用例/缺陷关联。
+    - 挖掘任务无权改变历史记录的启用状态，旧版批量归档参数必须显式拒绝。
     """
     from .services import _next_code
 
+    if archive_previous:
+        return {"ok": False, "error": "已停用批量归档。请在单条需求详情中提供依据并确认。"}
+    run = RequirementMiningRun.objects.select_for_update().get(pk=run.pk)
+    Project.objects.select_for_update().get(pk=run.project_id)
     if run.status != "done":
         return {"ok": False, "error": f"任务当前状态为 {run.status}，仅已完成任务可入库"}
 
@@ -489,13 +494,17 @@ def apply_mining_run(
     drafts = list(all_drafts)
     if only_confirmed:
         drafts = [d for d in drafts if d.get("cross_status") in VERIFIED_STATUSES]
-    if selected_origin_keys:
+    if selected_origin_keys is not None:
+        if (not isinstance(selected_origin_keys, list) or not selected_origin_keys
+                or not all(isinstance(key, str) and key for key in selected_origin_keys)
+                or not set(selected_origin_keys).issubset({d.get("origin_key") for d in all_drafts})):
+            return {"ok": False, "error": "选择为空或不属于当前挖掘任务，请重新选择"}
         allow = set(selected_origin_keys)
         drafts = [d for d in drafts if d.get("origin_key") in allow]
 
     filtered_subset = bool(selected_origin_keys or only_confirmed)
 
-    if not drafts and not run.prd_markdown:
+    if not drafts:
         return {"ok": False, "error": "该任务无可入库需求"}
 
     created: list[dict[str, Any]] = []
@@ -505,6 +514,7 @@ def apply_mining_run(
     clarifications_created = 0
     issues_created = 0
 
+    skipped_archived = []
     existing_by_key = {
         r.origin_key: r
         for r in Requirement.objects.filter(project=project).exclude(origin_key="")
@@ -532,6 +542,9 @@ def apply_mining_run(
             req = existing_by_mod_title.get((module, title))
 
         if req is not None:
+            if req.status != "active":
+                skipped_archived.append(req.code)
+                continue
             latest_ver = req.versions.filter(version_no=req.current_version).first()
             if latest_ver and latest_ver.source not in ("mined",):
                 skipped_manual.append({"code": req.code, "title": req.title})
@@ -561,9 +574,7 @@ def apply_mining_run(
             req.confidence = conf
             if not req.origin_key and okey:
                 req.origin_key = okey
-            if req.status != "active" and archive_previous:
-                req.status = "active"
-            req.save(update_fields=["current_version", "confidence", "origin_key", "status", "updated_at"])
+            req.save(update_fields=["current_version", "confidence", "origin_key", "updated_at"])
             updated.append({"id": req.id, "code": req.code, "title": req.title, "module": req.module})
         else:
             code = _next_code(project)
@@ -618,14 +629,9 @@ def apply_mining_run(
                 )
                 clarifications_created += 1
 
-    archived_count = 0
-    if archive_previous and applied_req_ids:
-        archived_count = (
-            Requirement.objects
-            .filter(project=project, status="active")
-            .exclude(id__in=applied_req_ids)
-            .update(status="archived", updated_at=timezone.now())
-        )
+    if not applied_req_ids:
+        return {"ok": False, "error": "所选需求均已归档或无有效标题，本次未写入"}
+    filtered_subset = filtered_subset or bool(skipped_archived)
 
     for iss in ((run.review_summary or {}).get("issues") or []):
         ok_key = iss.get("origin_key") or ""
@@ -643,12 +649,7 @@ def apply_mining_run(
             )
             issues_created += 1
 
-    effective_archived = archived_count or int((run.stats or {}).get("archived_previous_count") or 0)
-    sync_label = (
-        f"已与需求列表同步（启用 {len(applied_req_ids)} 条"
-        + (f"，归档旧需求 {effective_archived} 条" if effective_archived else "")
-        + "）"
-    )
+    sync_label = f"本次关联 {len(applied_req_ids)} 条启用需求，未改变历史需求状态"
     synced_prd = apply_code_map_to_prd(
         run.prd_markdown or "",
         all_drafts,
@@ -665,8 +666,6 @@ def apply_mining_run(
     new_stats["code_map"] = code_map
     new_stats["synced_req_count"] = len(applied_req_ids)
     new_stats["prd_chars"] = len(synced_prd or run.prd_markdown or "")
-    if archived_count:
-        new_stats["archived_previous_count"] = archived_count
     if new_stats != (run.stats or {}):
         run.stats = new_stats
         run_updates.append("stats")
@@ -697,7 +696,8 @@ def apply_mining_run(
         "updated_count": len(updated),
         "skipped_manual_count": len(skipped_manual),
         "skipped_unchanged_count": len(skipped_unchanged),
-        "archived_count": archived_count,
+        "archived_count": 0,
+        "skipped_archived_count": len(skipped_archived),
         "synced_req_count": len(applied_req_ids),
         "code_map": code_map,
         "clarifications_created": clarifications_created,

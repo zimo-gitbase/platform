@@ -232,7 +232,7 @@
           </el-radio-group>
           <div class="m-inline" style="flex-wrap: wrap;">
             <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库多源匹配项</el-checkbox>
-            <el-checkbox v-model="applyArchivePrevious" size="small">入库并归档旧启用需求（保留用例关联）</el-checkbox>
+            <small>保留已有需求。归档请在单条需求详情中复核。</small>
             <el-button size="small" @click="openPrdForRun(activeRun)">全屏阅读</el-button>
             <el-button size="small" @click="downloadMiningPrd(activeRun!.id)">下载 (.md)</el-button>
             <el-button size="small" type="primary" :loading="applying" data-testid="mining-apply-btn" @click="applyRun">
@@ -357,7 +357,6 @@ const prdViewMode = ref<'reqs' | 'markdown'>('markdown')
 const fullPrdMarkdown = ref('')
 const selectedKeys = ref<string[]>([])
 const applyOnlyConfirmed = ref(false)
-const applyArchivePrevious = ref(false)
 
 const addOpen = ref(false)
 const savingSrc = ref(false)
@@ -566,6 +565,7 @@ async function startRun() {
   try {
     const created: any = await api.startRequirementMining(props.projectId, { ...runForm })
     runForm.login_password = ''
+    selectedKeys.value = []
     activeRun.value = await api.miningRunDetail(created.id)
     subTab.value = 'runs'
     await refreshRuns()
@@ -598,11 +598,10 @@ async function applyRun() {
     const res: any = await api.applyMiningRun(activeRun.value.id, {
       ...(selectedKeys.value.length ? { selected_origin_keys: selectedKeys.value } : {}),
       only_confirmed: applyOnlyConfirmed.value,
-      archive_previous: applyArchivePrevious.value,
     })
     ElMessage.success(
       `入库完成：新增 ${res.created_count}、更新 ${res.updated_count}、跳过未变 ${res.skipped_unchanged_count}、保护人工 ${res.skipped_manual_count}` +
-      (res.archived_count ? `、归档旧需求 ${res.archived_count}` : ''),
+      (res.skipped_archived_count ? `、保留归档 ${res.skipped_archived_count}` : ''),
     )
     await refreshRuns()
     emit('applied')

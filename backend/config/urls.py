@@ -61,6 +61,7 @@ urlpatterns = [
     path("api/requirements/documents/<int:doc_id>", req_views.requirement_document_detail_view),
     path("api/projects/<int:project_id>/requirements/", req_views.create_requirement_view),
     path("api/requirements/<int:req_id>/", req_views.requirement_detail),
+    path("api/requirements/<int:req_id>/archive", req_views.archive_requirement_view),
     path("api/requirements/<int:req_id>/upgrade", req_views.upgrade_requirement_view),
     path("api/requirements/<int:req_id>/regenerate", req_views.regenerate_cases_view),
     path("api/requirements/<int:req_id>/evidences", req_views.requirement_evidences_view),
