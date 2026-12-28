@@ -83,7 +83,7 @@
           <div class="m-checks">
             <el-checkbox v-model="runForm.probe_auth">执行安全只读未登录鉴权探针（仅 GET 非破坏性端点）</el-checkbox>
             <el-checkbox v-model="runForm.use_llm">启用 AI 产品语言润色（推荐，带反幻觉护栏）</el-checkbox>
-            <el-checkbox v-model="runForm.include_unconfirmed">包含未闭环/待确认技术项（默认关闭，仅输出正式需求）</el-checkbox>
+            <el-checkbox v-model="runForm.include_unconfirmed">同时列出单源线索、证据不足与差异项</el-checkbox>
             <el-checkbox v-model="runForm.force_refresh_repos">强制重新浅克隆 GitHub 缓存</el-checkbox>
           </div>
         </el-form>
@@ -180,8 +180,8 @@
       <el-tab-pane label="3. 前后端交叉映证" name="cross" :disabled="!activeRun || activeRun.status !== 'done'">
         <div class="m-kpi-strip" v-if="crossSummary">
           <div class="m-kpi"><span>总接口</span><b>{{ crossSummary.total_endpoints || 0 }}</b></div>
-          <div class="m-kpi ok"><span>三方实证</span><b>{{ crossSummary.verified_triple || 0 }}</b></div>
-          <div class="m-kpi"><span>FE+BE 静态闭合</span><b>{{ crossSummary.verified_fe_be || 0 }}</b></div>
+          <div class="m-kpi ok"><span>三方匹配</span><b>{{ crossSummary.verified_triple || 0 }}</b></div>
+          <div class="m-kpi"><span>静态来源匹配</span><b>{{ crossSummary.verified_fe_be || 0 }}</b></div>
           <div class="m-kpi warn"><span>仅后端</span><b>{{ crossSummary.backend_only || 0 }}</b></div>
           <div class="m-kpi warn"><span>仅前端</span><b>{{ crossSummary.frontend_only || 0 }}</b></div>
           <div class="m-kpi danger"><span>差异告警</span><b>{{ crossSummary.mismatch_count || 0 }}</b></div>
@@ -189,11 +189,12 @@
         <div class="m-filter-row">
           <el-radio-group v-model="crossFilter" size="small">
             <el-radio-button value="all">全部</el-radio-button>
-            <el-radio-button value="verified_triple">三方实证</el-radio-button>
-            <el-radio-button value="verified_fe_be">前后端闭合</el-radio-button>
+            <el-radio-button value="verified_triple">三方匹配</el-radio-button>
+            <el-radio-button value="verified_fe_be">静态来源匹配</el-radio-button>
             <el-radio-button value="backend_only">仅后端</el-radio-button>
             <el-radio-button value="frontend_only">仅前端</el-radio-button>
             <el-radio-button value="runtime_only">仅运行时</el-radio-button>
+            <el-radio-button value="incomplete">证据不足</el-radio-button>
             <el-radio-button value="mismatch">差异告警</el-radio-button>
           </el-radio-group>
         </div>
@@ -223,13 +224,14 @@
 
       <!-- 4. 原子需求预览 & 完整 PRD -->
       <el-tab-pane label="4. 需求预览与完整 PRD" name="prd" :disabled="!activeRun || activeRun.status !== 'done'">
+        <p>候选需求需业务复核。来源匹配仅表明存在相关记录，不能证明功能正确或测试通过。</p>
         <div class="m-prd-toolbar">
           <el-radio-group v-model="prdViewMode" size="small">
             <el-radio-button value="markdown">PRD 排版预览（{{ activeRun?.prd_total_chars || 0 }} 字）</el-radio-button>
             <el-radio-button value="reqs">需求条目清单（{{ (activeRun?.draft_requirements || []).length }}）</el-radio-button>
           </el-radio-group>
           <div class="m-inline" style="flex-wrap: wrap;">
-            <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库已闭环需求</el-checkbox>
+            <el-checkbox v-model="applyOnlyConfirmed" size="small">仅入库多源匹配项</el-checkbox>
             <el-checkbox v-model="applyArchivePrevious" size="small">入库并归档旧启用需求（保留用例关联）</el-checkbox>
             <el-button size="small" @click="openPrdForRun(activeRun)">全屏阅读</el-button>
             <el-button size="small" @click="downloadMiningPrd(activeRun!.id)">下载 (.md)</el-button>
@@ -248,6 +250,9 @@
           @selection-change="onSelectionChange"
         >
           <el-table-column type="selection" width="42" />
+          <el-table-column label="来源范围" width="130">
+            <template #default="{ row }">{{ crossStatusLabel(row.cross_status) }}</template>
+          </el-table-column>
           <el-table-column prop="module" label="模块" width="140" show-overflow-tooltip />
           <el-table-column prop="title" label="需求标题" min-width="230" show-overflow-tooltip />
           <el-table-column label="类型" width="66">
@@ -403,17 +408,21 @@ function runStatusType(s: string) {
 }
 function crossStatusLabel(s: string) {
   return ({
-    verified_triple: '三方实证',
-    verified_fe_be: 'FE+BE 闭合',
+    verified_triple: '三方匹配',
+    verified_fe_be: '静态来源匹配',
     verified_be_runtime: 'BE+运行时',
     verified_fe_runtime: 'FE+运行时',
+    conflict: '存在差异',
+    incomplete: '证据不足',
+    schema_only: '仅数据结构',
     backend_only: '仅后端',
     frontend_only: '仅前端',
     runtime_only: '仅运行时',
   } as Record<string, string>)[s] || s
 }
 function crossStatusType(s: string) {
-  if (s === 'verified_triple') return 'success'
+  if (s === 'conflict') return 'danger'
+  if (s === 'verified_triple') return 'primary'
   if (s === 'verified_fe_be' || s === 'verified_be_runtime' || s === 'verified_fe_runtime') return 'primary'
   return 'warning'
 }

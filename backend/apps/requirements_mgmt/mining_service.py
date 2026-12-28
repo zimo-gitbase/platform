@@ -311,20 +311,6 @@ def execute_mining_pipeline(
                 timeout_seconds=int(c_opts.get("timeout_seconds") or 120),
                 cancel_check=lambda: _is_cancelled(run),
             )
-        else:
-            from apps.projects.models import DiscoveredApi
-            existing_rt = list(DiscoveredApi.objects.filter(project=project, source="runtime")[:120])
-            for a in existing_rt:
-                rp = a.request_params or {}
-                runtime_data["network"].append({
-                    "method": a.method,
-                    "path": a.path,
-                    "status": rp.get("status") or 200,
-                    "query_keys": rp.get("query_keys") or [],
-                    "body_keys": rp.get("body_keys") or [],
-                    "response_keys": list((a.response_fields or {}).keys()),
-                    "action_label": rp.get("action_label") or "",
-                })
 
         if _is_cancelled(run):
             run.status = "cancelled"

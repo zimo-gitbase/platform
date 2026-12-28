@@ -220,7 +220,7 @@ def _is_frontend_hint(rel: str, text: str) -> bool:
         return True
     if any(seg in ("frontend", "web", "client", "pages", "views", "components", "native-ui", "app-android", "app-ios", "app-car", "ui", "public", "www") for seg in parts):
         return True
-    if parts[-1].startswith("bm-") or parts[-1] in ("sw.js", "car-ui.js", "manifest.webmanifest"):
+    if parts[-1] in ("sw.js", "manifest.webmanifest"):
         return True
     if re.search(r"\b(document\.querySelector|document\.getElementById|addEventListener|localStorage|fetch\(|axios\.|useState|defineComponent)\b", text):
         return True

@@ -1,17 +1,4 @@
-"""前后端 × 运行时 × 数据层交叉映证引擎 + NetworkX Louvain 多信号模块聚类。
-
-核心能力：
-1. 路径归一化：把 `:id` / `<int:id>` / `[slug]` / `${x}` / `/123` / `BV...` 归一化为 `{param}`，
-   打通前后端异构路由写法（如 Cloudflare Functions、Vercel API、Node http、Django、FastAPI、Spring、Go）；
-2. 三方交叉映证：
-   - verified_triple：前端调用 + 后端实现 + 运行时抓包三方均实证（置信度 high）；
-   - verified_fe_be：前端调用 + 后端实现静态闭合（置信度 medium）；
-   - verified_be_runtime / verified_fe_runtime：运行时与一端闭合（置信度 medium）；
-   - backend_only / frontend_only / runtime_only：孤儿/隐藏/外部/Mock 候选（置信度 low）；
-   - contract_mismatches：HTTP 方法不一致、参数键不对齐、多端部署实现漂移、运行时 4xx/5xx；
-3. SQL/Supabase 表与 Tauri IPC 交叉映证；
-4. 多信号加权图 + Louvain 社区发现自动模块聚类（剥离公共工具 hub，固定随机种子确保可复现）。
-"""
+"""对照静态与运行时来源。历史 verified_* 代码仅表示来源组合，不表示业务验收通过。"""
 from __future__ import annotations
 
 import re
@@ -28,31 +15,6 @@ HUB_STEMS = {
     "lib", "init", "__init__", "manage", "settings", "urls", "views", "models",
     "middleware", "errors", "error", "logger", "log",
 }
-
-DOMAIN_LEXICON: list[tuple[tuple[str, ...], str]] = [
-    (("theme", "themeimport", "skin", "wallpaper", "appearance", "style", "color", "sky"), "主题与外观"),
-    (("lyric", "lyrics", "lrc", "subtitle", "caption"), "歌词与字幕"),
-    (("search", "hotsearch", "query", "suggest"), "搜索与热搜"),
-    (("cache", "warm", "offline", "sw", "preload", "prefetch", "storage"), "离线缓存与预热"),
-    (("candidate", "source", "mirror", "switch", "fallback"), "换源与候选版本"),
-    (("discover", "recommend", "explore", "rank", "chart", "feed", "anime", "bangumi", "ost", "acg"), "发现与每日推荐"),
-    (("ai", "llm", "chat", "assistant", "agent", "prompt", "gpt"), "AI 智能助手"),
-    (("playlist", "playlisttrack", "playlisttracks", "mine", "favorite", "fav", "like", "collection", "library", "songlist"), "歌单与个人收藏"),
-    (("parse", "import", "importjob", "importjobs", "resolve", "extract"), "链接解析与歌单导入"),
-    (("audio", "stream", "play", "player", "playback", "playbackstate", "playhistory", "playfailure", "playfailures", "media", "track", "tracks", "music", "song"), "音频播放与流媒体"),
-    (("auth", "login", "logout", "register", "signup", "password", "token", "jwt", "session", "oauth", "rbac", "role", "user", "account", "member"), "账号认证与权限"),
-    (("setting", "settings", "usersetting", "usersettings", "pref", "preference", "profile", "option", "sync", "supabase", "cloud", "backup", "restore", "export", "audit", "auditreport", "auditreports"), "云端同步与系统设置"),
-    (("order", "cart", "checkout", "pay", "payment", "billing", "invoice", "refund", "coupon"), "订单与支付"),
-    (("product", "item", "sku", "catalog", "inventory", "goods"), "商品与库存"),
-    (("notify", "notification", "mail", "email", "sms", "push", "webhook", "message", "alert"), "消息与通知"),
-    (("file", "upload", "download", "oss", "s3", "bucket", "image", "avatar"), "文件与媒体存储"),
-    (("report", "analytics", "metric", "dashboard", "stats", "monitor", "health"), "报表统计与监控"),
-    (("car", "android", "ios", "mobile", "desktop", "tauri", "capacitor", "native", "electron"), "多端原生适配"),
-    (("task", "job", "cron", "queue", "worker", "schedule", "pipeline"), "后台任务与调度"),
-    (("requirement", "testcase", "defect", "bug", "plan", "execution", "trace", "coverage"), "测试与质量管理"),
-    (("admin", "system", "tenant", "org", "department"), "系统管理"),
-]
-
 
 def normalize_endpoint_path(raw: str) -> str:
     """将不同框架与运行时的路由表达式归一化到统一模板。"""
@@ -79,7 +41,7 @@ def normalize_endpoint_path(raw: str) -> str:
             or (seg.startswith("${") and seg.endswith("}"))
             or re.fullmatch(r"\d+", seg)
             or re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", seg, re.I)
-            or re.fullmatch(r"BV[0-9A-Za-z]{8,}", seg)
+            or re.fullmatch(r"[A-Z]{2}[0-9][0-9A-Za-z]{7,}", seg)
             or re.fullmatch(r"[0-9a-f]{24,}", seg, re.I)
         ):
             segs.append("{param}")
@@ -89,62 +51,25 @@ def normalize_endpoint_path(raw: str) -> str:
 
 
 def _domain_stem(text: str) -> str:
-    """从文件路径或路由中提取有业务辨识度的主干词。"""
-    s = str(text or "").strip().lower()
-    if s.startswith("tauri://"):
-        cmd = s[len("tauri://"):]
-        if any(k in cmd for k in ("play", "pause", "stop", "seek", "load", "muted", "rate", "audio", "track", "meta", "next")):
-            return "audio"
-        cmd = re.sub(r"^[a-z]{1,4}_[a-z]{1,4}_", "", cmd)
-        cmd = re.sub(r"_cmd$", "", cmd)
-        return cmd.split("_")[0] or "desktop"
-    if s.startswith("/rest/v1/"):
-        return s[len("/rest/v1/"):].split("/")[0].rstrip("s")
-    if s.startswith("/"):
-        cleaned = re.sub(r"^/(?:api/)?(?:v\d+/)?", "", s).strip("/")
-        first = cleaned.split("/")[0] if cleaned else ""
-        return re.sub(r"[^a-z0-9]", "", first).rstrip("s") if first and first != "{param}" else ""
-    stem = Path(s).stem.lower()
-    stem = re.sub(r"^(bm|app|use|page|view|mod|api|service|handler|controller)[-_.]?", "", stem)
-    stem = re.sub(r"[-_.](test|spec|service|view|controller|api|route|routes|handler|migration|schema)$", "", stem)
-    stem = re.sub(r"[^a-z0-9]", "", stem)
-    if not stem or stem in HUB_STEMS:
-        return ""
-    return stem.rstrip("s") if len(stem) > 4 else stem
+    """仅使用项目中出现的标识符，保留原始词义。"""
+    value = str(text or "").strip()
+    if value.startswith("tauri://"):
+        return value.removeprefix("tauri://")
+    if value.startswith("/"):
+        path = re.sub(r"^/(?:(?:api|rest)/)?(?:v\d+/)?", "", value)
+        return next((part for part in path.split("/") if part and part != "{param}"), "")
+    return Path(value).stem
 
 
 def label_module_from_tokens(tokens: list[str], ui_labels: list[str] | None = None) -> str:
-    """根据领域词表与 UI 中文标签生成直观中文模块名。"""
-    low_tokens = [re.sub(r"[^a-z0-9\u4e00-\u9fff]", "", str(t).lower()) for t in tokens if t]
-    joined = " ".join(low_tokens)
-    best_label = ""
-    best_score = 0
-    for kws, cn in DOMAIN_LEXICON:
-        score = 0
-        for kw in kws:
-            for tk in low_tokens:
-                if tk == kw:
-                    score += 3
-                elif len(kw) >= 4 and kw in tk:
-                    score += 2
-                elif len(kw) >= 3 and re.search(rf"\b{re.escape(kw)}\b", joined):
-                    score += 1
-        if score > best_score:
-            best_score = score
-            best_label = cn
-    if best_label:
-        return best_label
-    # 无词表命中时优先使用出现频率最高的短中文 UI 标签
-    if ui_labels:
-        for lbl in ui_labels:
-            clean = str(lbl).strip()
-            if 2 <= len(clean) <= 10 and re.search(r"[\u4e00-\u9fff]{2,}", clean):
-                return clean
-    for tk in tokens:
-        s = str(tk).strip()
-        if s and s.lower() not in HUB_STEMS and len(s) >= 2 and s != "{param}":
-            return s.replace("_", " ").replace("-", " ").title()[:24]
-    return "基础与横切能力"
+    for label in ui_labels or []:
+        text = str(label).strip()
+        if 2 <= len(text) <= 32 and "/" not in text and "|" not in text:
+            return text
+    for token in tokens:
+        if token and token.lower() not in HUB_STEMS:
+            return token[:80]
+    return "未归类"
 
 
 def _methods_compatible(fe_methods: set[str], be_methods: set[str]) -> bool:
@@ -268,7 +193,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         })
         bucket["methods"].add(str(net.get("method") or "GET").upper())
         st = net.get("status")
-        if isinstance(st, int):
+        if type(st) is int and 100 <= st <= 599:
             bucket["statuses"].add(st)
         bucket["query_keys"].update(net.get("query_keys") or [])
         bucket["body_keys"].update(net.get("body_keys") or [])
@@ -332,7 +257,6 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             status = "runtime_only"
             confidence = "medium"
 
-        counts[status] += 1
 
         fe_methods = fe["methods"] if fe else set()
         be_methods = be["methods"] if be else ({"GET", "POST", "PATCH", "DELETE"} if db_match else set())
@@ -373,6 +297,17 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                     issue_notes.append(note)
                     mismatches.append({"path": p, "kind": "multi_runtime_drift", "detail": note})
 
+        # 同路径和不同方法、网络失败均不能计入一致来源。
+        if rn and ((fe and not _methods_compatible(rt_methods, fe_methods))
+                   or (be and not _methods_compatible(rt_methods, be_methods))):
+            note = "运行时请求方法与源码不一致"
+            issue_notes.append(note)
+            mismatches.append({"path": p, "kind": "runtime_method_mismatch", "detail": note})
+        if issue_notes:
+            status, confidence = "conflict", "low"
+        elif rn and not rn["statuses"]:
+            status, confidence = "incomplete", "low"
+        counts[status] += 1
         endpoints.append({
             "path": p,
             "status": status,
@@ -409,11 +344,12 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
     table_summary = []
     for key, tbl in sorted(db_tables.items()):
         fe_hit = any(
-            ep["path"].startswith(f"/rest/v1/{key}") or ep["path"].startswith(f"/rest/v1/{key}s")
+            ep["path"] in (f"/rest/v1/{key}", f"/rest/v1/{key}s")
             for ep in endpoints if ep["call_sites"]
         )
         table_summary.append({
             "name": tbl["name"],
+            "repo_role": tbl["repo_role"],
             "kind": tbl.get("kind", "sql_table"),
             "file_path": tbl.get("file_path", ""),
             "line_number": tbl.get("line_number"),
@@ -436,6 +372,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             "frontend_only": counts["frontend_only"],
             "runtime_only": counts["runtime_only"],
             "mismatch_count": len(mismatches),
+            "conflict": counts["conflict"],
+            "incomplete": counts["incomplete"],
             "db_tables_count": len(table_summary),
         },
         "endpoints": endpoints,
@@ -444,47 +382,13 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
     }
 
 
-def _classify_item_module(tokens: list[str], ui_labels: list[str] | None = None) -> str:
-    """将单个端点/数据表/业务文件直接归入语义最匹配的业务模块（未命中返回空串交由图聚类）。"""
-    low_tokens = [re.sub(r"[^a-z0-9\u4e00-\u9fff]", "", str(t).lower()) for t in tokens if t]
-    joined = " ".join(low_tokens)
-    best_label = ""
-    best_score = 0
-    for kws, cn in DOMAIN_LEXICON:
-        score = 0
-        for kw in kws:
-            for tk in low_tokens:
-                if tk == kw:
-                    score += 4
-                elif len(kw) >= 4 and kw in tk:
-                    score += 2
-                elif len(kw) >= 4 and kw in joined:
-                    score += 1
-        if score > best_score:
-            best_score = score
-            best_label = cn
-    return best_label if best_score >= 2 else ""
-
-
-def _endpoint_domain_tokens(ep: dict[str, Any]) -> list[str]:
-    path = str(ep.get("path") or "")
-    if path.startswith("tauri://"):
-        return ["tauri", "desktop", "native", "audio"]
-    if path.startswith("/rest/v1/"):
-        tbl = path[len("/rest/v1/"):].split("/")[0].lower()
-        return [tbl, tbl.replace("_", ""), *tbl.split("_")]
-    slug = re.sub(r"^/(?:api/)?(?:v\d+/)?", "", path).strip("/")
-    parts = [p for p in re.split(r"[/\-_]", slug) if p and p != "{param}"]
-    return parts
-
-
 def cluster_modules(
     repo_graphs: list[dict[str, Any]],
     cross_report: dict[str, Any],
     runtime_data: dict[str, Any] | None = None,
     git_insights: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """按「业务语义精准归类优先 + Louvain 图聚类兜底」组织功能模块，杜绝多路由分发器把全项目塌缩成一团。"""
+    """按真实路由资源、数据实体和前端依赖图组织模块。"""
     merged_by_name: dict[str, dict[str, Any]] = {}
 
     def _bucket(name: str) -> dict[str, Any]:
@@ -497,74 +401,26 @@ def cluster_modules(
             "summaries": [],
         })
 
-    # 1. 端点逐条归入各自真实业务域（避免 server.mjs 把 search/parse/lyric/audio 粘进同一个社区）
-    unclassified_eps: list[dict[str, Any]] = []
     for ep in cross_report.get("endpoints") or []:
-        toks = _endpoint_domain_tokens(ep)
-        mod_name = _classify_item_module(toks)
-        if mod_name:
-            _bucket(mod_name)["endpoints"].append(ep)
-        else:
-            unclassified_eps.append(ep)
+        name = _domain_stem(ep["path"]) or "未归类"
+        _bucket(name)["endpoints"].append(ep)
+    for table in cross_report.get("db_tables") or []:
+        _bucket(table["name"])["tables"].append(table)
 
-    # 2. 数据表逐表归入各自真实业务域
-    unclassified_tbls: list[dict[str, Any]] = []
-    for tbl in cross_report.get("db_tables") or []:
-        tname = str(tbl.get("name") or "")
-        toks = [tname.lower(), tname.lower().replace("_", ""), *tname.lower().split("_")]
-        mod_name = _classify_item_module(toks)
-        if mod_name:
-            _bucket(mod_name)["tables"].append(tbl)
-        else:
-            unclassified_tbls.append(tbl)
-
-    # 3. 源码文件归类：优先按路径/文件名语义归入业务模块；纯多端外壳归入「多端原生适配」；未命中再走 Louvain 聚类
-    ignore_noise_files = re.compile(
-        r"^(build|deploy|make|pack|sync|mock|probe|feature|header|delegate|multiplatform|mainview|appdelegate)[-_]?",
-        re.I,
-    )
     G = nx.Graph()
-    unclassified_files: dict[str, dict[str, Any]] = {}
+    unclassified_files: dict[tuple[int, str], dict[str, Any]] = {}
 
-    for g in repo_graphs:
+    for idx, g in enumerate(repo_graphs):
         role = g.get("repo_role") or "fullstack"
         for fm in g.get("files") or []:
-            fp = fm["file_path"]
-            stem = Path(fp).stem.lower()
-            parts_low = [p.lower() for p in Path(fp).parts]
-            if stem in HUB_STEMS or fp.startswith(("tools/", "scripts/")) or ignore_noise_files.search(stem):
+            if not fm.get("ui_labels") and not (fm.get("is_frontend") and fm.get("summary")):
                 continue
-            if any(seg in ("app-android", "app-ios", "app-car", "desktop", "src-tauri", "native-ui") for seg in parts_low):
-                b = _bucket("多端原生适配")
-                b["files"].append(fm)
-                b["ui_labels"].extend(fm.get("ui_labels") or [])
-                if fm.get("summary"):
-                    b["summaries"].append(fm["summary"])
-                continue
-            clean_stem = re.sub(r"^(bm|app|use|page|view|mod|api|service|handler|controller)[-_.]?", "", stem)
-            toks = [clean_stem, *re.split(r"[/\-_.]", fp.lower())]
-            mod_name = _classify_item_module(toks)
-            if mod_name:
-                b = _bucket(mod_name)
-                b["files"].append(fm)
-                b["ui_labels"].extend(fm.get("ui_labels") or [])
-                if fm.get("summary"):
-                    b["summaries"].append(fm["summary"])
-            else:
-                unclassified_files[fp] = {**fm, "repo_role": role}
-                G.add_node(f"file:{fp}", kind="file", fp=fp)
-
+            node = (idx, fm["file_path"])
+            unclassified_files[node] = {**fm, "repo_role": role}
+            G.add_node(node)
         for src, dst in g.get("import_edges") or []:
-            if src in unclassified_files and dst in unclassified_files:
-                G.add_edge(f"file:{src}", f"file:{dst}", weight=2.0)
-
-    # 4. 对未命中业务词表的孤立项跑确定性 Louvain 聚类，并收拢单文件碎片
-    for ep in unclassified_eps:
-        nid = f"api:{ep['path']}"
-        G.add_node(nid, kind="api", ep=ep)
-    for tbl in unclassified_tbls:
-        nid = f"table:{tbl['name']}"
-        G.add_node(nid, kind="table", tbl=tbl)
+            if (idx, src) in G and (idx, dst) in G:
+                G.add_edge((idx, src), (idx, dst), weight=2.0)
 
     if len(G.nodes) > 0:
         if len(G.edges) > 0:
@@ -572,29 +428,12 @@ def cluster_modules(
         else:
             comms = [{n} for n in G.nodes]
         for comm in comms:
-            c_files, c_eps, c_tbls, c_toks, c_labels = [], [], [], [], []
-            for nid in sorted(comm):
-                data = G.nodes[nid]
-                if data["kind"] == "file":
-                    fm = unclassified_files[data["fp"]]
-                    c_files.append(fm)
-                    c_toks.append(_domain_stem(fm["file_path"]))
-                    c_labels.extend(fm.get("ui_labels") or [])
-                elif data["kind"] == "api":
-                    c_eps.append(data["ep"])
-                    c_toks.append(_domain_stem(data["ep"]["path"]))
-                else:
-                    c_tbls.append(data["tbl"])
-                    c_toks.append(_domain_stem(data["tbl"]["name"]))
-            # 没有任何 API / 数据表的零散单文件直接归入「基础支撑与其它」，不制造碎片模块
-            if not c_eps and not c_tbls and len(c_files) <= 1:
-                continue
-            mod_name = label_module_from_tokens(c_toks, c_labels)
-            b = _bucket(mod_name)
-            b["files"].extend(c_files)
-            b["endpoints"].extend(c_eps)
-            b["tables"].extend(c_tbls)
-            b["ui_labels"].extend(c_labels)
+            files = [unclassified_files[n] for n in sorted(comm)]
+            labels = [label for f in files for label in f.get("ui_labels", [])]
+            bucket = _bucket(label_module_from_tokens([_domain_stem(f["file_path"]) for f in files], labels))
+            bucket["files"].extend(files)
+            bucket["ui_labels"].extend(labels)
+            bucket["summaries"].extend(f["summary"] for f in files if f.get("summary"))
 
     # 5. 整理去重并按业务权重排序
     modules: list[dict[str, Any]] = []
@@ -604,8 +443,9 @@ def cluster_modules(
         uniq_files, seen_f = [], set()
         for f in b["files"]:
             fp = f.get("file_path", "")
-            if fp and fp not in seen_f:
-                seen_f.add(fp)
+            key = (f.get("repo_role"), fp)
+            if fp and key not in seen_f:
+                seen_f.add(key)
                 uniq_files.append(f)
         uniq_eps, seen_e = [], set()
         for ep in b["endpoints"]:

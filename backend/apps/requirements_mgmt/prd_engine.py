@@ -1,12 +1,4 @@
-"""标准产品 PRD 生成引擎（按业务模块组织、默认过滤未确认需求、面向产品/测试可读）。
-
-设计原则：
-1. 正文像资深产品经理写的标准 PRD：按业务模块分章，使用用户故事、交互流程、业务规则与中文可测试验收标准，
-   不把 API 路径、Query 字段堆砌、框架部署名或“交叉映证状态”塞进需求正文；
-2. 默认只输出已确认/双源闭合的产品需求（include_unconfirmed=False），过滤未闭环的孤儿/待确认项与样板“待确认问题”噪音；
-3. 技术实现映射（接口路径、代码文件、运行时证据、实测异常）统一收拢在文末附录《技术追溯索引》，既保严谨又不毁阅读体验；
-4. 支持可选 LLM 深化，并以反幻觉接地护栏校验，绝不编造不存在的功能或接口；LLM 不可用时回退高质量规则文案。
-"""
+"""从本次采集的证据生成候选需求，保留推断边界和独立复核问题。"""
 from __future__ import annotations
 
 import hashlib
@@ -23,51 +15,11 @@ from apps.core.module_views import normalize_module
 
 VERIFIED_STATUSES = {"verified_triple", "verified_fe_be", "verified_be_runtime", "verified_fe_runtime"}
 
-# 通用业务词典：将常见路由词/表名翻译为自然中文功能名称（不含具体项目硬编码）
-ACTION_NAME_MAP: dict[str, tuple[str, str, str]] = {
-    "search": ("全网在线搜索", "用户输入关键词检索目标内容，快速找到想听或想看的条目。", "P0"),
-    "hotsearch": ("热搜与热门关键词", "为用户展示当前热门搜索词，降低搜索输入成本。", "P2"),
-    "parse": ("分享链接解析", "用户粘贴第三方平台分享链接或文案，自动识别来源并解析为可用内容。", "P0"),
-    "playlist": ("外部歌单解析与导入", "支持解析第三方歌单链接并预览曲目清单，用户确认后分批导入个人曲库。", "P0"),
-    "playlists": ("歌单数据管理", "支撑用户创建、编辑、删除与云端同步自定义歌单。", "P0"),
-    "playlist_tracks": ("歌单曲目关联管理", "维护歌单与曲目间的收藏关系，支持批量添加与移出。", "P0"),
-    "tracks": ("个人曲库数据管理", "持久化用户收藏或导入的曲目基础信息，供多端一致读取。", "P0"),
-    "audio": ("统一音频流播放", "统一代理并播放多平台音频资源，支持拖动进度条与断点续播。", "P0"),
-    "media": ("本地缓存音频直出", "优先读取已完成缓存的音频资源，减少回源等待与流量消耗。", "P1"),
-    "play": ("播放解析与启动", "解析单曲可播放地址并启动播放。", "P0"),
-    "candidates": ("多源候选版本切换", "当当前音源不可用或不满意时，列出同曲目可选候选版本供用户手动切换。", "P1"),
-    "lyric": ("歌词检索与同步展示", "按当前曲目匹配歌词（含翻译），主源缺失时自动向其他平台回退查找。", "P1"),
-    "cache": ("缓存管理与清理", "统计缓存占用并支持清理已移出歌单或用户不再需要的缓存文件。", "P1"),
-    "warm": ("后台音源预热", "在曲目保存或播放前后台预先解析并缓存，提升点击播放时的出声速度。", "P1"),
-    "theme-import": ("动态主题与背景导入", "支持通过链接导入动态视频/图片背景主题并保存至本地主题库。", "P2"),
-    "user_settings": ("个性化偏好云端同步", "保存并同步用户的播放模式、主题偏好等个人设置，换端打开保持一致。", "P1"),
-    "playback_state": ("播放进度与状态续播", "记录最近播放曲目与进度位置，再次打开应用时支持无缝续播。", "P1"),
-    "play_history": ("播放历史记录", "沉淀用户最近播放轨迹，支撑历史回看与个性化推荐。", "P2"),
-    "play_failures": ("播放异常上报记录", "记录播放失败原因与设备环境，辅助问题排查与换源优化。", "P2"),
-    "import_jobs": ("异步歌单导入任务", "跟踪大歌单分批导入进度与状态，支持失败重试与中断恢复。", "P1"),
-    "audit_reports": ("运行诊断与兼容性报告", "记录设备、屏幕与环境诊断结果，便于排查多端体验问题。", "P2"),
-    "login": ("账号登录", "用户凭账号凭据安全登录系统并维持会话。", "P0"),
-    "logout": ("退出登录", "安全注销当前会话并清理本地认证凭据。", "P1"),
-    "register": ("账号注册", "支持新用户注册并初始化个人数据空间。", "P0"),
-    "orders": ("订单业务管理", "支撑订单创建、查询与状态流转。", "P0"),
-    "order": ("订单业务管理", "支撑订单创建、查询与状态流转。", "P0"),
-}
-
-MODULE_GOALS: dict[str, str] = {
-    "搜索与热搜": "提供快速、跨平台的内容检索与热门词引导能力，帮助用户一键直达目标内容。",
-    "链接解析与歌单导入": "支持从主流分享文案或外部歌单链接一键解析导入，降低迁移与建库成本。",
-    "音频播放与流媒体": "保障多源音频稳定流畅播放，支持进度拖拽、断点续播与播放状态记忆。",
-    "换源与候选版本": "在音源失效、音质不佳或版本不符时，为用户提供可控的候选切换能力。",
-    "歌词与字幕": "提供同步滚动歌词与翻译展示，在单一来源缺少歌词时自动补全。",
-    "歌单与个人收藏": "支撑用户维护自定义歌单、曲库增删与多端一致的收藏体验。",
-    "发现与每日推荐": "基于用户收听记录与专题内容，提供每日推荐与内容发现入口。",
-    "AI 智能助手": "提供对话式智能助手入口，辅助用户选歌、问答与操作引导。",
-    "离线缓存与预热": "通过后台预热与本地/磁盘缓存提升起播速度，支持查看占用与按需清理。",
-    "主题与外观": "提供主题切换、自定义背景与动态主题导入能力，提升个性化视觉体验。",
-    "云端同步与系统设置": "同步个人偏好与播放状态，并提供必要的运行诊断与配置管理能力。",
-    "多端原生适配": "在 Web/PWA 基础上适配桌面端、移动端与车机等原生运行形态，保障一致操作体验。",
-    "账号认证与权限": "管理用户身份认证、会话维持与资源访问权限。",
-    "订单与支付": "支撑订单创建、状态管理与交易闭环。",
+SOURCE_LABELS = {
+    "verified_triple": "前端、后端与运行记录", "verified_fe_be": "静态来源匹配",
+    "verified_be_runtime": "后端与运行记录", "verified_fe_runtime": "前端与运行记录",
+    "frontend_only": "仅前端", "backend_only": "仅后端", "runtime_only": "仅运行记录",
+    "schema_only": "仅数据结构", "conflict": "存在差异", "incomplete": "证据不足",
 }
 
 
@@ -202,57 +154,35 @@ def _human_doc_note(ep: dict[str, Any]) -> str:
 
 
 def _endpoint_business_spec(ep: dict[str, Any], module: str) -> tuple[str, str, str, str, str, list[str], list[str]]:
-    """把端点事实转化为产品可读的 (title, priority, user_story, flow_desc, rules_text, ac_list, open_qs)。"""
     path = ep["path"]
-    slug = _endpoint_slug(path)
-    doc_note = _human_doc_note(ep)
-    mapped = ACTION_NAME_MAP.get(slug)
-    if mapped:
-        title, default_desc, prio = mapped
-    else:
-        title = (doc_note.split("；")[0].split("：")[0][:24] if doc_note else f"{slug.replace('-', ' ').replace('_', ' ').title()}功能")
-        default_desc = doc_note or f"支撑「{module}」模块的核心业务操作与数据交互。"
-        prio = "P1"
-
-    summary_text = (doc_note if doc_note and len(doc_note) > 8 else default_desc).rstrip("。.!！")
-    user_story = f"作为使用「{module}」的用户，我希望能够{summary_text[:60]}。"
-
-    flow_lines = [
-        f"1. 用户在「{module}」页面触发「{title}」操作。",
-        f"2. 系统校验当前输入并完成核心业务处理：{summary_text}。",
-        "3. 操作完成后即时呈现结果；如遇网络异常或资源不可用，给予清晰提示并支持重试。",
-    ]
-
-    rules: list[str] = []
-    if ep.get("has_validation"):
-        rules.append("输入必填项或格式不符合要求时，拦截操作并提示具体原因，不产生脏数据。")
-    if ep.get("has_auth"):
-        rules.append("涉及受保护数据或管理操作时，校验有效身份凭据，未授权请求应予拒绝。")
-    if ep.get("has_range"):
-        rules.append("支持按进度分段加载媒体资源，确保拖拽进度条与断点续播流畅。")
-    if ep.get("has_cache"):
-        rules.append("优先复用已缓存结果以降低等待耗时，并避免向客户端暴露服务端内部路径。")
-    if ep.get("has_fallback"):
-        rules.append("当主数据源超时、失败或无结果时，自动执行重试、降级或兜底策略。")
-    if not rules:
-        rules.append("操作结果应保持一致且可预期，重复触发时不应导致页面异常或数据损坏。")
-
-    ac_list = [
-        f"当用户输入合法内容并触发「{title}」时，系统应正常返回结果并更新界面展示。",
-        f"当输入为空、格式异常或目标资源不可用时，系统应给出明确中文错误提示且不出现页面崩溃。",
-    ]
-    if ep.get("has_auth"):
-        ac_list.append("当未携带有效身份凭据访问受保护能力时，系统应拦截请求并提示权限不足。")
-    if ep.get("has_range"):
-        ac_list.append("当用户在播放过程中拖拽进度条或中断后恢复时，音频应从目标位置平滑续播。")
-    if ep.get("has_cache"):
-        ac_list.append("当重复访问已缓存内容时，系统应优先命中缓存并显著减少加载等待。")
-
-    # 仅在真正存在「未闭环/契约冲突」且用户显式要求查看时记录问题，绝不给已确认需求硬塞样板待确认项
-    open_qs: list[str] = []
-    if ep.get("status") not in VERIFIED_STATUSES:
-        open_qs.append(f"该能力目前仅单端发现（{ep.get('status')}），需确认是否纳入本期正式产品范围。")
-    return title, prio, user_story, "\n".join(flow_lines), "\n".join(f"- {r}" for r in rules), ac_list, open_qs
+    methods = sorted(set(ep.get("be_methods", []) + ep.get("fe_methods", []) + ep.get("rt_methods", [])) - {"ANY"})
+    ref = " ".join(filter(None, ("/".join(methods), path)))
+    note = _human_doc_note(ep)
+    title = f"{note[:42]} · {ref}" if note else ref
+    story = f"候选行为来自「{module}」的 {ref}。使用角色和业务目标待确认。"
+    flow = [f"证据范围为{SOURCE_LABELS.get(ep.get('status'), '未知')}。"]
+    if note:
+        flow.append("源码说明：" + note)
+    if ep.get("rt_statuses"):
+        flow.append(f"本次采集到的响应状态码为 {ep['rt_statuses']}。")
+    keys = sorted(set(ep.get("query_keys", []) + ep.get("body_keys", [])))
+    if keys:
+        flow.append("所见输入字段：" + "、".join(keys))
+    questions = [f"谁可以触发 {ref}，哪个可观察结果代表业务完成？"]
+    signals = []
+    for key, label, question in (
+        ("has_auth", "访问控制", "允许哪些角色访问，拒绝后数据是否保持不变？"),
+        ("has_validation", "输入校验", "哪些输入必须拒绝，边界值是否包含在内？"),
+        ("has_cache", "缓存", "缓存何时失效，更新何时可见？"),
+        ("has_range", "范围处理", "有效范围及越界响应如何规定？"),
+        ("has_fallback", "异常处理", "发生超时或依赖失败时如何恢复？"),
+    ):
+        if ep.get(key):
+            signals.append(label)
+            questions.append(question)
+    rules = "需复核的线索：" + "、".join(signals) if signals else "尚未确定业务约束。"
+    ac = [f"在评审人确认前置条件和预期结果后，触发 {ref}，对照实际响应与状态变化。"]
+    return title, "P1", story, "\n".join(flow), rules, ac, questions + list(ep.get("issues") or [])
 
 
 def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path], matched_tests: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -313,12 +243,12 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path], match
 
 def _format_req_content(user_story: str, flow_desc: str, rules_text: str, ac_list: list[str], open_qs: list[str]) -> tuple[str, str]:
     body_parts = [
-        f"**用户故事**：{user_story}",
-        f"**交互与处理流程**：\n{flow_desc}",
-        f"**业务规则与异常处理**：\n{rules_text}",
+        f"**候选行为** {user_story}",
+        f"**证据摘要**\n{flow_desc}",
+        f"**规则与缺口**\n{rules_text}",
     ]
     if open_qs:
-        body_parts.append("待确认问题：\n" + "\n".join(f"- {q}" for q in open_qs))
+        body_parts.append("需复核的事项:\n" + "\n".join(f"- {q}" for q in open_qs))
     ac_text = "\n".join(f"- {a}" for a in ac_list)
     return "\n\n".join(body_parts), ac_text
 
@@ -328,36 +258,13 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
     sums = [_clean_business_note(s) for s in (mod_bucket.get("summaries") or [])]
     sums = [s for s in sums if s]
     labels = [l for l in (mod_bucket.get("ui_labels") or []) if l not in ("关闭", "取消", "完成", "确定", "重试")]
-    summary = ("；".join(sums[:2]) if sums else (MODULE_GOALS.get(module) or f"提供「{module}」相关界面交互与业务能力")).rstrip("。.!！")
-    title_map = {
-        "发现与每日推荐": "每日推荐与内容发现",
-        "AI 智能助手": "对话式 AI 选歌助手",
-        "主题与外观": "主题切换与个性化背景",
-        "多端原生适配": "多端原生壳与后台播放适配",
-        "歌单与个人收藏": "个人曲库与歌单界面管理",
-        "歌词与字幕": "滚动歌词展示与时间轴校准",
-        "离线缓存与预热": "离线缓存查看与空间管理",
-    }
-    title = title_map.get(module) or f"{module}功能与交互"
-    user_story = f"作为产品用户，我希望使用「{title}」，以便获得完整流畅的「{module}」体验。"
-    flow_lines = [
-        f"1. 用户从主导航或对应入口进入「{module}」界面。",
-        f"2. 系统提供核心功能：{summary}。",
-    ]
-    if labels:
-        flow_lines.append(f"3. 界面提供关键操作入口：{'、'.join(labels[:8])}。")
-    else:
-        flow_lines.append("3. 用户完成交互操作后，系统即时更新展示状态并持久化本地设置。")
-    rules_text = (
-        "- 操作响应及时，不得因局部模块加载失败阻塞主界面使用。\n"
-        "- 网络离线或可选依赖不可用时，应优雅降级并给出清晰提示。"
-    )
-    ac_list = [
-        f"当用户进入「{module}」模块时，界面与核心控件应完整展示且无报错。",
-        f"当用户执行「{title}」核心操作时，结果状态应实时生效并符合预期。",
-        "当出现网络中断或异常输入时，系统应保留当前状态并给予可理解的提示。",
-    ]
-    content, ac_text = _format_req_content(user_story, "\n".join(flow_lines), rules_text, ac_list, [])
+    summary = "、".join(labels[:8]) or "；".join(sums[:2]) or module
+    title = f"界面线索 · {module}"
+    user_story = f"前端源码中存在与「{module}」相关的界面声明。"
+    questions = ["哪些角色可以看到这些入口，操作后有哪些可观察的状态变化？"]
+    content, ac_text = _format_req_content(
+        user_story, summary, "入口的可达性及实际结果尚未采集。",
+        ["以不同授权角色打开页面，记录可见控件和操作前后的状态，交由评审人核对。"], questions)
     evidences = []
     for f in files[:4]:
         fp = f["file_path"]
@@ -381,128 +288,50 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
         "summary": summary[:160],
         "content": content,
         "acceptance_criteria": ac_text,
-        "confidence": "medium",
-        "cross_status": "verified_fe_be",
-        "non_goals": "不包含纯视觉细节微调及规划中的远期功能。",
-        "open_questions": [],
+        "confidence": "low",
+        "cross_status": "frontend_only",
+        "non_goals": "",
+        "open_questions": questions,
         "evidences": evidences,
         "target_ref": f"module:{module}",
     }
 
 
-def _build_ipc_group_requirement(module: str, ipc_eps: list[dict[str, Any]], root_map: dict[str, Path]) -> dict[str, Any]:
-    """把同一端的多个底层原生 IPC 命令聚合成一条可读的业务需求，而非拆成 10 条函数名。"""
-    cmds = [e["path"][len("tauri://"):] for e in ipc_eps]
-    caps: list[str] = []
-    if any("play" in c or "pause" in c or "stop" in c or "load" in c for c in cmds):
-        caps.append("播放/暂停/停止/切歌")
-    if any("seek" in c for c in cmds):
-        caps.append("进度跳转")
-    if any("muted" in c or "rate" in c for c in cmds):
-        caps.append("静音与倍速控制")
-    if any("meta" in c or "state" in c for c in cmds):
-        caps.append("曲目元信息与播放状态同步")
-    cap_txt = "、".join(caps) or "原生音频控制"
-    title = "桌面端原生音频播放控制"
-    user_story = "作为桌面端用户，我希望通过原生音频引擎获得稳定流畅的播放与控制体验，减少 WebView 音频限制带来的中断。"
-    flow_desc = (
-        f"1. 桌面端界面将播放指令桥接至原生音频层执行。\n"
-        f"2. 支持的核心控制能力：{cap_txt}。\n"
-        "3. 原生层将最新播放进度、状态与异常信息实时回传至界面。"
-    )
-    rules_text = (
-        "- 切歌、暂停、拖动进度与倍速调整应保持与界面显示状态一致。\n"
-        "- 音频加载失败或结束时，应准确回调状态以便队列继续播放或提示重试。"
-    )
-    ac_list = [
-        "当用户在桌面端点击播放、暂停、停止或切歌时，声音与界面状态应即时同步。",
-        "当用户调整播放进度、静音或倍速时，原生引擎应准确响应且无卡死或杂音。",
-    ]
-    content, ac_text = _format_req_content(user_story, flow_desc, rules_text, ac_list, [])
-    evs = []
-    seen_fp = set()
-    for ep in ipc_eps:
-        for impl in (ep.get("implementations") or [])[:1]:
-            fp = impl.get("file_path", "")
-            if fp and fp not in seen_fp:
-                seen_fp.add(fp)
-                evs.append({
-                    "source_type": "code_ast",
-                    "repo_role": impl.get("repo_role") or "backend",
-                    "source_ref": fp,
-                    "file_path": fp,
-                    "line_number": impl.get("line_number"),
-                    "snippet": f"原生桥接命令（共 {len(ipc_eps)} 项）：{cap_txt}"[:350],
-                    "confidence": "medium",
-                    "content_hash": _safe_hash_file_line(root_map, impl.get("repo_role") or "backend", fp, impl.get("line_number")),
-                })
-    return {
-        "origin_key": _origin_key(module, "ipc_group", "native_audio_control"),
-        "module": normalize_module(module),
-        "category": "FR",
-        "priority": "P1",
-        "title": title,
-        "user_story": user_story,
-        "summary": f"原生音频引擎控制（{cap_txt}）",
-        "content": content,
-        "acceptance_criteria": ac_text,
-        "confidence": "medium",
-        "cross_status": "verified_fe_be",
-        "non_goals": "不包含操作系统音频驱动层定制。",
-        "open_questions": [],
-        "evidences": evs[:3],
-        "target_ref": "tauri://native-audio",
-    }
-
-
 def _build_table_requirement(module: str, tbl: dict[str, Any], root_map: dict[str, Path]) -> dict[str, Any]:
     name = tbl["name"]
-    mapped = ACTION_NAME_MAP.get(name.lower())
-    title = mapped[0] if mapped else f"{name} 业务数据存储"
-    summary = mapped[1] if mapped else f"为「{module}」模块持久化核心业务记录。"
-    prio = mapped[2] if mapped else "P1"
-    fields = tbl.get("fields") or []
-    field_hint = "、".join(f["name"] for f in fields[:6]) if fields else "核心业务属性"
-    user_story = f"作为使用「{module}」的用户，我希望系统可靠保存相关数据（{title}），以便在刷新或换端后不丢失。"
-    flow_desc = (
-        f"1. 用户完成「{module}」相关创建、修改或记录操作。\n"
-        f"2. 系统将数据按业务结构（含 {field_hint} 等字段）写入持久存储。\n"
-        "3. 后续访问或跨端同步时读取最新有效记录。"
-    )
-    rules_text = (
-        "- 写入前校验关键字段完整性与关联关系有效性。\n"
-        "- 删除或更新关联数据时保持引用一致，避免产生孤儿记录。"
-    )
-    ac_list = [
-        f"当用户保存有效「{title}」记录后，刷新页面或重新进入仍能读取到一致数据。",
-        "当关键必填数据缺失或关联对象不存在时，系统应拒绝写入并保持原有数据完整。",
-    ]
-    content, ac_text = _format_req_content(user_story, flow_desc, rules_text, ac_list, [])
+    title = f"数据结构 · {name}"
+    fields = [f["name"] for f in tbl.get("fields", []) if f.get("name")]
+    summary = "、".join(fields) or "未解析到字段"
+    user_story = f"扫描发现 {name} 的结构声明。"
+    questions = ["该结构与哪些操作相关，如何确认字段约束和状态变更？"]
+    content, ac_text = _format_req_content(
+        user_story, summary, "仅凭数据结构无法确认写入行为。",
+        [f"以获准的隔离数据核对 {name} 的字段约束及操作前后的差异。"], questions)
     fp = tbl.get("file_path", "")
     ln = tbl.get("line_number")
     return {
         "origin_key": _origin_key(module, "data", name),
         "module": normalize_module(module),
         "category": "DATA",
-        "priority": prio,
+        "priority": "P1",
         "title": title,
         "user_story": user_story,
         "summary": summary,
         "content": content,
         "acceptance_criteria": ac_text,
-        "confidence": "high" if tbl.get("fe_referenced") else "medium",
-        "cross_status": "verified_fe_be" if tbl.get("fe_referenced") else "backend_only",
-        "non_goals": "不包含数据库物理分片与运维灾备方案。",
-        "open_questions": [],
+        "confidence": "low",
+        "cross_status": "schema_only",
+        "non_goals": "",
+        "open_questions": questions,
         "evidences": [{
             "source_type": "doc_config",
-            "repo_role": "backend",
+            "repo_role": tbl.get("repo_role", "backend"),
             "source_ref": f"{fp}:{ln}" if ln else fp,
             "file_path": fp,
             "line_number": ln,
             "snippet": str(tbl.get("snippet") or f"数据表 {name}")[:350],
-            "confidence": "high" if tbl.get("fe_referenced") else "medium",
-            "content_hash": _safe_hash_file_line(root_map, "backend", fp, ln),
+            "confidence": "low",
+            "content_hash": _safe_hash_file_line(root_map, tbl.get("repo_role", "backend"), fp, ln),
         }],
         "target_ref": f"table:{name}",
     }
@@ -531,9 +360,7 @@ def synthesize_requirements(
         tbls = mod.get("tables") or []
         mod_added = 0
 
-        ipc_eps = [e for e in eps if str(e.get("path", "")).startswith("tauri://")]
-        http_eps = [e for e in eps if not str(e.get("path", "")).startswith("tauri://")]
-
+        http_eps = eps
         for ep in http_eps:
             known_paths.add(ep["path"])
             if not include_unconfirmed and ep.get("status") not in VERIFIED_STATUSES:
@@ -549,9 +376,7 @@ def synthesize_requirements(
             ][:4]
             evs = _build_evidences_for_ep(ep, root_map, matched_tests)
             conf = ep.get("confidence", "medium")
-            if matched_tests and conf == "medium":
-                conf = "high"
-            content, ac_text = _format_req_content(u_story, flow_desc, rules_txt, ac_list, open_qs if include_unconfirmed else [])
+            content, ac_text = _format_req_content(u_story, flow_desc, rules_txt, ac_list, open_qs)
             drafts.append({
                 "origin_key": _origin_key(mname, "endpoint", ep["path"]),
                 "module": normalize_module(mname),
@@ -563,9 +388,9 @@ def synthesize_requirements(
                 "content": content,
                 "acceptance_criteria": ac_text,
                 "confidence": conf,
-                "cross_status": ep.get("status", "verified_fe_be"),
-                "non_goals": "不包含第三方上游服务内部策略与未上线规划功能。",
-                "open_questions": open_qs if include_unconfirmed else [],
+                "cross_status": ep.get("status", "incomplete"),
+                "non_goals": "",
+                "open_questions": open_qs,
                 "evidences": evs,
                 "target_ref": ep["path"],
             })
@@ -585,29 +410,8 @@ def synthesize_requirements(
                 drafts.append(item)
                 mod_added += 1
 
-        # 将多条原生 IPC 命令合并成 1 条可读的产品需求
-        if ipc_eps and include_unconfirmed:
-            item = _build_ipc_group_requirement(mname, ipc_eps, root_map)
-            if (mname, item["title"]) not in emitted_titles:
-                emitted_titles.add((mname, item["title"]))
-                drafts.append(item)
-                mod_added += 1
-        elif ipc_eps and mname == "多端原生适配" and (mod.get("files") or []):
-            # 多端原生适配目录本身存在且有桥接实现时，合并为 1 条已确认端侧需求
-            item = _build_ipc_group_requirement(mname, ipc_eps, root_map)
-            if (mname, item["title"]) not in emitted_titles:
-                emitted_titles.add((mname, item["title"]))
-                drafts.append(item)
-                mod_added += 1
-
-        # 对纯前端/端侧业务模块（如发现推荐、AI助手、主题、多端适配），补充 1 条清晰模块需求
-        if mod_added == 0 and (mod.get("files") or []):
-            has_meaningful_files = len(mod.get("files") or []) >= 1 and (mod.get("summaries") or mod.get("ui_labels") or mname in MODULE_GOALS)
-            if has_meaningful_files:
-                item = _build_module_feature_requirement(mname, mod, root_map)
-                if (mname, item["title"]) not in emitted_titles:
-                    emitted_titles.add((mname, item["title"]))
-                    drafts.append(item)
+        if include_unconfirmed and mod.get("files") and mod.get("ui_labels"):
+            drafts.append(_build_module_feature_requirement(mname, mod, root_map))
 
     drafts = drafts[:120]
     mode = "rule"
@@ -633,7 +437,7 @@ def synthesize_requirements(
                 "重写成专业、通顺、面向产品/设计/测试人员的标准中文 PRD 需求条目。"
                 "硬性要求：\n"
                 "1. 严禁写得像代码文档：正文中不要出现函数名、英文变量名、HTTP 方法、Query 参数键名、部署平台名、文件扩展名或 /api/... 路径；\n"
-                "2. 不要添加“待确认问题”“需人工确认”等字样；只忠实表达已有实证的功能行为、业务规则与异常处理；\n"
+                "2. 保留待确认问题，严格区分观察、推断与未知，不能把候选行为表述成已确认需求；\n"
                 "3. 严禁编造输入摘要里没有的功能、数字或收费规则；\n"
                 "4. 验收标准必须是中文、具体可测试的条列（如：当……时，……；若……则……）。\n"
                 "仅输出 JSON 数组，每项包含 origin_key, title, summary（一句话概括，<=40字）, content（包含 **用户故事**、**交互与处理流程**、**业务规则与异常处理**）, acceptance_criteria（多行 `- ` 列表）。",
@@ -657,9 +461,6 @@ def synthesize_requirements(
                 mentioned = set(re.findall(r"/api/[a-zA-Z0-9_/\-{}]+", new_content + " " + new_ac))
                 if any(p not in known_paths and not any(p.startswith(kp) for kp in known_paths) for p in mentioned):
                     continue
-                # 防止 LLM 又把“待确认”噪音塞回来
-                if "待确认" in new_content and not include_unconfirmed:
-                    new_content = re.sub(r"待确认问题[:：].*", "", new_content, flags=re.S).strip()
                 if new_title and 3 <= len(new_title) <= 60:
                     target["title"] = new_title
                 if new_sum and len(new_sum) <= 80:
@@ -744,10 +545,7 @@ def _mermaid_label(raw: str) -> str:
 
 
 def _human_data_entity_name(raw: str) -> tuple[str, str]:
-    mapped = ACTION_NAME_MAP.get(raw.lower())
-    if mapped:
-        return mapped[0], mapped[1]
-    return raw, "业务持久化数据实体"
+    return raw, "用途待确认"
 
 
 def assemble_prd_markdown(
@@ -784,7 +582,7 @@ def assemble_prd_markdown(
             continue
         plat_cn.append(p)
     if not plat_cn:
-        plat_cn = ["Web"]
+        plat_cn = ["未识别"]
 
     by_mod: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for d in drafts:
@@ -808,23 +606,16 @@ def assemble_prd_markdown(
         "| 项目 | 内容 |",
         "|---|---|",
         f"| 产品名称 | {project_name} |",
-        f"| 文档类型 | 现行产品功能基线 PRD（逆向梳理正式版） |",
+        f"| 文档类型 | 候选需求草案（需业务复核） |",
         f"| 适用端形态 | {'、'.join(plat_cn)} |",
         f"| 源码基线版本 | {baseline_ver} |",
-        f"| 整理方式 | {'智能产品语言归纳 + 源码/运行时交叉验证' if mode == 'llm' else '结构化规则提取 + 源码/运行时交叉验证'} |",
-        f"| 业务模块 / 正式需求数 | {len(active_modules)} 个业务模块 / {len(drafts)} 条正式功能需求 |",
+        f"| 整理方式 | {'智能产品语言归纳 + 多源线索对照' if mode == 'llm' else '结构化规则提取 + 多源线索对照'} |",
+        f"| 业务模块 / 候选需求数 | {len(active_modules)} 个业务模块 / {len(drafts)} 条候选需求 |",
         f"| 同步状态 | {effective_sync_label} |",
         "",
-        "### 1.1 产品定位与核心价值",
-        f"{project_name} 围绕「{'、'.join(m['module'] for m in active_modules[:6])}」等核心能力，"
-        f"为多端用户（{'、'.join(plat_cn)}）提供一致、流畅、可离线或跨端协同的完整产品体验。",
-        "",
-        "> 本文档正文仅收录经前后端代码或运行态交叉实证的正式需求；"
-        + (
-            "未闭环项亦按选项一并列出。"
-            if include_unconfirmed
-            else f"未闭环或仅单端可见的 {filtered_out} 项底层技术项已从正文过滤，避免混入非正式需求（如需排查可查看文末附录统计）。"
-        ),
+        "### 1.1 发现范围",
+        "本次输出为待复核的候选需求。多源匹配仅说明来源关联，业务目标、优先级和验收预期需单独确认。",
+        "包含单源与差异线索。" if include_unconfirmed else "只展示存在多源关联的候选项。单源与差异线索可在来源对照中查看。",
         "",
         "## 2. 功能架构总览（按业务模块）",
         "",
@@ -839,30 +630,24 @@ def assemble_prd_markdown(
     lines.extend([
         "```",
         "",
-        "| 序号 | 业务模块 | 模块定位 | 需求数 |",
+        "| 序号 | 业务模块 | 代表线索 | 需求数 |",
         "|---|---|---|---|",
     ])
     for idx, mod in enumerate(active_modules, 1):
         mname = mod["module"]
-        goal = MODULE_GOALS.get(mname) or "支撑产品核心场景的模块能力。"
+        goal = by_mod[mname][0]["title"]
         lines.append(f"| {idx} | {mname} | {goal} | {len(by_mod[mname])} |")
     lines.append("")
 
     # 3. 核心业务流程
     lines.extend(["## 3. 核心业务流程", ""])
-    mod_names = [m["module"] for m in active_modules]
-    if len(mod_names) >= 3:
-        lines.extend(["```mermaid", "flowchart LR"])
-        chain = mod_names[:6]
-        for i, mn in enumerate(chain):
-            lines.append(f'  F{i}["{_mermaid_label(mn)}"]')
-        lines.append("  " + " --> ".join(f"F{i}" for i in range(len(chain))))
-        lines.extend(["```", ""])
     transitions = [tr for tr in (rt.get("transitions") or []) if tr.get("from_sig") != tr.get("to_sig")][:12]
+    if not transitions:
+        lines.extend(["未采集到页面状态转换，流程顺序待确认。", ""])
     if transitions:
         lines.extend(["运行时主要页面跳转路径：", ""])
         for tr in transitions[:6]:
-            lines.append(f"- 用户执行「{tr.get('action') or '点击'}」后进入下一状态视图。")
+            lines.append(f"- {tr.get('from_sig')} → {tr.get('to_sig')} · {tr.get('action') or '触发条件未知'}")
         lines.append("")
 
     # 4. 分模块功能需求详述（核心正文）
@@ -873,11 +658,11 @@ def assemble_prd_markdown(
     for mod_idx, mod in enumerate(active_modules, 1):
         mname = mod["module"]
         m_drafts = by_mod[mname]
-        goal = MODULE_GOALS.get(mname) or f"为用户提供完整可靠的「{mname}」功能体验。"
+        goal = m_drafts[0]["title"]
         lines.extend([
             f"### 4.{mod_idx} {mname}",
             "",
-            f"**模块目标**：{goal}",
+            f"**代表线索**：{goal}",
             "",
             "| 编号 | 功能名称 | 优先级 | 一句话说明 |",
             "|---|---|---|---|",
@@ -897,13 +682,13 @@ def assemble_prd_markdown(
                 "",
                 d["content"],
                 "",
-                "**验收标准**",
+                "**建议核对方式（预期待确认）**",
                 d["acceptance_criteria"],
                 "",
             ])
             primary_ev = (d.get("evidences") or [{}])[0]
             ref = str(primary_ev.get("source_ref") or primary_ev.get("file_path") or "—")
-            status_txt = "已运行验证" if d.get("cross_status") == "verified_triple" else ("前后端已闭环" if d.get("cross_status") in VERIFIED_STATUSES else "单端可见")
+            status_txt = SOURCE_LABELS.get(d.get("cross_status"), "未知")
             appendix_rows.append((code, mname, d["title"], status_txt, ref[:60]))
 
     # 5. 核心数据说明（业务视角）
@@ -930,31 +715,25 @@ def assemble_prd_markdown(
                     lines.append(f"  {safe_t} }}o--|| {re.sub(r'[^a-zA-Z0-9_]', '_', rel_t)} : 关联")
         lines.extend(["```", ""])
     else:
-        lines.extend(["当前产品核心数据主要以本地浏览器/终端状态存储为主。", ""])
+        lines.extend(["本次没有可展示的数据结构，存储方式待确认。", ""])
 
     # 6. 非功能需求（产品语言）
     lines.extend(["## 6. 非功能需求", ""])
-    nfr_bullets = [
-        "- **性能与体验**：高频交互（搜索、切歌、打开歌单）应保持响应迅速；大列表与媒体资源采用渐进加载或分段读取，避免页面卡顿。",
-        "- **可靠性与容错**：依赖外部网络或第三方资源时，单点失败不得阻塞主流程，应支持重试、降级或清晰错误提示。",
-        "- **安全与隐私**：敏感凭据与服务端密钥禁止下发至客户端，管理类或写操作需遵循最小权限与鉴权校验。",
-        f"- **多端兼容性**：保障在 {'、'.join(plat_cn)} 等目标运行环境的核心流程可用、布局自适应。",
-    ]
-    if any(it.get("kind") == "pwa_offline" for it in nfr_items) or storage_keys:
-        nfr_bullets.insert(1, "- **离线与缓存**：支持本地偏好持久化与离线资源缓存，网络短暂波动时仍可正常浏览基础内容并恢复上次状态。")
-    lines.extend(nfr_bullets)
+    lines.append("性能目标、可用性与兼容范围尚待独立确认。")
+    for item in nfr_items:
+        lines.append(f"- 源码线索 {item.get('kind')} · {item.get('file_path')} · {item.get('detail', '')}")
     lines.append("")
 
     # 7. 附录：技术追溯索引（与产品正文隔离）
     lines.extend([
         "## 7. 附录：技术追溯索引",
         "",
-        "> 本附录仅供研发与测试追溯代码实现及验证状态使用；正文第 1–6 章为面向业务评审的正式 PRD。",
+        "> 本附录列出来源关联，不能证明业务正确性。",
         "",
-        f"- 验证范围：共扫描 {sum(int(g.get('scanned_files') or 0) for g in repo_graphs)} 个源码文件；交叉对账接口 {summary.get('total_endpoints', 0)} 个（已闭环 {summary.get('verified_total', 0)} 个，对齐率 {summary.get('alignment_rate', 0)}%）；运行态抓包地址：{runtime_url or '未启用'}。",
+        f"- 验证范围：共扫描 {sum(int(g.get('scanned_files') or 0) for g in repo_graphs)} 个源码文件；交叉对账接口 {summary.get('total_endpoints', 0)} 个（多源匹配 {summary.get('verified_total', 0)} 个，对齐率 {summary.get('alignment_rate', 0)}%）；运行态抓包地址：{runtime_url or '未启用'}。",
         f"- 已按规则从正文过滤未闭环/底层单端项：{0 if include_unconfirmed else filtered_out} 项。",
         "",
-        "| 需求编号 | 业务模块 | 功能名称 | 验证状态 | 主实现锚点 |",
+        "| 需求编号 | 业务模块 | 功能名称 | 来源范围 | 证据位置 |",
         "|---|---|---|---|---|",
     ])
     for row in appendix_rows[:120]:
@@ -962,7 +741,7 @@ def assemble_prd_markdown(
 
     mismatches = cross_report.get("mismatches") or []
     if mismatches:
-        lines.extend(["", "### 附：实测发现的技术异常提示", ""])
+        lines.extend(["", "### 附：需核对的技术差异", ""])
         for mm in mismatches[:10]:
             lines.append(f"- `{mm.get('path')}`：{mm.get('detail')}")
 
@@ -1064,19 +843,19 @@ def apply_code_map_to_prd(
             has_sync_row = True
             continue
 
-        if keep_origin_keys is not None and line.startswith("| 业务模块 / 正式需求数 |"):
-            out.append(f"| 业务模块 / 正式需求数 | {len(kept_modules)} 个业务模块 / {len(keep_origin_keys)} 条正式功能需求 |")
+        if keep_origin_keys is not None and line.startswith(("| 业务模块 / 候选需求数 |","| 业务模块 / 正式需求数 |")):
+            out.append(f"| 业务模块 / 候选需求数 | {len(kept_modules)} 个业务模块 / {len(keep_origin_keys)} 条候选需求 |")
             continue
 
         out.append(line)
 
-    # 若原文档不含「同步状态」元数据行，紧跟在「业务模块 / 正式需求数」后插入（保证幂等不重复）
+    # 若原文档不含「同步状态」元数据行，紧跟在「业务模块 / 候选需求数」后插入（保证幂等不重复）
     if sync_label and not has_sync_row:
         final_lines: list[str] = []
         inserted = False
         for line in out:
             final_lines.append(line)
-            if not inserted and line.startswith("| 业务模块 / 正式需求数 |"):
+            if not inserted and line.startswith(("| 业务模块 / 候选需求数 |","| 业务模块 / 正式需求数 |")):
                 final_lines.append(f"| 同步状态 | {sync_label} |")
                 inserted = True
         out = final_lines
