@@ -8,12 +8,18 @@ from apps.executions.services import run_code_content
 from apps.projects.models import Project
 from apps.requirements_mgmt import behavior_review as review
 from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaign
-from . import analysis, oracle, probe
+from . import analysis, oracle, probe, journeys
+from .forms import compare, driver, museum
 from .exploration import browser, checks, graph, search
 
 
 def source_notes(adapter):
     # Read only the registered sample after exploration, never to choose actions or assertions.
+    if adapter == driver.ADAPTER:
+        import inspect
+        lines,start = inspect.getsourcelines(museum.Desk.do_POST)
+        return [{"ref":f"museum.py:{start+i}", "note":line.strip()[:170]}
+                for i,line in enumerate(lines) if "INSERT INTO bookings" in line or "UPDATE slots" in line]
     if adapter in ("orders","walk-orders"):
         return probe.source_refs()
     if adapter == "walk-library":
@@ -27,8 +33,8 @@ def source_notes(adapter):
 @transaction.atomic
 def create(project, user, traces, adapter, exploration=None):
     owned = adapter == "orders"
-    journey = adapter in browser.ADAPTERS
-    fingerprint = checks.version(adapter) if journey else probe.version() if owned else "observations-v1"
+    journey = adapter in journeys.ADAPTERS
+    fingerprint = journeys.version(adapter) if journey else probe.version() if owned else "observations-v1"
     study = FlowStudy.objects.create(project=project, adapter=adapter, traces=traces, created_by=user,
                                      fingerprint=fingerprint, exploration=exploration or {},
                                      sources=source_notes(adapter))
@@ -56,12 +62,38 @@ def add_paths(study, traces):
     for trace in traces:
         key = f"flow-{study.pk}-{trace['key']}"
         reads = analysis.observations(trace,key,study.sources)
-        context = browser.ADAPTERS[study.adapter][0] + " · " + analysis.propose(trace)["verification"]
+        context = journeys.ADAPTERS[study.adapter] + " · " + analysis.propose(trace)["verification"]
+        if study.adapter == driver.ADAPTER:
+            first,last = trace["steps"]
+            context += " 输入" + "、".join(f"{k}={v}" for k,v in first["inputs"].items())
+            # The fixture adapter explicitly maps these measurements to the same booking.
+            if last["api"]["http"]==201:
+                for label,kind,payload in (("填报","ui",first["inputs"]),("弹窗","ui",first["ui"]),
+                        ("确认响应","api",last["api"]),("凭证","ui",last["ui"]),
+                        ("预约表","data",last["db"]),("刷新后","ui",last["reload"])):
+                    reads.append({"kind":kind,"facet":"data","signal":"预约人数","value":payload["人数"],
+                                  "ref":f"{key}/人数/{label}","note":f"{label}人数 {payload['人数']}"})
+                reads.extend({**s,"kind":"code","facet":"dependency"} for s in study.sources)
         records.append(BehaviorReview(project=study.project,study=study,scenario_key=key,
                        title=trace["title"],context=context,observations=[review.observation(o) for o in reads]))
     BehaviorReview.objects.bulk_create(records)
     from apps.projects.standards import invalidate_report_cache
     transaction.on_commit(invalidate_report_cache)
+
+
+def challenge(study, revision, spec):
+    if study.adapter not in ("import",driver.ADAPTER):
+        raise ValueError("请选择表单或导入轨迹")
+    if type(revision) is not int or revision!=study.revision:
+        raise review.ReviewConflict("观察记录已有更新，请刷新后重试")
+    # Store only validated questions. Compute witnesses from immutable raw observations.
+    compare.compare(study.traces,spec)
+    history = study.exploration.get("questions",[])
+    updated = {**study.exploration,"questions":[spec]+[s for s in history if s!=spec][:19]}
+    if not FlowStudy.objects.filter(pk=study.pk,revision=revision).update(
+            exploration=updated,revision=F("revision")+1,updated_at=timezone.now()):
+        raise review.ReviewConflict("已有新分析，请刷新后查看")
+    study.refresh_from_db()
 
 
 def hypothesis(study, index):
@@ -288,7 +320,12 @@ def detail(study):
                                "changes":analysis.diff(s)} for s in t["steps"]]})
     names = {k:analysis.LAYERS[k.split(".")[0]]+" · "+analysis.NAMES[k.split(".")[1]]
              for k in analysis.FIELD_TYPES}
+    comparisons = None
+    if study.adapter in ("import",driver.ADAPTER):
+        comparisons = {**compare.catalog(study.traces),"suggestions":compare.suggestions(study.traces),
+                       "history":[compare.compare(study.traces,s) for s in study.exploration.get("questions",[])]}
     return {"id":study.pk, "adapter":study.adapter, "revision":study.revision, "draft":study.draft,
+            "comparisons":comparisons,
             "exploration":study.exploration,"graph":graph.graph(study.traces),
             "version":study.fingerprint, "traces":rows, "sources":study.sources, "model":analysis.model(study.traces),
             "published_at":study.published_at, "plan_id":study.plan_id, "fields":names,

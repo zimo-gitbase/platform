@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from apps.projects.models import Project
 from apps.flow_lab.exploration import checks
+from apps.flow_lab import journeys
 from .models import BehaviorReview, Requirement, RequirementEvidence, RequirementVersion
 from .services import create_requirement
 
@@ -196,7 +197,7 @@ def investigation(point, analysis):
 def review_data(point):
     version = point.requirement_version
     analysis = assessment(point.observations)
-    trace = checks.trace_for(point)
+    trace = journeys.trace_for(point)
     return {"id": point.id, "study_id":point.study_id,
             "path_fields": checks.choices(trace) if trace else None,
             "order_flow":bool(point.study_id and point.study.adapter == "orders"), "key": point.scenario_key, "title": point.title, "context": point.context,
@@ -225,7 +226,7 @@ def save_draft(project, point_id, revision, draft):
         raise ValueError("评审表单字段无效")
     point = _advance(project, point_id, revision)
     if "path_rules" in draft:
-        trace = checks.trace_for(point)
+        trace = journeys.trace_for(point)
         if not trace:
             raise ValueError("当前场景不支持路径断言")
         if draft["path_rules"] != []:
@@ -256,9 +257,9 @@ def validate_decision(point):
 
 def reviewed_check(point):
     validate_decision(point)
-    trace = checks.trace_for(point)
+    trace = journeys.trace_for(point)
     if trace:
-        return checks.make(point,trace)
+        return journeys.make(point,trace)
     d = point.decision
     path, field, status = d.get("path", ""), d.get("field", ""), d.get("status", "")
     if not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path or any(s in (".", "..") for s in path.split("/")):
@@ -304,6 +305,9 @@ def publish(project, point_id, revision, user):
     if kind == "journey":
         kind = "ui"
         steps = checks.case_steps(check)
+        if check.get("inputs"):
+            inputs = "、".join(f"{k}={v}" for k,v in check["inputs"].items())
+            steps[0]["action"] = f"填写{inputs}，{steps[0]['action']}"
         action = " → ".join(check["actions"])
         assertion = "，".join(f"第 {r['step']} 步 {r['field']} = {r['expected']}" for r in check["rules"])
     elif kind == "ui":

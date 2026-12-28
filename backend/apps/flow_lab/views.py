@@ -8,6 +8,7 @@ from apps.projects.models import Project
 from apps.requirements_mgmt.behavior_review import ReviewConflict
 from . import analysis, probe, services
 from .exploration import browser, search
+from .forms import driver
 
 
 def capture():
@@ -57,6 +58,8 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             meta = None
             if data == {"adapter":"orders"}:
                 traces = capture()
+            elif set(data)=={"adapter","limit"} and data["adapter"]==driver.ADAPTER:
+                traces,meta = run_walk(driver.explore,data["limit"])
             elif set(data) == {"adapter","depth","limit"}:
                 traces,meta = run_walk(search.explore,data["adapter"],data["depth"],data["limit"])
             elif set(data) == {"adapter","traces"} and data["adapter"] == "import":
@@ -64,6 +67,10 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             else:
                 return fail("请选择内置订单样例或上传脱敏流程")
             study = services.create(project,user,traces,data["adapter"],meta)
+        elif action == "challenge":
+            if set(data)!={"revision","spec"}:
+                return fail("请选择比较字段和当前版本")
+            services.challenge(study,data["revision"],data["spec"])
         elif action == "hypothesis":
             if set(data) != {"index"}:
                 return fail("只能选择已记录的控件")

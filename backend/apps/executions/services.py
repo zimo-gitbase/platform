@@ -7,6 +7,7 @@ import json
 
 from apps.flow_lab.oracle import MARKER
 from apps.flow_lab.exploration import checks
+from apps.flow_lab import journeys
 
 PATH_MARKERS = (MARKER, checks.MARKER)
 
@@ -37,8 +38,8 @@ def _validated_flow(data):
     journey = data.get("mode") == "journey"
     if journey:
         adapter = data.get("adapter")
-        if (not isinstance(adapter,str) or adapter not in checks.browser.ADAPTERS or data["build"] not in checks.TARGETS
-                or data["version"] != checks.version(adapter)):
+        if (not isinstance(adapter,str) or adapter not in journeys.ADAPTERS or data["build"] not in checks.TARGETS
+                or data["version"] != journeys.version(adapter)):
             return False
     elif data["build"] not in probe.shop.BUILDS or data["version"] != probe.version():
         return False
@@ -52,6 +53,8 @@ def _validated_flow(data):
             return False
     try:
         if journey:
+            if adapter == journeys.driver.ADAPTER and not journeys.valid_form(data):
+                return False
             if (data.get("actions") != [s.get("action") for s in steps]
                     or any(s.get("role") != data.get("role") for s in steps)
                     or any(not isinstance(s.get(k,{}),dict) for s in steps for k in ("reload","log"))):

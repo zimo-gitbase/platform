@@ -19,11 +19,11 @@ def title(step):
 
 
 def fields(step):
-    return [key for key in FIELD_TYPES if key.split(".")[1] in step[key.split(".")[0]]]
+    return [key for key in FIELD_TYPES if key.split(".")[1] in step.get(key.split(".")[0],{})]
 
 
 def diff(step):
-    return [k for k,v in step["db"].items() if k in step["before"] and step["before"][k] != v]
+    return [k for k,v in step.get("db",{}).items() if k in step["before"] and step["before"][k] != v]
 
 
 def propose(trace):
@@ -33,7 +33,14 @@ def propose(trace):
     changed = sorted({NAMES.get(x, x) for s in steps for x in diff(s) if x != "state"})
     impact = "、".join(changed) or "关联数据"
     last = steps[-1]
-    if last.get("reload") and "state" in last["ui"] and last["ui"]["state"] != last["reload"]["state"]:
+    if last.get("storage")=="unobserved":
+        question = f"{trigger} 后页面和接口是否表达同一结果？持久化状态仍需独立核查。"
+        counter = "接口与页面的提示相同，但后续读取不能复现该状态。"
+    elif ("choice" in trace and last["api"].get("http")==201
+          and steps[0]["ui"].get("人数")!=last["db"].get("人数")):
+        question = "核对弹窗中的参观人数是否必须全部登记？领队也占用名额吗？"
+        counter = f"核对时 {steps[0]['ui']['人数']} 人，读回预约表为 {last['db']['人数']} 人，需核对名额与凭证。"
+    elif last.get("reload") and "state" in last["ui"] and last["ui"]["state"] != last["reload"]["state"]:
         question = f"{trigger} 后刷新，哪个业务状态应被保留？哪些关联写入需要同时生效？"
         counter = f"即时显示{last['ui']['state']}，刷新显示{last['reload']['state']}，两次读取结果不同。"
     elif last["api"].get("http") in (401,403):
@@ -72,8 +79,8 @@ def model(traces):
                 repeated.add(step["action"])
             seen.add(pair)
             ref = f"{trace['key']}/{i}"
-            edge = {"ref":ref, "from":step["before"]["state"], "action":step["action"],
-                    "role":step["role"], "to":step["db"]["state"], "outage":step.get("outage", False),
+            edge = {"ref":ref, "from":step.get("before",{}).get("state"), "action":step["action"],
+                    "role":step["role"], "to":step.get("db",{}).get("state"), "outage":step.get("outage", False),
                     "changed":diff(step), "status":step["api"].get("http", step["api"].get("statuses"))}
             edges.append(edge)
             groups[edge["action"]].append(edge)
@@ -81,13 +88,16 @@ def model(traces):
     for action, rows in groups.items():
         roles = defaultdict(set)
         for r in rows:
-            roles[(r["from"], r["outage"])].add(r["role"])
-        sources = {r["from"] for r in rows}
+            if r["from"] is not None:
+                roles[(r["from"], r["outage"])].add(r["role"])
+        sources = {r["from"] for r in rows if r["from"] is not None}
         label = LABEL.get(action, action)
         gaps = []
         if not any(len(value) > 1 for value in roles.values()):
             gaps.append("未对照其他角色")
-        if len(sources) == 1:
+        if not sources:
+            gaps.append("未采集操作前后的持久化状态")
+        elif len(sources) == 1:
             gaps.append("未覆盖其他前置状态")
         if not any(r["outage"] for r in rows):
             gaps.append("依赖不可用时的恢复方式待确认")
@@ -101,6 +111,9 @@ def model(traces):
 def observations(trace, prefix, sources=()):
     rows = []
     for i, step in enumerate(trace["steps"], 1):
+        if step.get("inputs"):
+            rows.append({"kind":"ui","facet":"boundary","ref":f"{prefix}/{i}/inputs",
+                         "note":"实际输入 " + json.dumps(step["inputs"],ensure_ascii=False)[:950]})
         facet = ("concurrency" if "successes" in step["api"] else "permission" if step["role"] == "guest"
                  else "error" if step.get("outage") or step["api"].get("http", 0) >= 400 else "flow")
         for group, kind in (("api","api"),("ui","ui"),("db","data"),("log","log"),("reload","ui")):
@@ -142,10 +155,12 @@ def import_traces(raw):
             raise ValueError("每条轨迹需要 1 至 20 步")
         for step in trace["steps"]:
             required = {"before","action","role","api","ui","db"}
+            if isinstance(step,dict) and step.get("storage")=="unobserved":
+                required = {"action","role","api","ui","storage"}
             inventories = {"controls","disabled","next_controls","next_disabled"}
-            optional = {"outage","before_ui","log","reload"} | inventories
+            optional = {"outage","before_ui","log","reload","inputs"} | inventories
             if not isinstance(step,dict) or not required <= set(step) <= required | optional:
-                raise ValueError("每一步需要 before、action、role、api、ui 和 db")
+                raise ValueError("每步需要 action、role、api、ui，并提供 before 和 db 或标记 storage 为 unobserved")
             for key in inventories.intersection(step):
                 names = step[key]
                 if (not isinstance(names,list) or len(names)>30 or
@@ -156,7 +171,9 @@ def import_traces(raw):
             for name in ("role","action"):
                 if not isinstance(step[name],str) or not 1 <= len(step[name].strip()) <= 60:
                     raise ValueError("请提供动作和角色")
-            for group in ("before","api","ui","db","before_ui","log","reload"):
+            if "inputs" in step and step is not trace["steps"][0]:
+                raise ValueError("请把可比较的输入放在每条轨迹的首步")
+            for group in ("before","api","ui","db","before_ui","log","reload","inputs"):
                 if group not in step:
                     continue
                 payload = step[group]
@@ -165,6 +182,10 @@ def import_traces(raw):
                 for k, v in payload.items():
                     if not isinstance(k,str) or len(k)>60 or type(v) not in (int,bool,str) or len(str(v))>120:
                         raise ValueError("请提供有界的标量值")
+                    if type(v) is int and abs(v)>9007199254740991:
+                        raise ValueError("数字超出浏览器安全整数范围，请转换为字符串")
+                    if group=="inputs" and (not k.strip() or "." in k):
+                        raise ValueError("输入名称不能为空或含点号")
                 if group in ("before","db","reload") and not isinstance(payload.get("state"),str):
                     raise ValueError("缺少前后状态")
                 if "view" in payload and not isinstance(payload["view"],str):

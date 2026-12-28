@@ -9,7 +9,7 @@ def canonical(value):
 
 def screen(step, prior):
     data = step.get("before_ui" if prior else "ui", {})
-    db = step["before" if prior else "db"]
+    db = step.get("before" if prior else "db")
     return {"view":data.get("view", ""), "state":data.get("state"),
             "db":db, "controls":sorted(step.get("controls" if prior else "next_controls", [])),
             "disabled":sorted(step.get("disabled" if prior else "next_disabled", []))}
@@ -35,18 +35,24 @@ def graph(traces):
         for i,s in enumerate(trace["steps"],1):
             role, name, http = s["role"], s["action"], s["api"].get("http")
             left, right = screen(s, True), screen(s, False)
+            if left["db"] is None:
+                # No persisted state means no evidence that two visits can be joined.
+                left["witness"] = [trace["key"], i, "before"]
+                right["witness"] = [trace["key"], i, "after"]
+            if trace["steps"][0].get("inputs"):
+                left["inputs"] = right["inputs"] = trace["steps"][0]["inputs"]
             start, end = node(role,left), node(role,right)
             row = {"key":trace["key"],"step":i,"from":start,"to":end,"role":role,"action":name,
                    "status":http or s["api"].get("statuses"),
                    "source":left["view"] or left["state"] or "未记录页面",
                    "target":right["view"] or right["state"] or "未记录页面"}
-            if prior and canonical(prior[1]) != canonical(s["before"]):
+            if prior and prior[1] is not None and left["db"] is not None and canonical(prior[1]) != canonical(s["before"]):
                 finding("记录断点", "前一步读库结果与下一步操作前不一致。期间是否有异步写入或缺失步骤？", prior[0],row)
             if prior and "before_ui" in s and any(
                     prior[2][k] != s["before_ui"][k] for k in ("view", "state")
                     if k in prior[2] and k in s["before_ui"]):
                 finding("界面断点", "两步间的页面或状态发生变化。是否漏记了跳转、刷新或角色切换？",prior[0],row)
-            prior = (row,s["db"],s["ui"])
+            prior = (row,right["db"],s["ui"])
             group = (start, name, end, row["status"], s.get("outage",False))
             actions.add((start,name))
             witnesses.setdefault(start,(trace["key"],i,"before"))
@@ -57,12 +63,13 @@ def graph(traces):
             seen.add(witness)
             edges.setdefault(group,row)
             # Compare roles only for the same view, data, action and dependency availability.
-            comparable = canonical([left["view"],left["state"],left["db"],name,s.get("outage",False)])
-            if isinstance(http,int):
+            comparable = canonical([left["view"],left["state"],left["db"],left.get("inputs"),name,s.get("outage",False)])
+            if isinstance(http,int) and left["db"] is not None:
                 if 200 <= http < 300 or http in (401,403):
                     permissions[comparable][role, http] = row
             branches[(start,name,s.get("outage",False))][(end,row["status"])] = row
-            if http and http >= 400 and canonical(s["before"]) != canonical(s["db"]):
+            if http and http >= 400 and left["db"] is not None and any(
+                    canonical(v)!=canonical(s["db"][k]) for k,v in s["before"].items() if k in s["db"]):
                 finding("失败后变更", f"「{name}」返回 {http} 却伴随数据变化。哪些写入应回滚？",row)
             if left["view"] and left["view"] != right["view"]:
                 row["navigation"] = True

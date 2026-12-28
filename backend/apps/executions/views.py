@@ -453,7 +453,7 @@ def create_plan_view(request, project_id: int):
     from .plans import create_plan
     # A manually rebuilt plan needs the same target picker and permissions as its source.
     paths = dict(project.behavior_reviews.filter(
-        testcase_id__in=ids, study__adapter__in=services.checks.browser.ADAPTERS,
+        testcase_id__in=ids, study__adapter__in=services.journeys.ADAPTERS,
         study__project=project, published_at__isnull=False
     ).values_list("testcase_id", "study_id"))
     if paths and (set(paths) != set(ids) or len(set(paths.values())) != 1):

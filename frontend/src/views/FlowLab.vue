@@ -11,13 +11,15 @@
         <select aria-label="隔离应用" v-model="config.adapter">
           <option value="walk-library">器材借用 · 会员与访客</option>
           <option value="walk-orders">订单 · 买家与访客</option>
+          <option value="walk-museum">科技馆预约 · 表单与反例</option>
         </select>
       </label>
       <div class="pair">
-        <label>探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
-        <label>路径上限（1–24 条）<input type="number" aria-label="路径上限" min="1" max="24" v-model.number="config.limit"></label>
+        <label v-if="!formMode">探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
+        <label>路径上限（1–{{ formMode?32:24 }} 条）<input type="number" aria-label="路径上限" min="1" :max="formMode?32:24" v-model.number="config.limit"></label>
       </div>
-      <p>达到上限后保留未走到的分支，可按需继续。不会将实测值填入业务预期。</p>
+      <p v-if="formMode">切换表单条件，试填整数边界，分别操作弹窗并读回凭证。校验拦截单独计数。上限 24 可覆盖样例的计划组合。</p>
+      <p v-else>达到上限后保留未走到的分支，可按需继续。不会将实测值填入业务预期。</p>
       <template #footer><el-button type="primary" @click="explore">开始探索</el-button></template>
     </el-dialog>
     <input ref="traceFile" hidden type="file" aria-label="脱敏轨迹文件" accept=".json" @change="upload($event,false)">
@@ -28,6 +30,7 @@
       <h2>从可重复的操作开始</h2>
       <p>订单样例只在本机运行。每条流程使用独立的临时数据库和浏览器上下文，结束后自动清理。</p>
       <p>已有其他产品的观察记录？导入包含操作、角色、接口、页面和数据快照的轨迹，查看冲突和待验证维度。导入不会触发网络请求或执行文件中的操作。</p>
+      <p>没有读库权限时，可在步骤中填写 <code>"storage": "unobserved"</code>，仅对照页面与接口。导入前请去除敏感信息。</p>
     </section>
     <template v-if="study">
       <div class="topline panel">
@@ -43,12 +46,14 @@
         <el-button v-if="!local" :disabled="!!busy" @click="download">导出探索记录</el-button>
       </div>
       <el-tabs v-model="tab">
+        <el-tab-pane v-if="study.comparisons" name="compare" label="反例检索" />
         <el-tab-pane v-if="!local" name="map" label="状态地图" />
         <el-tab-pane name="model" label="流程与风险" />
         <el-tab-pane v-if="local" name="review" label="独立会审" />
         <el-tab-pane v-if="local" name="matrix" label="故障检出矩阵" />
       </el-tabs>
-      <PathMap v-if="tab==='map'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @expand="expand" @hypothesis="hypothesis"/>
+      <Counterexamples v-if="tab==='compare'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @challenge="challenge"/>
+      <PathMap v-else-if="tab==='map'" :study="study" :key="study.id" :busy="!!busy" @open="openPath" @expand="expand" @hypothesis="hypothesis"/>
       <div v-else-if="tab!=='matrix'" class="columns">
         <aside class="panel">
           <h3>操作场景</h3>
@@ -65,26 +70,33 @@
             <router-link :to="{path:'/behavior-review/'+pid,query:{point:active.point}}">证据 #{{ active.point }} ↗</router-link>
           </div>
           <div class="path">
-            <span class="node">{{ active.steps[0].before.state }}</span>
+            <span class="node">{{ active.steps[0].before?.state ?? '未读库' }}</span>
             <template v-for="(s,n) in active.steps" :key="n">
-              <span class="edge">{{ s.title }} →</span><span class="node">{{ s.db.state }}</span>
+              <span class="edge">{{ s.title }} →</span><span class="node">{{ s.db?.state ?? '未读库' }}</span>
             </template>
           </div>
           <div v-if="active.assessment.conflicts.length" class="callout danger">存在跨层分歧，请在评审时说明冲突处理依据。</div>
           <template v-if="tab==='model'">
+            <div class="actions" v-if="study.comparisons">
+              <span v-for="(v,k) in active.steps[0].inputs" :key="k">{{ k }} {{ v }}</span>
+              <el-button @click="tab='compare'">返回反例检索</el-button>
+            </div>
             <div class="scroll">
               <table aria-label="逐步观察">
                 <thead><tr><th>操作与角色</th><th>接口</th><th>页面</th><th>数据库变化</th></tr></thead>
                 <tbody>
                   <tr v-for="(s,n) in active.steps" :key="n">
                     <td><b>{{ n+1 }} · {{ s.title }}</b><small>{{ active.key }}/{{ n+1 }}</small></td>
-                    <td>{{ s.api.http ?? s.api.statuses }}<small>{{ s.api.state ?? s.api.message }}</small></td>
+                    <td>{{ s.api.http ?? s.api.statuses }}<small>{{ s.api.state ?? s.api.message }}</small>
+                      <small v-if="s.api.人数!=null">人数 {{ s.api.人数 }}</small></td>
                     <td>{{ s.ui.text ?? s.ui.state }}<small>{{ s.ui.view || s.ui.state }}</small>
                       <small v-if="s.reload">刷新后 · {{ s.reload.state }}</small>
+                      <small v-if="s.ui.人数!=null">人数 {{ s.ui.人数 }}<span v-if="s.reload">　刷新后 {{ s.reload.人数 }}</span></small>
                       <small v-if="s.log">事件 · {{ s.log.event }} {{ s.log.state }}</small>
                     </td>
                     <td><div v-for="k in s.changes" :key="k">{{ study.fields['db.'+k]?.split(' · ')[1] || k }}　{{ s.before[k] }} → {{ s.db[k] }}</div>
-                      <span v-if="!s.changes.length">共同采集的字段未变化</span></td>
+                      <span v-if="s.storage==='unobserved'">未读库 · 未知</span>
+                      <span v-else-if="!s.changes.length">共同采集的字段未变化</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -208,6 +220,7 @@ import {ElMessage, ElMessageBox} from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import FlowEvidence from '../components/FlowEvidence.vue'
 import PathMap from '../components/PathMap.vue'
+import Counterexamples from '../components/Counterexamples.vue'
 import {api} from '../api'
 
 const route=useRoute(), router=useRouter(), pid=Number(route.params.projectId)
@@ -217,7 +230,8 @@ const traceFile=ref<HTMLInputElement>(), ruleFile=ref<HTMLInputElement>(), selec
 const local=computed(()=>study.value?.adapter==='orders'), locked=computed(()=>!!study.value?.published_at)
 const walk=computed(()=>study.value?.adapter?.startsWith('walk-'))
 const dialog=ref(false), config=ref({adapter:'walk-library',depth:4,limit:14})
-const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单',orders:'订单样例',import:'轨迹导入'}
+const formMode=computed(()=>config.value.adapter==='walk-museum')
+const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单','walk-museum':'表单探索 · 科技馆',orders:'订单样例',import:'轨迹导入'}
 const active=computed(()=>study.value?.traces[idx.value])
 const decision=computed(()=>study.value?.draft[active.value.key])
 const count=computed(()=>study.value?.traces.reduce((n:number,t:any)=>n+(study.value.draft[t.key]?.rules.length||0),0))
@@ -246,6 +260,7 @@ function show(data:any, reset=false){
   if (reset) {
     idx.value=Math.max(0,data.traces.findIndex((t:any)=>String(t.point)===route.query.point))
     tab.value=local.value && route.query.tab==='matrix'?'matrix':walk.value && !route.query.point?'map':'model'
+    if (data.adapter==='walk-museum' && !route.query.point) tab.value='compare'
   }
 }
 async function select(data:any){
@@ -271,7 +286,11 @@ async function capture(){
 }
 async function explore(){
   dialog.value=false
-  if(await leave())await act('逐层探索',async()=>select(await api.flows(pid,'',config.value)))
+  const {adapter,limit}=config.value
+  if(await leave())await act('逐层探索',async()=>select(await api.flows(pid,'',formMode.value?{adapter,limit}:config.value)))
+}
+async function challenge(spec:any){
+  await act('核对反例',async()=>show(await flow('/challenge',{revision:study.value.revision,spec})))
 }
 function openPath(key:string){
   idx.value=study.value.traces.findIndex((t:any)=>t.key===key)
