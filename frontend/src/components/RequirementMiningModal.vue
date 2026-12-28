@@ -83,7 +83,7 @@
           <div class="m-checks">
             <el-checkbox v-model="runForm.probe_auth">执行安全只读未登录鉴权探针（仅 GET 非破坏性端点）</el-checkbox>
             <el-checkbox v-model="runForm.use_llm">启用 AI 产品语言润色（推荐，带反幻觉护栏）</el-checkbox>
-            <el-checkbox v-model="runForm.include_unconfirmed">同时列出单源线索、证据不足与差异项</el-checkbox>
+            <el-checkbox v-model="runForm.include_unconfirmed">包含单源线索、条件分支与差异项</el-checkbox>
             <el-checkbox v-model="runForm.force_refresh_repos">强制重新浅克隆 GitHub 缓存</el-checkbox>
           </div>
         </el-form>
@@ -200,7 +200,7 @@
         </div>
         <el-table :data="filteredEndpoints" size="small" stripe max-height="360">
           <el-table-column prop="path" label="归一化端点 / 表 / 命令" min-width="200" show-overflow-tooltip>
-            <template #default="{ row }"><code>{{ row.path }}</code></template>
+            <template #default="{ row }"><code>{{ row.method }} {{ row.path }}</code></template>
           </el-table-column>
           <el-table-column label="映证状态" width="136">
             <template #default="{ row }">
@@ -313,7 +313,7 @@
           <el-input v-model="srcForm.name" placeholder="例如：Web 前端 / 后端 API" />
         </el-form-item>
         <el-form-item v-if="srcForm.source_type === 'local'" label="本地目录绝对路径" required>
-          <el-input v-model="srcForm.local_path" placeholder="例如：/Users/mac/projects/bili-music" data-testid="src-local-path" />
+          <el-input v-model="srcForm.local_path" placeholder="例如：/workspace/project" data-testid="src-local-path" />
         </el-form-item>
         <template v-else>
           <el-form-item label="GitHub 仓库地址（HTTPS 或 git@github.com:...）" required>
@@ -393,8 +393,8 @@ const runForm = reactive({
   login_username: '',
   login_password: '',
   probe_auth: true,
-  use_llm: true,
-  include_unconfirmed: false,
+  use_llm: false,
+  include_unconfirmed: true,
   force_refresh_repos: false,
 })
 

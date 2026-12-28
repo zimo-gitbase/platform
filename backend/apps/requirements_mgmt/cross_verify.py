@@ -88,9 +88,9 @@ def _methods_compatible(fe_methods: set[str], be_methods: set[str]) -> bool:
 def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: dict[str, Any] | None = None) -> dict[str, Any]:
     """执行前端 × 后端 × 运行时 × 数据库四维交叉映证。"""
     rt = runtime_data or {}
-    be_map: dict[str, dict[str, Any]] = {}
-    fe_map: dict[str, dict[str, Any]] = {}
-    rt_map: dict[str, dict[str, Any]] = {}
+    be_map: dict[tuple[str, str], dict[str, Any]] = {}
+    fe_map: dict[tuple[str, str], dict[str, Any]] = {}
+    rt_map: dict[tuple[str, str], dict[str, Any]] = {}
     db_tables: dict[str, dict[str, Any]] = {}
 
     # 1. 聚合白盒后端路由与数据库模型
@@ -100,7 +100,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
             norm_p = normalize_endpoint_path(route.get("path", ""))
             if not norm_p or norm_p in ("/", "/api", "/api/"):
                 continue
-            bucket = be_map.setdefault(norm_p, {
+            bucket = be_map.setdefault((norm_p, str(route.get("method") or "ANY").upper()), {
                 "path": norm_p,
                 "methods": set(),
                 "implementations": [],
@@ -131,6 +131,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "handler": route.get("handler", ""),
                 "platform": route.get("platform", "http"),
                 "repo_role": rrole,
+                "conditions": route.get("conditions", []),
+                "source_id": g.get("source_id"),
                 "doc_summary": route.get("doc_summary", ""),
                 "snippet": route.get("snippet", ""),
             })
@@ -153,7 +155,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 cand_tbl = norm_p[len("/rest/v1/"):].split("/")[0].lower()
                 if cand_tbl not in db_tables and cand_tbl.rstrip("s") not in db_tables and call.get("raw_expr", "").startswith("from("):
                     continue
-            bucket = fe_map.setdefault(norm_p, {
+            bucket = fe_map.setdefault((norm_p, str(call.get("method") or "GET").upper()), {
                 "path": norm_p,
                 "methods": set(),
                 "call_sites": [],
@@ -167,6 +169,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                 "method": call.get("method", "GET"),
                 "kind": call.get("kind", "http"),
                 "repo_role": g.get("repo_role") or "frontend",
+                "source_id": g.get("source_id"),
                 "snippet": call.get("snippet", ""),
             })
 
@@ -181,7 +184,7 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
         norm_p = normalize_endpoint_path(net.get("path", ""))
         if not norm_p or norm_p == "/":
             continue
-        bucket = rt_map.setdefault(norm_p, {
+        bucket = rt_map.setdefault((norm_p, str(net.get("method") or "GET").upper()), {
             "path": norm_p,
             "methods": set(),
             "statuses": set(),
@@ -206,8 +209,8 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
     # 4. 交叉映证前先收集所有已知表名，把模糊 sb()/rest/v1 误入项清理干净
     known_tbl_keys = set(db_tables.keys()) | {k.rstrip("s") for k in db_tables.keys()}
     for k in list(fe_map.keys()):
-        if k.startswith("/rest/v1/"):
-            tbl_seg = k[len("/rest/v1/"):].split("/")[0].lower()
+        if k[0].startswith("/rest/v1/"):
+            tbl_seg = k[0][len("/rest/v1/"):].split("/")[0].lower()
             if tbl_seg not in known_tbl_keys and tbl_seg.rstrip("s") not in known_tbl_keys:
                 fe_map.pop(k, None)
 
@@ -216,11 +219,15 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
     mismatches: list[dict[str, Any]] = []
     counts = Counter()
 
-    for p in all_paths:
-        be = be_map.get(p)
-        fe = fe_map.get(p)
-        rn = rt_map.get(p)
-        probe = probe_by_path.get(p)
+    seen_methods = defaultdict(lambda: defaultdict(set))
+    for side, groups in (("fe",fe_map), ("be",be_map), ("rt",rt_map)):
+        for path, method in groups:
+            seen_methods[path][side].add(method)
+    for p, method in all_paths:
+        be = be_map.get((p,method))
+        fe = fe_map.get((p,method))
+        rn = rt_map.get((p,method))
+        probe = probe_by_path.get(p) if method == "GET" else None
 
         # Supabase /rest/v1/<table> 特殊对账 SQL 表
         db_match = None
@@ -259,12 +266,13 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
 
 
         fe_methods = fe["methods"] if fe else set()
-        be_methods = be["methods"] if be else ({"GET", "POST", "PATCH", "DELETE"} if db_match else set())
+        be_methods = be["methods"] if be else set()
         rt_methods = rn["methods"] if rn else set()
 
         issue_notes: list[str] = []
-        if has_fe and has_be and not _methods_compatible(fe_methods, be_methods):
-            note = f"HTTP 方法不一致：前端调用 {sorted(fe_methods)}，后端声明 {sorted(be_methods)}"
+        declared = seen_methods[p]["be"]
+        if fe and declared and not _methods_compatible(fe_methods, declared):
+            note = f"HTTP 方法不一致：前端调用 {sorted(fe_methods)}，后端声明 {sorted(declared)}"
             issue_notes.append(note)
             mismatches.append({"path": p, "kind": "method_mismatch", "detail": note})
         if rn:
@@ -298,18 +306,19 @@ def build_cross_verification(repo_graphs: list[dict[str, Any]], runtime_data: di
                     mismatches.append({"path": p, "kind": "multi_runtime_drift", "detail": note})
 
         # 同路径和不同方法、网络失败均不能计入一致来源。
-        if rn and ((fe and not _methods_compatible(rt_methods, fe_methods))
-                   or (be and not _methods_compatible(rt_methods, be_methods))):
+        if rn and not _methods_compatible(rt_methods, declared or seen_methods[p]["fe"]):
             note = "运行时请求方法与源码不一致"
             issue_notes.append(note)
             mismatches.append({"path": p, "kind": "runtime_method_mismatch", "detail": note})
+        if (not rn and seen_methods[p]["rt"] and not _methods_compatible(seen_methods[p]["rt"], declared or fe_methods)):
+            issue_notes.append("当前路径的运行方法与声明不匹配")
         if issue_notes:
             status, confidence = "conflict", "low"
-        elif rn and not rn["statuses"]:
+        elif method == "ANY" or (rn and not rn["statuses"]):
             status, confidence = "incomplete", "low"
         counts[status] += 1
         endpoints.append({
-            "path": p,
+            "path": p, "method": method,
             "status": status,
             "confidence": confidence,
             "fe_methods": sorted(fe_methods),
@@ -449,7 +458,7 @@ def cluster_modules(
                 uniq_files.append(f)
         uniq_eps, seen_e = [], set()
         for ep in b["endpoints"]:
-            ep_p = ep.get("path", "")
+            ep_p = (ep.get("path", ""), ep.get("method"))
             if ep_p and ep_p not in seen_e:
                 seen_e.add(ep_p)
                 uniq_eps.append(ep)

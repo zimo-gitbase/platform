@@ -12,6 +12,7 @@ from typing import Any
 import requests
 
 from apps.core.module_views import normalize_module
+from .conditions import describe, review_steps
 
 VERIFIED_STATUSES = {"verified_triple", "verified_fe_be", "verified_be_runtime", "verified_fe_runtime"}
 
@@ -135,7 +136,7 @@ def _clean_business_note(raw: str) -> str:
         s = re.sub(r"\s*[（(]?(?:POST|GET|PUT|DELETE|PATCH|HEAD)\s+/\S+[)）]?", "", s, flags=re.I).strip()
         s = re.sub(r"\s*[:：]\s*(?:POST|GET|PUT|DELETE|PATCH)\b.*$", "", s, flags=re.I).strip()
         s = s.rstrip("。.!！")
-        if len(s) >= 6 and s not in parts:
+        if len(s) >= 2 and s not in parts:
             parts.append(s)
     return "；".join(parts)
 
@@ -195,26 +196,28 @@ def _build_evidences_for_ep(ep: dict[str, Any], root_map: dict[str, Path]) -> li
         ln = impl.get("line_number")
         evidences.append({
             "source_type": "doc_config" if fp.lower().endswith(".sql") else "code_ast",
+            "source_id": impl.get("source_id"),
             "repo_role": impl.get("repo_role") or "backend",
             "source_ref": f"{fp}:{ln}" if ln else fp,
             "file_path": fp,
             "line_number": ln,
             "snippet": str(impl.get("snippet") or f"{impl.get('method')} {path}")[:400],
             "confidence": "high" if status == "verified_triple" else "medium",
-            "content_hash": _safe_hash_file_line(root_map, impl.get("repo_role") or "backend", fp, ln),
+            "content_hash": _safe_hash_file_line(root_map, impl.get("source_id") or impl.get("repo_role") or "backend", fp, ln),
         })
     for cs in (ep.get("call_sites") or [])[:2]:
         fp = cs.get("file_path", "")
         ln = cs.get("line_number")
         evidences.append({
             "source_type": "code_ast",
+            "source_id": cs.get("source_id"),
             "repo_role": cs.get("repo_role") or "frontend",
             "source_ref": f"{fp}:{ln}" if ln else fp,
             "file_path": fp,
             "line_number": ln,
             "snippet": str(cs.get("snippet") or f"FE {cs.get('method')} {path}")[:400],
             "confidence": "high" if status == "verified_triple" else "medium",
-            "content_hash": _safe_hash_file_line(root_map, cs.get("repo_role") or "frontend", fp, ln),
+            "content_hash": _safe_hash_file_line(root_map, cs.get("source_id") or cs.get("repo_role") or "frontend", fp, ln),
         })
     if ep.get("rt_statuses"):
         evidences.append({
@@ -266,7 +269,7 @@ def _build_module_feature_requirement(module: str, mod_bucket: dict[str, Any], r
             "line_number": 1,
             "snippet": str(f.get("summary") or f"模块源码：{fp}")[:350],
             "confidence": "medium",
-            "content_hash": _safe_hash_file_line(root_map, f.get("repo_role") or "frontend", fp, 1),
+            "content_hash": _safe_hash_file_line(root_map, f.get("source_id") or f.get("repo_role") or "frontend", fp, 1),
         })
     return {
         "origin_key": _origin_key(module, "ui_module", ",".join(sorted(f["file_path"] for f in files[:4]))),
@@ -327,6 +330,37 @@ def _build_table_requirement(module: str, tbl: dict[str, Any], root_map: dict[st
     }
 
 
+def _rule_drafts(endpoint, base, roots):
+    seen = set()
+    for impl in endpoint.get("implementations", []):
+        for rule in impl.get("conditions", []):
+            label, question, procedure = review_steps(rule)
+            observed = describe(rule)
+            method = impl["method"]
+            ref = f"{method} {endpoint['path']}"
+            key = _origin_key(base["module"], "condition", f"{ref}|{observed}")
+            if key in seen:
+                continue
+            seen.add(key)
+            file, line = impl["file_path"], rule["line_number"]
+            role = impl["repo_role"]
+            anchor = {"source_type":"code_ast", "source_id":impl.get("source_id"), "repo_role":role, "source_ref":f"{file}:{line}",
+                      "file_path":file, "line_number":line, "snippet":observed, "confidence":"low",
+                      "content_hash":_safe_hash_file_line(roots, impl.get("source_id") or role, file, line)}
+            proposed = f"{ref} · {label}待复核"
+            title = f"{label} · {observed} · {ref}"
+            if len(title)>280:
+                title = title[:255]+" · "+key[-12:]
+            content, checks = _format_req_content(proposed,
+                f"源码分支 {observed}（{file}:{line}），未证明该条件已被执行。",
+                "需独立确认规则及适用范围。", [procedure], [question])
+            yield {**base, "origin_key":key, "title":title, "user_story":proposed, "summary":observed,
+                   "category":"AR" if label=="访问条件" else "FR", "confidence":"low",
+                   "cross_status":"backend_only", "rule":rule, "methods":[method],
+                   "evidences":[anchor], "open_questions":[question],
+                   "content":content, "acceptance_criteria":checks}
+
+
 def synthesize_requirements(
     modules: list[dict[str, Any]],
     repo_graphs: list[dict[str, Any]],
@@ -344,7 +378,6 @@ def synthesize_requirements(
         mname = mod["module"]
         eps = mod.get("endpoints") or []
         tbls = mod.get("tables") or []
-        mod_added = 0
 
         http_eps = eps
         for ep in http_eps:
@@ -360,11 +393,11 @@ def synthesize_requirements(
             conf = ep.get("confidence", "medium")
             content, ac_text = _format_req_content(u_story, flow_desc, rules_txt, ac_list, open_qs)
             drafts.append({
-                "origin_key": _origin_key(mname, "endpoint", ep["path"]),
+                "origin_key": _origin_key(mname, "endpoint", ",".join(methods)+" "+ep["path"]),
                 "module": normalize_module(mname),
                 "category": "AR" if ep.get("has_auth") and ep.get("status") in VERIFIED_STATUSES else "FR",
                 "priority": prio,
-                "title": title[:120],
+                "title": title[:280],
                 "user_story": u_story,
                 "summary": (_human_doc_note(ep) or title)[:160],
                 "content": content,
@@ -376,7 +409,8 @@ def synthesize_requirements(
                 "evidences": evs,
                 "target_ref": ep["path"], "methods": methods,
             })
-            mod_added += 1
+            if include_unconfirmed:
+                drafts.extend(_rule_drafts(ep, drafts[-1], root_map))
 
         # 仅在前端实际引用该数据表且尚未被同名 /rest/v1/<table> 覆盖时补充数据实体需求
         covered_tbls = {_endpoint_slug(e["path"]) for e in http_eps if str(e.get("path", "")).startswith("/rest/v1/")}
@@ -390,7 +424,6 @@ def synthesize_requirements(
             if (mname, item["title"]) not in emitted_titles:
                 emitted_titles.add((mname, item["title"]))
                 drafts.append(item)
-                mod_added += 1
 
         if include_unconfirmed and mod.get("files") and mod.get("ui_labels"):
             drafts.append(_build_module_feature_requirement(mname, mod, root_map))
@@ -479,7 +512,7 @@ def verify_and_review_drafts(
                     continue
                 fp = ev.get("file_path", "")
                 role = ev.get("repo_role", "")
-                base = root_map.get(role) or next(iter(root_map.values()), None)
+                base = root_map.get(ev.get("source_id")) or root_map.get(role) or next(iter(root_map.values()), None)
                 if base and fp:
                     t = (base / fp).resolve()
                     if not t.exists() or not t.is_file():

@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 
+from .conditions import describe
 from .cross_verify import normalize_endpoint_path
 
 
@@ -56,6 +57,7 @@ def build_index(graphs, runtime, drafts, report, run_id):
     routes = defaultdict(list)
     files = defaultdict(list)
     tables = defaultdict(list)
+    rules = defaultdict(list)
     gaps = []
 
     def add(kind, ref, detail, *, graph=None, row=None, action=None):
@@ -94,6 +96,10 @@ def build_index(graphs, runtime, drafts, report, run_id):
                 if collection == "test_references":
                     detail += " · 仅定位调用，未执行"
                 add(label, "", detail, graph=g, row=r, action=(method, route))
+                for rule in r.get("conditions", []):
+                    key = add("源码分支", "", describe(rule), graph=g, row={**r,**rule})
+                    records[key]["operation"] = f"{method} {route}"
+                    rules[method,route,describe(rule)].append(key)
         for t in g.get("tests", []):
             add("测试定义", "", t["name"], graph=g, row=t)
         for f in g.get("files", []):
@@ -132,7 +138,9 @@ def build_index(graphs, runtime, drafts, report, run_id):
     for draft in drafts:
         target = draft["target_ref"]
         ids = []
-        if target.startswith("table:"):
+        if draft.get("rule"):
+            ids.extend(rules[draft["methods"][0],target,describe(draft["rule"])])
+        elif target.startswith("table:"):
             ids.extend(tables[target[6:].lower()])
         elif target.startswith("module:"):
             for ev in draft["evidences"]:

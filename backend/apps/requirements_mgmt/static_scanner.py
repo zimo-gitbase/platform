@@ -431,7 +431,8 @@ def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str
         path = m.group(2)
         if meth == "ANY" and not path.startswith("/api"):
             continue
-        _add(meth, path, _line_of(text, m.start()), platform="node_router")
+        if not rel.endswith(".py"):
+            _add(meth, path, _line_of(text, m.start()), platform="node_router")
 
     # 3. Raw Node/Deno/Go pathname 分发（如 server.mjs 的 url.pathname === '/api/audio'）
     for m in re.finditer(r"""pathname\s*(?:===?|==|\.startsWith\()\s*["'`](/(?:api|v\d+)[a-zA-Z0-9_/\-:{}]*)["'`]""", text):
@@ -478,6 +479,8 @@ def _extract_code_routes(rel: str, text: str, lines: list[str]) -> list[dict[str
     for m in re.finditer(r"""\[Http(Get|Post|Put|Delete|Patch)\s*\(\s*["']([^"']+)["']""", text):
         _add(m.group(1).upper(), m.group(2), _line_of(text, m.start()), platform="aspnet")
 
+    from .conditions import localize_handlers
+    localize_handlers(rel, text, lines, routes, _extract_request_response_contract)
     return routes
 
 

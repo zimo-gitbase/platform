@@ -264,6 +264,7 @@ def execute_mining_pipeline(
             sources_meta.append(meta)
             if root is None:
                 continue
+            root_map[src.pk] = root
             root_map[src.role] = root
             root_map.setdefault("fullstack", root)
             _record_stage(
