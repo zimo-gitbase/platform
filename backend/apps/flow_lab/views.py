@@ -9,6 +9,7 @@ from apps.requirements_mgmt.behavior_review import ReviewConflict
 from . import analysis, probe, services
 from .exploration import browser, search
 from .forms import driver
+from .recovery import driver as recovery
 from .crossmodule import driver as ticket_driver
 
 
@@ -59,6 +60,8 @@ def flow_view(request, project_id, study_id=None, action=None, campaign_id=None)
             meta = None
             if data == {"adapter":"orders"}:
                 traces = capture()
+            elif data == {"adapter":recovery.ADAPTER}:
+                traces = run_walk(recovery.explore)
             elif set(data)=={"adapter","limit"} and data["adapter"]==driver.ADAPTER:
                 traces,meta = run_walk(driver.explore,data["limit"])
             elif set(data)=={"adapter","limit"} and data["adapter"]==ticket_driver.ADAPTER:

@@ -6,7 +6,8 @@
       <el-button type="primary" :disabled="!!busy" @click="dialog=true">自主探索</el-button>
     </PageHeader>
     <el-dialog v-model="dialog" title="自主探索" width="min(510px,95vw)">
-      <p v-if="ticketMode">用两笔同时发出的请求争抢最后一张票，再跟踪支付、退票和同一退款事件的再次投递。每条路径使用全新的隔离票务库。</p>
+      <p v-if="recoveryMode">对照四组出票故障。浏览器发出并发请求，逐次核对回执、投递和资金流水。</p>
+      <p v-else-if="ticketMode">用两笔同时发出的请求争抢最后一张票，再跟踪支付、退票和同一退款事件的再次投递。每条路径使用全新的隔离票务库。</p>
       <p v-else>从可见按钮开始逐层探索，按角色、页面、可用控件和数据区分状态。每条路径使用独立的本机临时库。</p>
       <label>隔离应用
         <select aria-label="隔离应用" v-model="config.adapter">
@@ -14,13 +15,15 @@
           <option value="walk-orders">订单 · 买家与访客</option>
           <option value="walk-museum">科技馆预约 · 表单与反例</option>
           <option value="walk-tickets">票务 · 并发购票与退款重投</option>
+          <option value="walk-recovery">出票失败 · 补偿恢复与积压</option>
         </select>
       </label>
-      <div class="pair">
+      <div v-if="!recoveryMode" class="pair">
         <label v-if="!formMode && !ticketMode">探索深度（1–6 步）<input type="number" aria-label="探索深度" min="1" max="6" v-model.number="config.depth"></label>
         <label>路径上限（1–{{ maxPaths }} 条）<input type="number" aria-label="路径上限" min="1" :max="maxPaths" v-model.number="config.limit"></label>
       </div>
-      <p v-if="ticketMode">共 4 条预设路径。第一条走完整个退款重投流程，其余路径分别停在出票、支付和丢回执处；路径上限不是重试次数。</p>
+      <p v-if="recoveryMode">每组使用独立临时库。对照确认丢失、正常确认、延迟恢复和持续离线。故障仅注入本机合成样例。</p>
+      <p v-else-if="ticketMode">共 4 条预设路径。第一条走完整个退款重投流程，其余路径分别停在出票、支付和丢回执处；路径上限不是重试次数。</p>
       <p v-else-if="formMode">切换表单条件，试填整数边界，分别操作弹窗并读回凭证。校验拦截单独计数。上限 24 可覆盖样例的计划组合。</p>
       <p v-else>达到上限后保留未走到的分支，可按需继续。不会将实测值填入业务预期。</p>
       <p v-if="!validConfig" role="alert" class="danger">请输入范围内的整数。</p>
@@ -92,12 +95,13 @@
                 <tbody>
                   <tr v-for="(s,n) in active.steps" :key="n">
                     <td><b>{{ n+1 }} · {{ s.title }}</b><small>{{ active.key }}/{{ n+1 }}</small></td>
-                    <td>{{ s.api.http ?? s.api.statuses }}<small>{{ s.api.state ?? s.api.message }}</small>
+                    <td v-if="s.at_us!=null && s.requests.length>1"><div v-for="r in s.requests" :key="r.path">{{ r.path }} · {{ r.http }} · {{ r.result }}</div></td>
+                    <td v-else>{{ s.api.http ?? s.api.statuses }}<small>{{ s.api.state ?? s.api.message }}</small>
                       <small v-if="s.api.人数!=null">人数 {{ s.api.人数 }}</small></td>
                     <td>{{ s.ui.text ?? s.ui.state }}<small>{{ s.ui.view || s.ui.state }}</small>
                       <small v-if="s.reload">刷新后 · {{ s.reload.state }}</small>
                       <small v-if="s.ui.人数!=null">人数 {{ s.ui.人数 }}<span v-if="s.reload">　刷新后 {{ s.reload.人数 }}</span></small>
-                      <small v-if="s.log">事件 · {{ s.log.event }} {{ s.log.state }}</small>
+                      <small v-if="s.log">事件 · {{ s.log.event }} {{ s.log.结果 ?? s.log.state }}</small>
                     </td>
                     <td><div v-for="k in s.changes" :key="k">{{ study.fields['db.'+k]?.split(' · ')[1] || k }}　{{ s.before?.[k] ?? '未观测' }} → {{ s.db?.[k] ?? '未观测' }}</div>
                       <span v-if="s.storage==='unobserved'">未读库 · 未知</span>
@@ -238,16 +242,17 @@ const local=computed(()=>study.value?.adapter==='orders'), locked=computed(()=>!
 const walk=computed(()=>study.value?.adapter?.startsWith('walk-'))
 const dialog=ref(false), config=ref({adapter:'walk-library',depth:4,limit:14})
 const formMode=computed(()=>config.value.adapter==='walk-museum')
+const recoveryMode=computed(()=>config.value.adapter==='walk-recovery')
 const ticketMode=computed(()=>config.value.adapter==='walk-tickets')
 const maxPaths=computed(()=>ticketMode.value?4:formMode.value?32:24)
-const validConfig=computed(()=>Number.isInteger(config.value.limit) && config.value.limit>=1 && config.value.limit<=maxPaths.value
+const validConfig=computed(()=>recoveryMode.value || Number.isInteger(config.value.limit) && config.value.limit>=1 && config.value.limit<=maxPaths.value
   && (ticketMode.value || formMode.value || (Number.isInteger(config.value.depth) && config.value.depth>=1 && config.value.depth<=6)))
 const limits:Record<string,number>={'walk-tickets':4}
 watch(()=>config.value.adapter,(value,old)=>{
   limits[old]=config.value.limit
   config.value.limit=limits[value] ?? 14
 })
-const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单','walk-museum':'表单探索 · 科技馆','walk-tickets':'跨模块 · 票务退款',orders:'订单样例',import:'轨迹导入'}
+const names:Record<string,string>={'walk-library':'自主探索 · 器材','walk-orders':'自主探索 · 订单','walk-museum':'表单探索 · 科技馆','walk-recovery':'出票失败 · 自动补偿','walk-tickets':'跨模块 · 票务退款',orders:'订单样例',import:'轨迹导入'}
 const active=computed(()=>study.value?.traces[idx.value])
 const isTicketPath=computed(()=>hasTickets(study.value?.adapter,active.value?.steps))
 function traceLabel(t:any){
@@ -316,8 +321,8 @@ async function explore(){
   if (!validConfig.value) return
   dialog.value=false
   const {adapter,limit,depth}=config.value
-  const options=formMode.value || ticketMode.value ? {adapter,limit} : {adapter,limit,depth}
-  if(await leave())await act(ticketMode.value?'采集票务路径':'逐层探索',async()=>select(await api.flows(pid,'',options)))
+  const options=recoveryMode.value ? {adapter} : formMode.value || ticketMode.value ? {adapter,limit} : {adapter,limit,depth}
+  if(await leave())await act(ticketMode.value || recoveryMode.value?'采集票务路径':'逐层探索',async()=>select(await api.flows(pid,'',options)))
 }
 async function challenge(spec:any){
   await act('核对反例',async()=>show(await flow('/challenge',{revision:study.value.revision,spec})))

@@ -24,7 +24,7 @@ FIELD_TYPES = {"api.http":int, "api.statuses":str, "api.state":str, "api.success
 def title(step):
     action = LABEL.get(step["action"], step["action"])
     role = ROLES.get(step["role"], step["role"])
-    return f"{role} · {action}" + ("（退款服务不可用）" if step.get("outage") and "checkpoint" not in step else "")
+    return f"{role} · {action}" + ("（退款服务不可用）" if step.get("outage") and "checkpoint" not in step and "at_us" not in step else "")
 
 
 def fields(step):
@@ -42,7 +42,15 @@ def propose(trace):
     changed = sorted({NAMES.get(x, x) for s in steps for x in diff(s) if x != "state"})
     impact = "、".join(changed) or "关联数据"
     last = steps[-1]
-    if "checkpoint" in last:
+    if "at_us" in last and "投递次数" in last["db"]:
+        question = "补偿应在哪个检查点可见？确认丢失后允许再次入账吗？何时应人工接管？"
+        counter = (f"末次投递检查后页面累计退款 {last['ui']['回执分']} 分，账本累计退款 "
+                   f"{last['db']['refunded']} 分，待确认 {last['db']['待确认']} 条。"
+                   "只检查页面可能漏掉重复入账或积压。")
+        return {"question":question, "counterexample":counter,
+                "risk":"末票可能被多次受理。退款事件积压会延迟到账，重复入账可能使退款超过实付。",
+                "verification":" → ".join(verbs) + "。核对并发区间、受理数、同一事件的投递次数、回执、流水及库存。"}
+    elif "checkpoint" in last:
         observed = evidence.summarize(last)
         reasons = " ".join(observed["reasons"])
         if observed["status"] == "insufficient":

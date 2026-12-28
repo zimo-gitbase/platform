@@ -11,11 +11,17 @@ from apps.requirements_mgmt.models import BehaviorReview, FlowStudy, FlowCampaig
 from . import analysis, oracle, probe, journeys
 from .forms import compare, driver, museum
 from .exploration import browser, checks, graph, search
+from .recovery import driver as recovery, settlement
 from .crossmodule import driver as ticket_driver, evidence as ticket_evidence
 
 
 def source_notes(adapter):
     # Read only the registered sample after exploration, never to choose actions or assertions.
+    if adapter == recovery.ADAPTER:
+        import inspect
+        lines, start = inspect.getsourcelines(settlement.consume)
+        return [{"ref":f"settlement.py:{start+i}", "note":line.strip()[:170]}
+                for i,line in enumerate(lines) if "processed" in line or "INSERT INTO refunds" in line]
     if adapter == ticket_driver.ADAPTER:
         return [{"ref":"crossmodule/fixture.py", "note":"隔离票务应用的事务、事件投递与退款流水实现；仅供定位，不能替代独立业务规则。"}]
     if adapter == driver.ADAPTER:
@@ -66,6 +72,20 @@ def add_paths(study, traces):
         key = f"flow-{study.pk}-{trace['key']}"
         reads = analysis.observations(trace,key,study.sources)
         context = journeys.ADAPTERS[study.adapter] + " · " + analysis.propose(trace)["verification"]
+        if study.adapter == recovery.ADAPTER:
+            requests = trace["steps"][0]["requests"]
+            reads.append({"kind":"api","facet":"concurrency","ref":key+"/1/overlap",
+                          "note":f"服务端处理区间重叠 {recovery.overlap(requests)} 微秒。"
+                                 + " ".join(f"{r['path']} 返回 {r['http']}" for r in requests)})
+            for i, step in enumerate(trace["steps"],1):
+                for layer, kind, field in (("ui","ui","回执分"),("api","api","回执分"),("db","data","refunded")):
+                    if field in step[layer]:
+                        value = step[layer][field]
+                        reads.append({"kind":kind,"facet":"data","signal":f"第 {i} 步累计退款",
+                                      "value":value,"ref":f"{key}/{i}/{layer}/{field}",
+                                      "note":f"{step['action']} 后 {layer}.{field} 记录 {value} 分"})
+            reads.extend({**s,"kind":"code","facet":"dependency"} for s in study.sources
+                         if not any(r["ref"]==s["ref"] for r in reads))
         if study.adapter == driver.ADAPTER:
             first,last = trace["steps"]
             context += " 输入" + "、".join(f"{k}={v}" for k,v in first["inputs"].items())
