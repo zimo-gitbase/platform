@@ -74,3 +74,20 @@ def evaluate(trace, spec):
 def compare(traces, spec):
     validate(traces,spec)
     return {"spec":spec, "rows":[evaluate(t,spec) for t in traces]}
+
+
+def candidates(point, trace):
+    """Only explicitly entered constants can be expanded to supported path assertions."""
+    if not trace or point.published_at:
+        return []
+    options = []
+    for spec in point.study.exploration.get("windows",[]):
+        if "expected" not in spec or spec["through"]!=len(trace["steps"]):
+            continue
+        if evaluate(trace,spec)["status"]=="unknown":
+            continue
+        rules = [{"step":i,"field":spec["field"],"expected":spec["expected"]}
+                 for i in range(spec["by"],spec["through"]+1)]
+        checks.validate(trace,rules)
+        options.append({"spec":spec,"rules":rules})
+    return options

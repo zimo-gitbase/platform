@@ -64,6 +64,12 @@
                   <el-button v-if="!point.published_at" @click="addPathRule">新增路径断言</el-button>
                 </div>
                 <p class="muted">控件和角色取自原始路径。请填写独立预期，至少覆盖最后一步。</p>
+                <div v-if="point.window_options?.length">
+                  <p>可选用本次采集中手工填写的预期。加入后请核对其是否适用于当前路径。</p>
+                  <el-button v-for="(item,n) in point.window_options" :key="n" @click="addWindow(item.rules)">
+                    加入第 {{ item.spec.by }}–{{ item.spec.through }} 步断言 · {{ item.spec.field }} = {{ item.spec.expected }}
+                  </el-button>
+                </div>
                 <fieldset :disabled="!!point.published_at || busy" class="path-assertion" v-for="(rule,i) in draft.path_rules" :key="i">
                   <select aria-label="步骤和字段" :value="rule.step+'|'+rule.field" @change="choose(rule,$event)">
                     <option value="0|" disabled>选择步骤和字段</option>
@@ -172,6 +178,15 @@ const draft = ref<Record<string,any>>({})
 function addPathRule(){
   const rows=draft.value.path_rules ||= []
   rows.push({step:0, field:'', expected:''})
+}
+function addWindow(rules:any[]){
+  const rows=draft.value.path_rules ||= []
+  if(rows.some((r:any)=>rules.some(s=>r.step===s.step && r.field===s.field))){
+    ElMessage.warning('已有同一步骤和字段的断言，请先核对或移除。')
+    return
+  }
+  if(rows.length+rules.length>24){ElMessage.warning('每条路径最多 24 项断言。'); return}
+  rows.push(...rules.map(r=>({...r})))
 }
 function choose(rule:any,event:Event){
   const [step,field]=(event.target as HTMLSelectElement).value.split('|')
