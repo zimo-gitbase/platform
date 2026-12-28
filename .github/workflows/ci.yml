@@ -1,6 +1,6 @@
 name: CI
 
-# 生产化缺口 18（CI/CD）：后端单测、前端构建、TS API 构建三条独立流水线。
+# 后端单测、前端构建、API 工作流和浏览器执行器四项检查。
 # 任一 job 失败 → 整个工作流失败，可作为 PR 必需检查（branch protection 选 "CI / ci-status"）。
 #
 # 刻意不做的事（见 docs/ci-observability.md）：不部署、不发布镜像、不连真实数据库/真机、
@@ -81,12 +81,9 @@ jobs:
         run: npm run build
 
   api:
-    name: api (NestJS build)
+    name: api (Django browser workflows and NestJS when present)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: api
     env:
       # prisma generate 不需要真实数据库连接；给个占位值避免 schema 读取时报缺变量
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
@@ -94,7 +91,40 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Identify checked-in API sources
+        id: sources
+        run: |
+          test -f backend/manage.py
+          if [ -d api ]; then
+            test -f api/package.json && test -f api/package-lock.json || exit 1
+            echo "nestjs=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No api/ sources in this checkout. NestJS build not applicable." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Exercise isolated Django API flows with Chromium
+        working-directory: backend
+        env:
+          PLATFORM_SKIP_DOTENV: "1"
+          PYTHONPATH: tests
+          DJANGO_SETTINGS_MODULE: config.test_settings
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          python -m pip install -r requirements.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium
+          CHROMIUM_PATH=$(python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); print(p.chromium.executable_path); p.stop()')
+          test -x "$CHROMIUM_PATH"
+          export CHROMIUM_PATH
+          python manage.py test test_behavior_review test_flow_lab test_state_exploration test_form_exploration --noinput -v 2
+
       - name: Set up Node.js 22
+        if: steps.sources.outputs.nestjs == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -102,12 +132,18 @@ jobs:
           cache-dependency-path: api/package-lock.json
 
       - name: Install dependencies
+        if: steps.sources.outputs.nestjs == 'true'
+        working-directory: api
         run: npm ci
 
       - name: Generate Prisma client
+        if: steps.sources.outputs.nestjs == 'true'
+        working-directory: api
         run: npx prisma generate
 
       - name: Build
+        if: steps.sources.outputs.nestjs == 'true'
+        working-directory: api
         run: npm run build
 
   runner-browser:
