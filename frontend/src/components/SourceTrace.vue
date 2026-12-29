@@ -22,6 +22,17 @@
           </div>
         </div>
       </details>
+      <details v-if="result.unlinked_endpoints?.length||result.route_gaps?.length">
+        <summary>未关联的后端操作 {{result.unlinked_endpoints.length}} · 解析缺口 {{result.route_gaps.length}}</summary>
+        <div class="locations">
+          <div v-for="(op,i) in result.unlinked_endpoints" :key="i">
+            {{op.method}} {{op.template}} · {{op.source.file}}:{{op.source.line}} {{op.source.symbol}}
+          </div>
+          <div v-for="(g,i) in result.route_gaps" :key="'rg'+i" class="gap">
+            {{gapText(g.reason)}} · {{g.source?.file||g.file}} {{g.source?.line}}
+          </div>
+        </div>
+      </details>
       <div class="locations">
         <article v-for="a in result.actions" :key="a.sequence">
           <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b>
@@ -30,6 +41,16 @@
           <div v-for="q in a.requests" :key="q.request_id">
             <b>{{q.method}} {{q.path}} · 请求 {{q.request_id}}</b>
             <TraceFrame v-for="(frame,i) in [...q.stack].reverse()" :key="i" :frame="frame"/>
+            <div v-if="q.implementation" data-testid="route-binding">
+              <template v-if="q.implementation.status==='candidate'">
+                <b>注册路由匹配 · 运行版本待确认</b>
+                <div v-for="(ref,j) in q.implementation.registration" :key="j">
+                  {{ref.symbol}} · {{ref.file}}:{{ref.line}}
+                </div>
+                <div>处理入口 {{q.implementation.source.symbol}} · {{q.implementation.source.file}}:{{q.implementation.source.line}}</div>
+              </template>
+              <span v-else class="gap">{{q.implementation.status==='ambiguous'?'多条后端路由可能匹配，暂不绑定':'未定位到注册的后端路由'}}</span>
+            </div>
             <div v-if="q.contract" data-testid="contract">
               <b>{{q.status||'无响应码'}} · {{contractStatus[q.contract.status]}}</b>
               <div v-for="(d,k) in q.contract.references" :key="'d'+k">文档提及，非验收结论 · {{d.source.file}}:{{d.source.line}}</div>
@@ -76,6 +97,8 @@ const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),er
 const contractStatus:Record<string,string>={candidate:'方法和路径匹配，契约待确认',conflict:'响应或请求与契约冲突',ambiguous:'多份契约匹配',unmatched:'缺少契约'}
 const limits=(fields:Record<string,string>)=>Object.entries(fields||{}).map(([k,v])=>k+' '+v).join(' · ')
 const gapText=(reason:string)=>({
+  method_unresolved:'没有明确的方法声明',urlconf_unresolved:'未能解析路由引用',urlconf_dynamic:'动态路由或路径待核实',
+  urlconf_missing:'路由表缺失',urlconf_cycle:'递归挂载或嵌套过深',python_not_parsed:'后端源码未解析',
   operation_not_found:'无匹配的 OpenAPI 操作',ambiguous_operation:'存在多个可能的操作，尚未绑定',
   invalid_contract:'接口契约解析失败',invalid_template:'不支持的路径模板',variable_server_prefix:'服务前缀不确定',
   unresolved_contract_reference:'引用无法在同一契约中解析',complex_schema_not_evaluated:'组合或正则约束尚未核对',

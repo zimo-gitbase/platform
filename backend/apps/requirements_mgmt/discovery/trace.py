@@ -4,6 +4,7 @@ from __future__ import annotations
 from .sources import SourceIndex
 from .javascript import ComponentFlow
 from .contracts import ContractIndex
+from .python_routes import PythonRoutes
 
 
 def link_actions(index: SourceIndex, state: dict) -> dict:
@@ -15,6 +16,8 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     contracts = ContractIndex(index)
     gaps.extend(contracts.gaps)
     matched_operations = set()
+    routes = PythonRoutes(index)
+    assigned = set()
     points = []
     if trace.get("capture") != "chromium":
         gaps.append({"reason": "trace_unavailable"})
@@ -54,10 +57,18 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
             row["contract"] = contracts.check(row)
             if "operation" in row["contract"]:
                 matched_operations.add(row["contract"]["operation"]["route_id"])
+            endpoint, info = routes.lookup(row)
+            if endpoint:
+                assigned.add(endpoint.identity["route_id"])
+                row["implementation"] = {**info, "status": "candidate", "deployed_version": "unknown"}
+            else:
+                row["implementation"] = info
             action["requests"].append(row)
         action["component_flow"] = flow.describe(points)
         actions.append(action)
     return {"revision": state["revision"], "actions": actions, "snapshots": index.snapshots,
             "gaps": gaps, "unlinked_requests": trace.get("unlinked_requests", 0),
             "unlinked_operations": [op for op in contracts.operations if op["route_id"] not in matched_operations],
+            "unlinked_endpoints": [ep.identity for ep in routes.endpoints if ep.identity["route_id"] not in assigned],
+            "route_gaps": routes.gaps,
             "assertion_result": "not_checked"}
