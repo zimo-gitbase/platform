@@ -1,40 +1,26 @@
 <template>
   <div class="tm-page">
-    <PageHeader title="测试管理" sub="按功能模块集中管理需求、测试用例与缺陷；左侧选模块，右侧查看与操作对应内容。">
-      <el-button data-testid="tm-browser-workspace" type="primary" plain @click="browserWorkspaceOpen = true">被测产品浏览器</el-button>
-      <el-button :loading="loading" @click="loadAll"><el-icon><Refresh /></el-icon>刷新</el-button>
-      <el-button
+    <PageHeader title="测试管理">
+      <el-button :icon="Refresh" :loading="loading" data-testid="tm-refresh" @click="loadAll">刷新</el-button>
+      <RequirementTools
         v-if="activeTab === 'requirements'"
-        data-testid="tm-preview-prd-btn"
-        type="success"
-        plain
-        :loading="prdOpening"
-        @click="openLatestPrd"
-      >
-        <el-icon><Document /></el-icon>预览 PRD
-      </el-button>
-      <el-button
-        v-if="activeTab === 'requirements'"
-        data-testid="tm-dual-mining-btn"
-        type="primary"
-        plain
-        @click="miningModalOpen = true"
-      >
-        <el-icon><Cpu /></el-icon>双源挖掘 PRD
-      </el-button>
-      <el-button
-        v-if="activeTab === 'requirements'"
-        data-testid="tm-blackbox-discover-btn"
-        :loading="bbLoading"
-        @click="openBlackboxDiscover"
-      >
-        <el-icon><MagicStick /></el-icon>黑盒发掘需求
-      </el-button>
-      <el-button @click="router.push(contextAction.to)">
-        <el-icon><ArrowRight /></el-icon>{{ contextAction.label }}
-      </el-button>
-      <el-button type="primary" data-testid="tm-create-btn" @click="openCreateDialog">
-        <el-icon><Plus /></el-icon>{{ createActionLabel }}
+        :can-write="store.canWrite"
+        :show-browser="!showStart"
+        :opening="prdOpening || bbLoading"
+        :generating="!!reverse?.running"
+        @browse="browserWorkspaceOpen = true"
+        @mine="miningModalOpen = true"
+        @generate="reverse?.openDialog()"
+        @discover="openBlackboxDiscover"
+        @preview="openLatestPrd"
+        @matrix="router.push(contextAction.to)"
+      />
+      <template v-else>
+        <el-button v-if="store.canWrite" data-testid="tm-browser-workspace" @click="browserWorkspaceOpen = true">被测产品浏览器</el-button>
+        <el-button @click="router.push(contextAction.to)">{{ contextAction.label }}<el-icon class="el-icon--right"><ArrowRight /></el-icon></el-button>
+      </template>
+      <el-button v-if="store.canWrite" type="primary" :plain="activeTab === 'requirements'" :icon="Plus" data-testid="tm-create-btn" @click="openCreateDialog">
+        {{ createActionLabel }}
       </el-button>
     </PageHeader>
 
@@ -50,15 +36,15 @@
       </el-tabs>
     </div>
 
-    <!-- 主体：左侧功能模块树 + 右侧模块内容 -->
-    <ReverseRequirements v-if="activeTab === 'requirements'" :project-id="projectId" @done="loadAll" />
+    <ReverseRequirements v-if="activeTab === 'requirements'" ref="reverse" :project-id="projectId" :can-write="store.canWrite" @done="loadAll" />
 
-    <div v-if="dataReady" class="tm-split">
-      <aside class="card tm-mod-side" data-testid="tm-module-sidebar">
+    <!-- 只有项目需求确实为空时才展示起步指引。模块和筛选结果不决定项目进度。 -->
+    <div v-if="dataReady" class="tm-split" :class="{ 'tm-first': showStart && !moduleCatalog.length }">
+      <aside v-if="!showStart || moduleCatalog.length" class="card tm-mod-side" data-testid="tm-module-sidebar">
         <div class="mod-head">
           <span class="mod-title">共享业务模块</span>
-          <el-button size="small" text v-if="catalogByPath.has(selectedModule)" @click="renameSelectedModule">重命名</el-button>
-          <el-button size="small" text type="primary" data-testid="tm-add-module-btn" @click="openAddModuleDialog">
+          <el-button size="small" text v-if="store.canWrite && catalogByPath.has(selectedModule)" @click="renameSelectedModule">重命名</el-button>
+          <el-button size="small" text type="primary" v-if="store.canWrite" data-testid="tm-add-module-btn" @click="openAddModuleDialog">
             <el-icon><Plus /></el-icon>新建
           </el-button>
         </div>
@@ -125,7 +111,14 @@
         </div>
       </aside>
 
-      <section class="tm-mod-main">
+      <RequirementGuide
+        v-if="showStart"
+        :pages="pageModuleCount"
+        :has-modules="!!moduleCatalog.length"
+        @browse="browserWorkspaceOpen = true"
+        @add-module="openAddModuleDialog"
+      />
+      <section v-else class="tm-mod-main">
         <!-- 当前模块范围的 KPI 概览条 -->
         <div class="tm-kpis" v-if="activeTab === 'requirements'">
           <button type="button" class="kpi-card" :class="{ on: !reqFilter.coverage && !reqFilter.status }" @click="resetReqFilter">
@@ -758,7 +751,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import TableEmpty from '../components/TableEmpty.vue'
 import ReverseRequirements from '../components/ReverseRequirements.vue'
-import { Search, Refresh, ArrowRight, Plus, Folder, MagicStick, Cpu, Document } from '@element-plus/icons-vue'
+import RequirementGuide from '../components/RequirementGuide.vue'
+import RequirementTools from '../components/RequirementTools.vue'
+import { Search, Refresh, ArrowRight, Plus, Folder } from '@element-plus/icons-vue'
 import RequirementMiningModal from '../components/RequirementMiningModal.vue'
 import BrowserWorkspace from '../components/BrowserWorkspace.vue'
 import PrdPreviewDrawer from '../components/PrdPreviewDrawer.vue'
@@ -1194,6 +1189,12 @@ const severityLabel = (s: string) =>
 const severityType = (s: string) => (['blocker', 'critical'].includes(s) ? 'danger' : s === 'major' ? 'warning' : 'info')
 
 // ---------- 双源深度挖掘 PRD & 平台内 PRD 预览 ----------
+const reverse = ref<InstanceType<typeof ReverseRequirements> | null>(null)
+const showStart = computed(() =>
+  activeTab.value === 'requirements' && dataReady.value && !loadError.value && store.canWrite &&
+  !requirements.value.length && !reverse.value?.running,
+)
+const pageModuleCount = computed(() => moduleCatalog.value.filter(m => m.kind === 'page').length)
 const browserWorkspaceOpen = ref(false)
 const miningModalOpen = ref(false)
 const prdDrawerOpen = ref(false)
@@ -1248,8 +1249,7 @@ async function openLatestPrd() {
       })
       return
     }
-    ElMessage.info('当前项目暂无可预览的 PRD，请先启动一次双源挖掘')
-    miningModalOpen.value = true
+    ElMessage.info('暂无可预览的文档。可在「需求工具」中选择「双源挖掘 PRD」生成草稿。')
   } catch (e: any) {
     ElMessage.error(e?.message || '加载 PRD 列表失败')
   } finally {
@@ -1528,6 +1528,8 @@ onMounted(() => { normalizeTab(); loadAll() })
 
 <style scoped>
 .tm-page { min-width: 0; max-width: 100%; }
+.tm-page :deep(.ph-actions .el-button) { margin-left: 0; }
+.tm-page :deep(.ph) { margin-bottom: 16px; }
 .tm-alert { margin-bottom: 12px; border-radius: 11px; }
 
 .tm-tab-shell {
@@ -1543,6 +1545,8 @@ onMounted(() => { normalizeTab(); loadAll() })
   gap: 12px;
   align-items: start;
 }
+
+.tm-split.tm-first { grid-template-columns: minmax(0, 1fr); }
 
 /* 左侧功能模块树 */
 .tm-mod-side {

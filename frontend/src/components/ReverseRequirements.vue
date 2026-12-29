@@ -1,14 +1,15 @@
 <template>
-  <div class="rr">
+  <div v-if="job || error" class="rr" data-testid="tm-reverse-status">
     <div class="rr-head">
-      <div>
-        <b>从被测对象生成需求</b>
-        <span class="dim">没有需求文档时，通读源码并打开运行地址，逐项写出需求。</span>
-      </div>
+      <b>从源码生成需求</b>
+      <span v-if="running">正在生成</span>
+      <span v-else-if="job?.status === 'done'">上次生成已完成</span>
       <span class="rr-spacer"></span>
       <el-button v-if="job?.document_id" size="small" @click="downloadDocument">下载规格书</el-button>
-      <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
-      <el-button v-else size="small" type="primary" @click="openDialog">{{ job ? '重新生成' : '开始生成' }}</el-button>
+      <template v-if="canWrite">
+        <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
+        <el-button v-else-if="job" size="small" @click="openDialog">重新生成</el-button>
+      </template>
     </div>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
@@ -40,38 +41,38 @@
         </el-collapse-item>
       </el-collapse>
     </template>
-
-    <el-dialog v-model="visible" title="从被测对象生成需求" width="560px">
-      <el-form label-position="top">
-        <el-form-item label="源码目录" required>
-          <el-input v-model="form.code_path" placeholder="后端服务器上的绝对路径，如 /srv/projects/shop" />
-        </el-form-item>
-        <el-form-item label="运行地址">
-          <el-input v-model="form.base_url" placeholder="http://localhost:3000（不填则只分析源码）" />
-        </el-form-item>
-        <el-form-item v-if="form.base_url" label="登录账号（可选，不会保存）">
-          <div class="rr-login">
-            <el-input v-model="form.username" placeholder="账号" autocomplete="off" />
-            <el-input v-model="form.password" type="password" placeholder="密码" autocomplete="new-password" />
-          </div>
-        </el-form-item>
-        <el-checkbox v-model="form.upgrade_existing">同名需求升级为新版本（保留历史版本；不勾选则跳过）</el-checkbox>
-        <p class="dim">源码内容会发送给平台配置的大模型。</p>
-      </el-form>
-      <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" />
-      <template #footer>
-        <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="starting" :disabled="!form.code_path.trim()" @click="start">开始生成</el-button>
-      </template>
-    </el-dialog>
   </div>
+
+  <el-dialog v-model="visible" title="从源码生成需求" width="560px" append-to-body>
+    <el-form label-position="top">
+      <el-form-item label="源码目录" required>
+        <el-input v-model="form.code_path" placeholder="后端服务器上的绝对路径，如 /srv/projects/shop" />
+      </el-form-item>
+      <el-form-item label="运行地址">
+        <el-input v-model="form.base_url" placeholder="http://localhost:3000（不填则只分析源码）" />
+      </el-form-item>
+      <el-form-item v-if="form.base_url" label="登录账号（可选，不会保存）">
+        <div class="rr-login">
+          <el-input v-model="form.username" placeholder="账号" autocomplete="off" />
+          <el-input v-model="form.password" type="password" placeholder="密码" autocomplete="new-password" />
+        </div>
+      </el-form-item>
+      <el-checkbox v-model="form.upgrade_existing">同名需求升级为新版本（保留历史版本；不勾选则跳过）</el-checkbox>
+      <p class="dim">源码内容会发送给平台配置的大模型。生成完成后，需求会直接写入当前项目。</p>
+    </el-form>
+    <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" />
+    <template #footer>
+      <el-button @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="starting" :disabled="!form.code_path.trim()" @click="start">开始生成</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 
-const props = defineProps<{ projectId: number }>()
+const props = defineProps<{ projectId: number; canWrite: boolean }>()
 const emit = defineEmits<{ (e: 'done'): void }>()
 
 const job = ref<any>(null)
@@ -109,7 +110,10 @@ async function refresh() {
   if (running.value) timer = window.setTimeout(refresh, 3000)
 }
 
+defineExpose({ openDialog, running })
+
 function openDialog() {
+  if (!props.canWrite || running.value || starting.value) return
   Object.assign(form, {
     code_path: defaults.value.code_path || '', base_url: defaults.value.base_url || '',
     username: '', password: '', upgrade_existing: false,
@@ -163,9 +167,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 </script>
 
 <style scoped>
-.rr { padding: 14px 0; border-bottom: 1px solid var(--line-soft); display: grid; gap: 10px; font-size: 13px; }
+.rr { padding: 8px 0 14px; margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); display: grid; gap: 10px; font-size: 13px; }
 .rr-head { display: flex; align-items: center; gap: 8px; }
-.rr-head .dim { margin-left: 10px; }
 .rr-spacer { flex: 1; }
 .rr-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .rr-login { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
