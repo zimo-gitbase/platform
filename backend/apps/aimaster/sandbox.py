@@ -11,6 +11,7 @@ _HIGH_RISK_CMD_PATTERNS = re.compile(
 )
 
 HIGH_RISK_TOOLS = {
+    "browser_requirements_capture": {"impact":"保存经审核选中的原子需求候选及证据，保留历史版本，不代表业务验收。","consequence_if_denied":"保留候选预览，不写入需求库。"},
     "browser_modules_capture": {
         "impact": "保存本次真实观察的共享业务模块目录，不归档或删除已有需求。",
         "consequence_if_denied": "仅保留模块候选预览。",

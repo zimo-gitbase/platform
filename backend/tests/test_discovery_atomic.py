@@ -1,0 +1,62 @@
+from unittest.mock import patch
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from apps.projects.models import Project,ProductModule,ProjectMember
+from apps.requirements_mgmt.discovery.atomic import atomic_candidates,save_reviewed
+from apps.requirements_mgmt.discovery.views import discovery_command
+from apps.requirements_mgmt.models import Requirement,RequirementEvidence,RequirementReviewIssue
+
+class AtomTests(TestCase):
+    def setUp(self):
+        self.user=get_user_model().objects.create(username="tester")
+        self.project=Project.objects.create(key="AT",name="Independent",owner=self.user)
+        self.a=ProductModule.objects.create(project=self.project,name="Catalog",path="Catalog",kind="page",stable_key="page:"+"a"*24)
+        self.b=ProductModule.objects.create(project=self.project,name="Detail",parent=self.a,path="Catalog/Detail",kind="page",stable_key="page:"+"b"*24)
+        self.state={"session_id":"id","revision":5}
+        self.src={"source_id":1,"role":"backend","file":"service.py","line":4,"symbol":"view","sha256":"1"*64,"commit":"2"*40}
+        self.action={"sequence":1,"action":"click","status":"performed","control":{"label":"Open"},
+            "before":{"page_key":"a"*24,"revision":4,"render_settled":True,"screenshot_sha256":"3"*64},
+            "after":{"page_key":"b"*24,"revision":5,"render_settled":True},
+            "handlers":[{"source":self.src}],"component_flow":{"rules":[{"condition":"amount > 4","branch":True,"effect":"提前返回","kind":"branch","source":self.src},
+                {"condition":"unknown","effect":"调用 f()","source":self.src}]},
+            "requests":[{"basis":"trusted_event_initiator","request_id":"r1","method":"GET","path":"/detail","status":200,
+                "implementation":{"source":self.src},"backend_flow":{"rules":[{"condition":"count == 0","branch":True,"effect":"返回 HTTP 404",
+                    "kind":"http_response","status":404,"source":self.src}],"database":[]}}]}
+        self.trace={"actions":[self.action],"snapshots":[{"source_id":1,"version":"3"*64}],"gaps":[]}
+    def test_candidates_no_history_and_idempotent_explicit_save(self):
+        report=atomic_candidates(self.project,self.state,self.trace)
+        self.assertFalse(report["complete"])
+        self.assertEqual({c["kind"] for c in report["candidates"]},{"navigation","frontend_branch","backend_branch"})
+        self.assertEqual(Requirement.objects.count(),0)
+        self.assertTrue(any(g["reason"]=="effect_only_internal_call" for g in report["gaps"]))
+        selected=[c["origin_key"] for c in report["candidates"]]
+        first=save_reviewed(self.project,self.user,report,selected)
+        self.assertEqual(len(first["created"]),3)
+        self.assertTrue(RequirementEvidence.objects.filter(source_type="runtime_api").exists())
+        self.assertEqual(RequirementReviewIssue.objects.count(),3)
+        req=Requirement.objects.get(origin_key=selected[0])
+        req.title="Reviewed manually";req.save(update_fields=["title"])
+        again=save_reviewed(self.project,self.user,report,selected)
+        self.assertEqual(len(again["existing"]),3)
+        self.assertEqual(Requirement.objects.get(pk=req.pk).title,"Reviewed manually")
+        self.assertEqual(req.module_node_id,self.a.pk)
+        self.assertEqual(atomic_candidates(self.project,self.state,self.trace)["fingerprint"],report["fingerprint"])
+    def test_unknown_source_page_never_auto_assigns(self):
+        self.action["before"]["page_key"]="c"*24
+        report=atomic_candidates(self.project,self.state,self.trace)
+        self.assertFalse(report["candidates"]);self.assertEqual(report["gaps"][0]["reason"],"page_module_not_confirmed")
+    def test_api_stale_wrong_scope_and_explicit_confirmation(self):
+        viewer=get_user_model().objects.create(username="viewer")
+        ProjectMember.objects.create(project=self.project,user=viewer,role="viewer")
+        with patch("apps.requirements_mgmt.discovery.views.browser_command",return_value=({"state":self.state},200)),patch("apps.requirements_mgmt.discovery.views.SourceIndex.for_project"),patch("apps.requirements_mgmt.discovery.views.link_actions",return_value=self.trace):
+            body={"session_id":"id","revision":5}
+            def call(cmd,who=self.user,**extras):
+                return discovery_command(self.project.pk,who.pk,cmd,{**body,**extras})
+            self.assertEqual(call("atomic-preview",viewer)[1],403)
+            self.assertEqual(call("atomic-preview",revision=4)[1],409)
+            result,code=call("atomic-preview");self.assertEqual(code,200)
+            keys=[c["origin_key"] for c in result["candidates"]]
+            self.assertEqual(call("atomic-save",fingerprint=result["fingerprint"],selected=keys)[1],403)
+            self.assertEqual(call("atomic-save",confirm=True,fingerprint="stale",selected=keys)[1],409)
+            self.assertEqual(call("atomic-save",confirm=True,fingerprint=result["fingerprint"],selected=["unknown"])[1],400)
+            self.assertEqual(call("atomic-save",confirm=True,fingerprint=result["fingerprint"],selected=keys)[1],200)

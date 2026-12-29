@@ -142,6 +142,22 @@ def main():
                 assert case_node["parent_id"]==defect_node["parent_id"],catalog
                 assert {m["id"] for m in catalog}==stable_ids
                 print(json.dumps({"captured_tree":[{"id":m["id"],"parent_id":m["parent_id"],"name":m["name"],"kind":m["kind"]} for m in catalog]},ensure_ascii=False),flush=True)
+                # Review this actual page transition through the user-facing candidate UI.
+                page.get_by_test_id("source-trace").locator("summary").first.click()
+                page.get_by_test_id("atomic-candidates").locator("summary").first.click()
+                page.get_by_test_id("atoms-preview").click()
+                expect(page.get_by_test_id("atoms-count")).to_contain_text("不代表完整需求覆盖",timeout=30000)
+                item=page.get_by_test_id("atomic-candidates").locator('[data-testid^="atom-"]').first
+                expect(item).to_be_visible(timeout=20000)
+                item.click()
+                page.get_by_test_id("atoms-save").click()
+                page.locator('.el-message-box__btns .el-button--primary').click()
+                expect(page.get_by_test_id("atoms-saved")).to_contain_text("新增 1 条",timeout=25000)
+                from apps.requirements_mgmt.models import Requirement,RequirementReviewIssue
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    counts=pool.submit(lambda:(Requirement.objects.filter(project_id=pid,module_node__isnull=False,origin_key__startswith="atom:").count(),
+                        RequirementReviewIssue.objects.filter(requirement__project_id=pid,status="open").count())).result()
+                assert counts==(1,1),counts
                 assert not errors, errors
                 page.get_by_test_id("browser-close").click()
                 expect(screen).not_to_be_visible(timeout=20000)

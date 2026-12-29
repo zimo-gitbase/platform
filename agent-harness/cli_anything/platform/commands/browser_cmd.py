@@ -129,3 +129,30 @@ def trace(ctx, session_id, revision, source_id):
     """用运行脚本指纹定位源码和构建映射，不把时间窗口认作调用证据。"""
     return render(ctx, call(ctx, "POST", f"/api/projects/{project_id(ctx)}/requirement-discovery/trace",
                             data={"session_id": session_id, "revision": revision, "source_ids": list(source_id)}))
+
+
+@browser_group.command("atoms-preview")
+@click.argument("session_id")
+@click.option("--revision", type=int, required=True)
+@click.option("--source-id", type=int, multiple=True)
+@click.pass_context
+def atoms_preview(ctx, session_id, revision, source_id):
+    """从实际页面和源码证据生成待审核原子需求，不保存。"""
+    return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/requirement-discovery/atomic-preview",
+        data={"session_id":session_id,"revision":revision,"source_ids":list(source_id)}))
+
+
+@browser_group.command("atoms-save")
+@click.argument("session_id")
+@click.option("--revision", type=int, required=True)
+@click.option("--source-id", type=int, multiple=True)
+@click.option("--fingerprint",required=True)
+@click.option("--selected",multiple=True,required=True,help="审核后选中的候选 origin_key")
+@click.option("--confirm",is_flag=True)
+@click.pass_context
+def atoms_save(ctx,session_id,revision,source_id,fingerprint,selected,confirm):
+    """仅保存已审核的候选，不覆盖或归档历史需求。"""
+    if not confirm:raise click.ClickException("需要 --confirm 明确确认")
+    return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/requirement-discovery/atomic-save",
+        data={"session_id":session_id,"revision":revision,"source_ids":list(source_id),"fingerprint":fingerprint,
+              "selected":list(selected),"confirm":True}))

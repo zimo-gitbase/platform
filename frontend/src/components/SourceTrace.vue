@@ -8,6 +8,7 @@
     </el-select>
     <el-button size="small" :disabled="disabled" :loading="busy" @click="resolve" data-testid="resolve-trace">核对快照 {{revision}}</el-button>
     <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
+    <AtomicCandidates :project-id="projectId" :session-id="sessionId" :revision="revision" :source-ids="selected" :disabled="disabled||busy" @saved="emit('saved')" />
     <template v-if="result">
       <div v-for="d in result.snapshots" :key="d.source_id">
         源 #{{d.source_id}} · {{d.files}} 个文件 · 快照 {{d.version.slice(0,12)}}
@@ -104,8 +105,10 @@
 <script setup lang="ts">
 import {defineComponent, h, ref, watch} from 'vue'
 import {api} from '../api'
+import AtomicCandidates from './AtomicCandidates.vue'
 
 const props=defineProps<{projectId:number; sessionId:string; revision:number; sourceId?:number; disabled:boolean}>()
+const emit=defineEmits<{(e:'saved'):void}>()
 const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),error=ref(''),busy=ref(false)
 const contractStatus:Record<string,string>={candidate:'方法和路径匹配，契约待确认',conflict:'响应或请求与契约冲突',ambiguous:'多份契约匹配',unmatched:'缺少契约'}
 const limits=(fields:Record<string,string>)=>Object.entries(fields||{}).map(([k,v])=>k+' '+v).join(' · ')

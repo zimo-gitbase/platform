@@ -9,6 +9,7 @@ from apps.projects.models import Project
 
 from .sources import SourceIndex
 from .trace import link_actions
+from .atomic import atomic_candidates, save_reviewed
 
 
 def discovery_command(project_id, operator_id, command, payload):
@@ -21,7 +22,7 @@ def discovery_command(project_id, operator_id, command, payload):
     if command == "sources":
         sources = project.code_sources.filter(enabled=True).values("id", "name", "role", "source_type")
         return {"ok": True, "sources": list(sources)}, 200
-    if command != "trace":
+    if command not in ("trace","atomic-preview","atomic-save"):
         return {"ok": False, "error": "未知证据操作"}, 404
     result, status = browser_command(project.pk, user.pk, "latest", session_id=payload.get("session_id", ""))
     if status != 200:
@@ -35,7 +36,23 @@ def discovery_command(project_id, operator_id, command, payload):
         if preview and isinstance(ids, list) and preview not in ids:
             ids = [preview, *ids]
         index = SourceIndex.for_project(project, ids)
-        return {"ok": True, **link_actions(index, state)}, 200
+        trace=link_actions(index,state)
+        if command=="trace":
+            return {"ok":True,**trace},200
+        report=atomic_candidates(project,state,trace)
+        if command=="atomic-preview":
+            return {"ok":True,**report},200
+        if payload.get("confirm") is not True:
+            return {"ok":False,"error":"需明确确认选中的候选需求后入库"},403
+        if payload.get("fingerprint")!=report["fingerprint"]:
+            return {"ok":False,"error":"源码、页面或候选需求已变化，请重新预览"},409
+        # Re-read session revision immediately before committing, so a concurrent
+        # browser action cannot silently turn a stale decision into a write.
+        live,code=browser_command(project.pk,user.pk,"latest",session_id=payload.get("session_id",""))
+        if code!=200:return live,code
+        if live.get("state",{}).get("revision")!=state["revision"]:
+            return {"ok":False,"error":"快照已更新，请重新预览"},409
+        return {"ok":True,**save_reviewed(project,user,report,payload.get("selected"))},200
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}, 400
 

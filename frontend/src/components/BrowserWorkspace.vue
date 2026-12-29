@@ -89,7 +89,7 @@
             </div>
           </details>
           <SourceTrace :project-id="projectId" :session-id="state.session_id" :revision="state.revision"
-            :source-id="state.source_snapshot?.source_id" :disabled="busy" />
+            :source-id="state.source_snapshot?.source_id" :disabled="busy" @saved="emit('modules-changed')" />
           <h4>可操作元素</h4>
           <div class="bw-controls">
             <div v-for="c in state.controls" :key="c.id" class="bw-row">
