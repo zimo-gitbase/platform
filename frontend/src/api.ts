@@ -75,6 +75,9 @@ async function reqForm(path: string, form: FormData) {
   return data
 }
 export const api = {
+  browserSession: (pid: number, suffix = '', body: any = {}) =>
+    req(`/api/projects/${pid}/browser-sessions${suffix}`, { method: 'POST', body: JSON.stringify(body) }),
+
   projects: () => req('/api/projects/'),
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
   importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),

@@ -1,6 +1,7 @@
 <template>
   <div class="tm-page">
     <PageHeader title="测试管理" sub="按功能模块集中管理需求、测试用例与缺陷；左侧选模块，右侧查看与操作对应内容。">
+      <el-button data-testid="tm-browser-workspace" type="primary" plain @click="browserWorkspaceOpen = true">被测产品浏览器</el-button>
       <el-button :loading="loading" @click="loadAll"><el-icon><Refresh /></el-icon>刷新</el-button>
       <el-button
         v-if="activeTab === 'requirements'"
@@ -544,6 +545,7 @@
     </div>
 
     <!-- 双源深度需求挖掘 & PRD 逆向工作台 -->
+    <BrowserWorkspace v-model="browserWorkspaceOpen" :project-id="projectId" />
     <RequirementMiningModal
       v-model="miningModalOpen"
       :project-id="projectId"
@@ -755,6 +757,7 @@ import TableEmpty from '../components/TableEmpty.vue'
 import ReverseRequirements from '../components/ReverseRequirements.vue'
 import { Search, Refresh, ArrowRight, Plus, Folder, MagicStick, Cpu, Document } from '@element-plus/icons-vue'
 import RequirementMiningModal from '../components/RequirementMiningModal.vue'
+import BrowserWorkspace from '../components/BrowserWorkspace.vue'
 import PrdPreviewDrawer from '../components/PrdPreviewDrawer.vue'
 import { api } from '../api'
 import { usePlatformStore } from '../store'
@@ -1201,6 +1204,7 @@ const severityLabel = (s: string) =>
 const severityType = (s: string) => (['blocker', 'critical'].includes(s) ? 'danger' : s === 'major' ? 'warning' : 'info')
 
 // ---------- 双源深度挖掘 PRD & 平台内 PRD 预览 ----------
+const browserWorkspaceOpen = ref(false)
 const miningModalOpen = ref(false)
 const prdDrawerOpen = ref(false)
 const prdOpening = ref(false)

@@ -177,6 +177,11 @@ export async function handleBrowserSession(req:http.IncomingMessage,res:http.Ser
     check(tokenConfigured||['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||''),401,'configure RUNNER_TOKEN for remote browser access');
     check(req.method==='POST',405,'POST required');const body=await read(req);
     if(parts.length===1){send(res,201,{ok:true,state:await open(body)});return;}
+    if(parts.length===2&&parts[1]==='list'){
+      const owner=ownerOf(body);send(res,200,{ok:true,sessions:[...sessions.values()].filter(s=>s.owner===owner&&!s.closed).map(s=>({
+        session_id:s.id,url:s.latest.url,title:s.latest.title,revision:s.rev,allow_writes:s.allowWrites,last_active:new Date(s.touched).toISOString()
+      }))});return;
+    }
     check(parts.length===3,404,'unknown route');const s=requireSession(parts[1],ownerOf(body));
     if(parts[2]==='latest'){s.touched=Date.now();send(res,200,{ok:true,state:s.latest});return;}
     if(parts[2]==='action'){const result=await act(s,body);send(res,result.ok?200:422,result);return;}

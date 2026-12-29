@@ -1,0 +1,130 @@
+"""Live platform acceptance: actual UI, Master tool dispatch and CLI use one Runner session.
+
+Build frontend + runner first, install dependencies/CLI/playwright and set PW_CHROMIUM_PATH.
+No existing project database, remote model or external target is used.
+"""
+import json
+from concurrent.futures import ThreadPoolExecutor
+import mimetypes
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import time
+from socketserver import ThreadingMixIn
+from tempfile import TemporaryDirectory
+from wsgiref.simple_server import make_server, WSGIServer, WSGIRequestHandler
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+BACKEND=ROOT/"backend"
+DIST=ROOT/"frontend/dist"
+sys.path.insert(0,str(BACKEND))
+
+class Threaded(ThreadingMixIn,WSGIServer):
+    daemon_threads=True
+class Quiet(WSGIRequestHandler):
+    def log_message(self,*args): pass
+
+def setup(db):
+    os.environ.update(DJANGO_SETTINGS_MODULE="config.settings",DB_ENGINE="sqlite",SQLITE_PATH=str(db),
+        PLATFORM_AUTH_REQUIRED="0",PLATFORM_SKIP_DOTENV="1",PLATFORM_AUTOFIX="0",DJANGO_DEBUG="false",
+        CLI_ANYTHING_PLATFORM_CONFIG=str(db.parent/"cli-config.json"))
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0));return sock.getsockname()[1]
+def serve(db,p):
+    setup(pathlib.Path(db))
+    from django.core.wsgi import get_wsgi_application
+    from django.core.management import call_command
+    app=get_wsgi_application()
+    call_command("migrate",interactive=False,verbosity=0)
+    def dispatch(env,start):
+        route=env["PATH_INFO"]
+        if route.startswith("/api/"):return app(env,start)
+        f=(DIST/route.lstrip("/")).resolve()
+        if not f.is_relative_to(DIST) or not f.is_file():f=DIST/"index.html"
+        start("200 OK",[("Content-Type",mimetypes.guess_type(f)[0] or "application/octet-stream")])
+        return [f.read_bytes()]
+    with make_server("127.0.0.1",int(p),dispatch,Threaded,Quiet) as http:http.serve_forever()
+def ready(url):
+    import requests
+    for i in range(120):
+        try:
+            if requests.get(url,timeout=1).ok:return
+        except requests.RequestException:pass
+        time.sleep(.25)
+    raise RuntimeError("Service not ready: "+url)
+
+def main():
+    import requests
+    from playwright.sync_api import sync_playwright,expect
+    assert (DIST/"index.html").exists()
+    with TemporaryDirectory(prefix="browser-workflow-") as td:
+        temp=pathlib.Path(td);db=temp/"test.sqlite";setup(db)
+        assert os.environ.get("PW_CHROMIUM_PATH"),"set PW_CHROMIUM_PATH"
+        pp,rp=port(),port();base=f"http://127.0.0.1:{pp}";runner=f"http://127.0.0.1:{rp}"
+        os.environ["EXECUTOR_TS_URL"]=runner;os.environ["EXECUTOR_TS_TOKEN"]="isolated-acceptance"
+        env={**os.environ,"PORT":str(rp),"RUNNER_TOKEN":"isolated-acceptance"}
+        # Existing provider config is not loaded by the acceptance run. No visual API calls.
+        procs=[]
+        try:
+            procs.append(subprocess.Popen([sys.executable,__file__,"serve",str(db),str(pp)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+            procs.append(subprocess.Popen(["node","dist/server.js"],cwd=ROOT/"runner",env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+            ready(base+"/api/health/");ready(runner+"/health")
+            created=requests.post(base+"/api/projects/",json={"name":"独立真实浏览器验收","key":"BRLIVE"},timeout=10);created.raise_for_status()
+            pid=created.json()["id"];entry=base+f"/test-mgmt/{pid}/requirements"
+            import django
+            django.setup()
+            from apps.projects.models import Project
+            from apps.aimaster.harness import MasterSession,_execute_with_gate
+            owner=Project.objects.get(pk=pid).owner_id
+            sess=MasterSession("acceptance",pid,"real browser workflow",operator_id=owner)
+            def master(name,args):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    result=pool.submit(_execute_with_gate,sess,"check",name,args).result()
+                assert result.get("ok"),str(result)[:500]
+                return result
+            with sync_playwright() as pw,pw.chromium.launch(executable_path=os.environ["PW_CHROMIUM_PATH"]) as browser:
+                page=browser.new_page(locale="zh-CN",viewport={"width":1440,"height":950})
+                page.add_init_script(f"localStorage.setItem('platform_current_project','{pid}')")
+                page.route("**/*", lambda r:r.continue_() if r.request.url.startswith(base) or r.request.url.startswith("data:") else r.abort())
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.goto(entry)
+                page.get_by_test_id("tm-browser-workspace").click()
+                page.locator("[data-testid=browser-url] input,input[data-testid=browser-url]").first.fill(entry)
+                page.get_by_test_id("browser-open").click()
+                screen=page.get_by_test_id("browser-screen");expect(screen).to_be_visible(timeout=40000)
+                sid=page.get_by_test_id("browser-session-id").inner_text().strip()
+                data=master("browser_latest",{"session_id":sid})["state"]
+                assert "screenshot" not in data and data["session_id"]==sid
+                selected=next(c for c in data["controls"] if c["role"]=="tab" and "测试用例" in c["label"])
+                before=screen.get_attribute("src")
+                result=master("browser_action",{"session_id":sid,"revision":data["revision"],"action":"click","target":selected["id"]})
+                state=result["state"];assert "/testcases" in state["url"],state["url"]
+                page.wait_for_function("(prior) => document.querySelector('[data-testid=browser-screen]')?.getAttribute('src')!==prior",arg=before,timeout=15000)
+                assert page.get_by_test_id("browser-session-id").inner_text().strip()==sid
+                cli=pathlib.Path(sys.executable).parent/"cli-anything-platform"
+                cmd=[str(cli),"--base-url",base,"-p",str(pid),"--json","browser","snapshot",sid]
+                out=subprocess.check_output(cmd,text=True);b=json.loads(out)["state"]
+                assert b["session_id"]==sid and b["revision"]==state["revision"] and b["url"]==state["url"]
+                target=next(c for c in b["controls"] if c["role"]=="tab" and "缺陷管理" in c["label"])
+                page.get_by_test_id("browser-control-"+target["id"]).click()
+                page.wait_for_function("() => document.querySelector('.bw-bar')?.innerText.includes('/defects')",timeout=25000)
+                final=master("browser_latest",{"session_id":sid})["state"]
+                assert "/defects" in final["url"] and final["session_id"]==sid
+                assert not errors, errors
+                page.get_by_test_id("browser-close").click()
+                expect(screen).not_to_be_visible(timeout=20000)
+                assert not master("browser_list",{})["sessions"]
+            print(json.dumps({"ok":True,"real_target":"Platform test management","shared_session":True,
+                "master_clicked_testcases":True,"cli_same_revision":True,"UI_clicked_defects":True,
+                "page_errors":errors,"vision_called":False},ensure_ascii=False))
+        finally:
+            for p in reversed(procs):
+                p.terminate()
+                try:p.wait(timeout=6)
+                except subprocess.TimeoutExpired:p.kill()
+if __name__=="__main__":
+    if len(sys.argv)>1 and sys.argv[1]=="serve":serve(sys.argv[2],sys.argv[3])
+    else:main()

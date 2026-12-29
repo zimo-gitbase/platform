@@ -1,0 +1,110 @@
+<template>
+  <el-dialog v-model="visible" title="被测产品 · 真实浏览器" fullscreen destroy-on-close>
+    <div class="bw-top">
+      <el-input v-model="url" placeholder="输入已经启动的被测产品 URL" data-testid="browser-url" @keyup.enter="open" />
+      <el-button type="primary" :loading="busy" data-testid="browser-open" @click="open">打开浏览器</el-button>
+      <el-select v-model="selected" placeholder="接入 Master / CLI 的会话" clearable data-testid="browser-session-select" @change="attach">
+        <el-option v-for="item in sessions" :key="item.session_id" :value="item.session_id" :label="(item.title || item.url)+' · '+item.session_id.slice(0,8)" />
+      </el-select>
+      <el-button :disabled="busy" @click="list">刷新会话</el-button>
+    </div>
+    <el-checkbox v-model="allowWrites">仅在已授权的隔离测试环境中允许写请求（默认只读）。</el-checkbox>
+    <p class="bw-note">此面板显示 Runner 中同一持久 Chromium 的实际截图。Master、CLI 与面板按会话 ID 共用浏览器；收起面板不会关闭会话。只读模式拦截写请求，不将点击或 HTTP 状态当成业务验收通过。</p>
+    <el-alert v-if="error" :title="error" type="warning" :closable="false" />
+    <template v-if="state">
+      <div class="bw-bar">
+        <el-tag :type="state.allow_writes?'warning':'success'">{{state.allow_writes?'允许写请求':'只读网络'}}</el-tag>
+        <span data-testid="browser-session-id">{{state.session_id}}</span>
+        <span>快照 {{state.revision}} · {{state.url}}</span>
+        <el-button :disabled="busy" size="small" @click="action('back')">后退</el-button>
+        <el-button :disabled="busy" size="small" data-testid="browser-refresh" @click="action('snapshot')">重新截图</el-button>
+        <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
+        <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
+        <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
+        <el-button :disabled="busy" size="small" type="danger" plain data-testid="browser-close" @click="close">关闭会话</el-button>
+      </div>
+      <div class="bw-grid">
+        <div class="bw-screen">
+          <img v-if="validImage" :src="state.screenshot" :alt="'真实浏览器快照 '+state.revision" data-testid="browser-screen"
+            :class="{disabled:busy}" @click="clickScreen" draggable="false" />
+          <div v-else>无可用的真实页面截图</div>
+          <p>点击截图进行坐标操作；元素点击会使用该真实快照的唯一标识。</p>
+        </div>
+        <aside class="bw-side">
+          <h3>页面观察</h3>
+          <div data-testid="browser-headings">{{state.headings?.join(' / ') || state.title}}</div>
+          <div v-if="state.breadcrumbs?.length">{{state.breadcrumbs.join(' / ')}}</div>
+          <h4>可操作元素</h4>
+          <div class="bw-controls">
+            <div v-for="c in state.controls" :key="c.id" class="bw-row">
+              <span>{{ c.id }} · {{ c.label || c.tag }} <small>{{c.region}}</small></span>
+              <template v-if="c.tag==='input'||c.tag==='textarea'">
+                <el-input v-model="values[c.id]" :type="c.type==='password'?'password':'text'" size="small" placeholder="输入测试值" @keyup.enter="fill(c.id)" />
+                <el-button :disabled="busy||c.disabled" size="small" @click="fill(c.id)">输入</el-button>
+              </template>
+              <el-button :disabled="busy||c.disabled" size="small" :data-testid="'browser-control-'+c.id" @click="action('click',{target:c.id})">点击</el-button>
+            </div>
+          </div>
+          <h4>最近动作（非验收结果）</h4>
+          <div v-for="e in [...(state.events||[])].reverse().slice(0,8)" :key="e.sequence" class="bw-event">
+            {{e.sequence}} · {{e.action}} {{e.target}} · {{e.status}}<br/>{{e.to_url}}
+          </div>
+          <p>本次拦截记录：{{state.blocked?.length || 0}}（最近记录）</p>
+          <div v-if="vision" class="bw-vision"><b>视觉观察（待核实）</b><p>{{vision}}</p></div>
+        </aside>
+      </div>
+    </template>
+  </el-dialog>
+</template>
+<script setup lang="ts">
+import {computed,onBeforeUnmount,reactive,ref,watch} from 'vue'
+import {ElMessageBox} from 'element-plus'
+import {api} from '../api'
+const props=defineProps<{modelValue:boolean;projectId:number}>()
+const emit=defineEmits<{(e:'update:modelValue',value:boolean):void}>()
+const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue',v)})
+const url=ref(''), selected=ref(''), sessions=ref<any[]>([]),state=ref<any>(null),busy=ref(false),error=ref(''),allowWrites=ref(false),vision=ref('')
+const values=reactive<Record<string,string>>({})
+const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
+let timer:number|undefined, epoch=0
+const clearValues=()=>{for(const k of Object.keys(values))delete values[k]}
+function setState(s:any){ if(!s||s.session_id!==selected.value)return; if(state.value?.revision!==s.revision)clearValues();state.value=s; }
+async function list(){try{const r=await api.browserSession(props.projectId,'/list');sessions.value=r.sessions||[]}catch(e:any){error.value=e.message}}
+async function attach(){const id=selected.value;const n=++epoch;state.value=null;vision.value='';clearValues();if(!id)return;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch(e:any){if(n===epoch)error.value=e.message}}
+async function open(){if(busy.value||!url.value.trim())return
+  if(allowWrites.value){try{await ElMessageBox.confirm('确认这是允许写入和恢复测试数据的隔离环境？','授权写请求',{type:'warning'})}catch{return}}
+  busy.value=true;error.value='';const n=++epoch
+  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value});if(n!==epoch)return;selected.value=r.state.session_id;setState(r.state);vision.value='';allowWrites.value=false;await list()}
+  catch(e:any){error.value=e.message}finally{busy.value=false}}
+async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
+  busy.value=true;error.value='';vision.value=''
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch)setState(r.state)}
+  catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
+  finally{busy.value=false}}
+function clickScreen(e:MouseEvent){if(!state.value||busy.value)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect()
+  void action('click_point',{x:Math.floor((e.clientX-rect.left)*state.value.viewport.width/rect.width),y:Math.floor((e.clientY-rect.top)*state.value.viewport.height/rect.height)})}
+function fill(id:string){const v=values[id]||'';delete values[id];void action('fill',{target:id,value:v})}
+async function recognize(){if(!state.value||busy.value)return;const id=selected.value, revision=state.value.revision
+  try{await ElMessageBox.confirm('将此浏览器当前截图发送到平台已配置的模型服务。请先确认画面不含敏感数据。','授权截图识别',{type:'warning'})}catch{return}
+  busy.value=true;error.value=''
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/visual',{revision,consent:true,question:'识别当前页面及可见导航、模块和异常，未知请标明'});if(selected.value===id)vision.value=r.analysis}
+  catch(e:any){error.value=e.message}finally{busy.value=false}}
+async function close(){if(!selected.value||busy.value)return;busy.value=true
+  try{await api.browserSession(props.projectId,'/'+selected.value+'/close');selected.value='';state.value=null;vision.value='';clearValues();await list()}catch(e:any){error.value=e.message}finally{busy.value=false}}
+function stop(){if(timer!==undefined)window.clearInterval(timer);timer=undefined;epoch++}
+watch(visible, async(v)=>{stop();if(!v)return;await list();if(!visible.value)return
+  if(selected.value)await attach();timer=window.setInterval(async()=>{if(!visible.value||busy.value||!selected.value)return
+    const id=selected.value,n=epoch;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch&&!busy.value)setState(r.state)}catch{}},2500)
+})
+watch(()=>props.projectId,()=>{stop();selected.value='';state.value=null;clearValues()})
+onBeforeUnmount(stop)
+</script>
+<style scoped>
+.bw-top,.bw-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bw-top .el-input{flex:1;min-width:240px}.bw-top .el-select{width:320px}
+.bw-note{color:var(--ink-2);font-size:13px}.bw-bar span{font-size:12px;overflow-wrap:anywhere}
+.bw-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(290px,1fr);gap:14px}
+.bw-screen{border:1px solid var(--border);border-radius:8px;padding:8px}.bw-screen img{display:block;width:100%;height:auto;cursor:crosshair}.bw-screen img.disabled{opacity:.65;pointer-events:none}
+.bw-side{max-height:75vh;overflow:auto;padding:10px}.bw-controls{max-height:340px;overflow:auto}.bw-row{display:flex;gap:5px;align-items:center;border-bottom:1px solid var(--border);padding:6px 0}.bw-row>span{flex:1;font-size:12px;overflow-wrap:anywhere}.bw-row .el-input{max-width:108px}.bw-event{font-size:12px;margin:6px 0;color:var(--ink-2);overflow-wrap:anywhere}.bw-vision{white-space:pre-wrap}
+@media(max-width:800px){.bw-grid{grid-template-columns:1fr}.bw-side{max-height:none}}
+</style>

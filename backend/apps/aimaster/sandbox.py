@@ -11,6 +11,10 @@ _HIGH_RISK_CMD_PATTERNS = re.compile(
 )
 
 HIGH_RISK_TOOLS = {
+    "browser_visual": {
+        "impact": "将当前浏览器真实截图发送至平台配置的视觉模型服务，截图可能包含业务数据。",
+        "consequence_if_denied": "仅保留浏览器结构化快照，不调用外部视觉模型。",
+    },
     "run_steady_state_chaos": {
         "impact": "将向目标服务注入网络延迟或故障，可能短暂影响被测环境可用性。",
         "consequence_if_denied": "跳过故障演练阶段，无法验证系统在异常下的稳态回归能力。",
