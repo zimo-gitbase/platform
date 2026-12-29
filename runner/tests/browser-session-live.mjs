@@ -1,0 +1,50 @@
+// Real Chromium protocol acceptance. This fixture tests the transport, not product coverage or model vision.
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {setTimeout as sleep} from 'node:timers/promises';
+import path from 'node:path';
+const root=path.resolve(import.meta.dirname,'..');
+let writes=0;
+const target=http.createServer((req,res)=>{
+  if(req.method==='POST'){writes++;res.end('write');return}
+  res.setHeader('Content-Type','text/html');
+  if(req.url==='/deep'){res.end('<h1>Deep detail</h1><canvas width="120" height="100"></canvas><script>let c=document.querySelector("canvas").getContext("2d");c.fillStyle="red";c.fillRect(10,10,80,80)</script>');return;}
+  res.end('<h1>Discovery</h1><nav><button id="other" onclick="document.querySelector(\'h1\').textContent=\'Other\'">Other</button><button id="wanted" onclick="document.querySelector(\'h1\').textContent=\'Child\';document.querySelector(\'main\').innerHTML=\'<a href=&quot;/deep&quot;>Detail</a>\'">Requested child</button></nav><main><button onclick="fetch(\'/write\',{method:\'POST\'}).catch(()=>{})">Write</button></main>');
+});
+target.listen(0,'127.0.0.1');await once(target,'listening');
+const probe=http.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;probe.close();
+const worker=spawn(process.execPath,['dist/server.js'],{cwd:root,env:{...process.env,PORT:String(port),RUNNER_TOKEN:'test-session-token'},stdio:'ignore'});
+const runner='http://127.0.0.1:'+port;
+const url='http://127.0.0.1:'+target.address().port;
+const request=async(p,body)=>{const r=await fetch(runner+p,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer test-session-token'},body:JSON.stringify(body)});return [r.status,await r.json()]};
+let id;
+try{
+  for(let i=0;i<100;i++){try{if((await fetch(runner+'/health')).ok)break}catch{}await sleep(100)}
+  let [status,data]=await request('/browser-sessions',{owner:'p1:u1',url});
+  assert.equal(status,201,JSON.stringify(data));let s=data.state;id=s.session_id;
+  assert(s.headings.includes('Discovery'));assert(s.screenshot.startsWith('data:image/jpeg;base64,'));
+  const p='/browser-sessions/'+id;
+  const go=async(action,extra={})=>{let r=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action,...extra});assert.equal(r[0],200,JSON.stringify(r[1]).slice(0,250));s=r[1].state;return r[1]};
+  assert.equal((await request(p+'/latest',{owner:'p2:u1'}))[0],404);
+  assert.equal((await request(p+'/action',{owner:'p1:u1',revision:0,action:'click',target:'e0'}))[0],409);
+  const before=s.screenshot_sha256;
+  await go('click',{target:s.controls.find(c=>c.label==='Write').id});
+  assert.equal(writes,0);assert(s.blocked.some(x=>x.reason==='read_only'));
+  await go('click',{target:s.controls.find(c=>c.label==='Requested child').id});
+  assert(s.headings.includes('Child'));assert.notEqual(s.screenshot_sha256,before);
+  assert.equal(s.url,url+'/');assert.equal(s.session_id,id);
+  const latest=await request(p+'/latest',{owner:'p1:u1'});assert.equal(latest[1].state.revision,s.revision);
+  await go('click',{target:s.controls.find(c=>c.label==='Detail').id});
+  assert(s.headings.includes('Deep detail'));assert.equal(s.url,url+'/deep');assert.equal(s.session_id,id);
+  const denied=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action:'navigate',url:'https://example.invalid/'});
+  assert.equal(denied[0],422);s=denied[1].state;
+  await go('back');assert(s.headings.includes('Discovery')||s.headings.includes('Child'));
+  assert.equal((await request(p+'/close',{owner:'p1:u1'}))[0],200);id=undefined;
+  assert.equal((await request(p+'/latest',{owner:'p1:u1'}))[0],404);
+  console.log('PASS: real session click, same-URL child, nested navigation, screenshot, stale action, cross-owner rejection, blocked POST, outside-origin and closure');
+}finally{
+  if(id)await request('/browser-sessions/'+id+'/close',{owner:'p1:u1'}).catch(()=>{});
+  worker.kill('SIGTERM');target.close();
+}
