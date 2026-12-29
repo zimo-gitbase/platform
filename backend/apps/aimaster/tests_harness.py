@@ -81,7 +81,12 @@ class AiMasterHarnessTests(unittest.TestCase):
             "create_project_defect",
         }
         self.assertTrue(expected.issubset(schema_names))
-        builtins = {"update_plan", "delegate_subagent", "delegate_module_subagents"}
+        # These scope-aware tools must run in the session-bound dispatcher, not an
+        # unrestricted registry call that could accept a caller-chosen operator.
+        builtins = {"update_plan", "delegate_subagent", "delegate_module_subagents",
+                    "browser_open","browser_list","browser_latest","browser_action","browser_visual","browser_close",
+                    "browser_modules_preview","browser_modules_capture",
+                    "source_preview_open","source_preview_list","source_preview_close"}
         for name in schema_names:
             self.assertTrue(name in TOOL_REGISTRY or name in builtins, f"工具未注册: {name}")
 

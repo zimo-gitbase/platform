@@ -27,7 +27,7 @@ class Quiet(WSGIRequestHandler):
     def log_message(self,*args): pass
 
 def setup(db):
-    os.environ.update(DJANGO_SETTINGS_MODULE="config.settings",DB_ENGINE="sqlite",SQLITE_PATH=str(db),
+    os.environ.update(PLATFORM_PREVIEW_ROOTS=str(ROOT),DJANGO_SETTINGS_MODULE="config.settings",DB_ENGINE="sqlite",SQLITE_PATH=str(db),
         PLATFORM_AUTH_REQUIRED="0",PLATFORM_SKIP_DOTENV="1",PLATFORM_AUTOFIX="0",DJANGO_DEBUG="false",
         CLI_ANYTHING_PLATFORM_CONFIG=str(db.parent/"cli-config.json"))
 def port():
@@ -113,6 +113,12 @@ def main():
                 page.wait_for_function("() => document.querySelector('.bw-bar')?.innerText.includes('/defects')",timeout=25000)
                 final=master("browser_latest",{"session_id":sid})["state"]
                 assert "/defects" in final["url"] and final["session_id"]==sid
+                observed=master("browser_modules_preview",{"session_id":sid})
+                assert any("测试用例" in m["name"] for m in observed["candidates"])
+                # This is an explicitly authorized, isolated acceptance run; no real user assets.
+                sess.policy.granted_all=True
+                saved_by_master=master("browser_modules_capture",{"session_id":sid,"revision":observed["revision"]})
+                stable_ids={m["id"] for m in saved_by_master["modules"]}
                 page.get_by_test_id("browser-module-preview").click()
                 expect(page.get_by_test_id("browser-module-save")).to_be_visible(timeout=20000)
                 page.get_by_test_id("browser-module-save").click()
@@ -125,11 +131,35 @@ def main():
                 case_node=next(m for m in catalog if "测试用例" in m["name"])
                 defect_node=next(m for m in catalog if "缺陷管理" in m["name"])
                 assert case_node["parent_id"]==defect_node["parent_id"],catalog
+                assert {m["id"] for m in catalog}==stable_ids
                 print(json.dumps({"captured_tree":[{"id":m["id"],"parent_id":m["parent_id"],"name":m["name"],"kind":m["kind"]} for m in catalog]},ensure_ascii=False),flush=True)
                 assert not errors, errors
                 page.get_by_test_id("browser-close").click()
                 expect(screen).not_to_be_visible(timeout=20000)
                 assert not master("browser_list",{})["sessions"]
+                # Launch the actual built Platform frontend from its repository directory.
+                # Static preview does not pretend that it has the backend from the prior check.
+                page.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first.fill(str(ROOT/"frontend"))
+                page.get_by_test_id("source-preview-launch").click()
+                expect(screen).to_be_visible(timeout=45000)
+                sid2=page.get_by_test_id("browser-session-id").inner_text().strip()
+                preview=master("browser_latest",{"session_id":sid2})["state"]
+                assert preview["source_snapshot"]["source_id"] and preview["source_snapshot"]["runtime_id"]
+                assert "全自动智能测试平台" in preview["title"],preview["title"]
+                assert preview["url"].startswith("http://127.0.0.1:")
+                listed=master("source_preview_list",{})["previews"]
+                assert any(x["runtime_id"]==preview["source_snapshot"]["runtime_id"] for x in listed)
+
+                page.get_by_test_id("browser-close").click()
+                expect(screen).not_to_be_visible(timeout=20000)
+                page.get_by_text("停止源码预览",exact=True).click()
+                second=master("source_preview_open",{"source_id":preview["source_snapshot"]["source_id"]})
+                launched=master("browser_open",{"url":second["url"],"runtime_id":second["runtime_id"]})["state"]
+                assert launched["source_snapshot"]["runtime_id"]==second["runtime_id"]
+                assert "全自动智能测试平台" in launched["title"]
+                master("browser_close",{"session_id":launched["session_id"]})
+                master("source_preview_close",{"runtime_id":second["runtime_id"]})
+                print(json.dumps({"source_preview":"actual prebuilt Platform frontend","master_source_to_browser":True,"source_id":preview["source_snapshot"]["source_id"],"runtime_id":preview["source_snapshot"]["runtime_id"],"full_stack":False,"docker_build_verified":False},ensure_ascii=False),flush=True)
             print(json.dumps({"ok":True,"real_target":"Platform test management","shared_session":True,
                 "master_clicked_testcases":True,"cli_same_revision":True,"UI_clicked_defects":True,
                 "page_errors":errors,"vision_called":False},ensure_ascii=False))

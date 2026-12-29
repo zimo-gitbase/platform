@@ -1,5 +1,18 @@
 <template>
   <el-dialog v-model="visible" title="被测产品 · 真实浏览器" fullscreen destroy-on-close>
+    <details class="bw-source" open>
+      <summary>从源码启动前端预览</summary>
+      <div class="bw-top">
+        <el-select v-model="sourceType" style="width:145px"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
+        <el-input v-model="sourceAddress" placeholder="源码目录（服务端可访问）或 GitHub URL" data-testid="source-preview-address"/>
+        <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" style="max-width:220px"/>
+        <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" style="max-width:140px"/>
+        <el-checkbox v-model="allowBuild">授权隔离 Docker 构建</el-checkbox>
+        <el-button :loading="sourceBusy" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
+        <el-button v-if="runtimeId" :disabled="sourceBusy" @click="stopSource">停止源码预览</el-button>
+      </div>
+      <small>静态项目可直接运行；未构建 npm 项目需要服务端启用隔离 Docker 构建。需要独立后端的全栈项目仍需完整运行环境。绝不在平台宿主机运行未授权构建脚本。</small>
+    </details>
     <div class="bw-top">
       <el-input v-model="url" placeholder="输入已经启动的被测产品 URL" data-testid="browser-url" @keyup.enter="open" />
       <el-button type="primary" :loading="busy" data-testid="browser-open" @click="open">打开浏览器</el-button>
@@ -72,6 +85,7 @@ const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue'
 const url=ref(''), selected=ref(''), sessions=ref<any[]>([]),state=ref<any>(null),busy=ref(false),error=ref(''),allowWrites=ref(false),vision=ref('')
 const values=reactive<Record<string,string>>({})
 const modulePreview=ref<any>(null)
+const sourceType=ref<'local'|'github'>('local'),sourceAddress=ref(''),sourceSubpath=ref(''),sourceBranch=ref(''),allowBuild=ref(false),sourceBusy=ref(false),runtimeId=ref(''),runtimeUrl=ref('')
 const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
 let timer:number|undefined, epoch=0
 const clearValues=()=>{for(const k of Object.keys(values))delete values[k]}
@@ -81,8 +95,22 @@ async function attach(){const id=selected.value;const n=++epoch;state.value=null
 async function open(){if(busy.value||!url.value.trim())return
   if(allowWrites.value){try{await ElMessageBox.confirm('确认这是允许写入和恢复测试数据的隔离环境？','授权写请求',{type:'warning'})}catch{return}}
   busy.value=true;error.value='';const n=++epoch
-  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value});if(n!==epoch)return;selected.value=r.state.session_id;setState(r.state);vision.value='';allowWrites.value=false;await list()}
+  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value,runtime_id:url.value.trim()===runtimeUrl.value?runtimeId.value:undefined});if(n!==epoch)return;selected.value=r.state.session_id;setState(r.state);vision.value='';allowWrites.value=false;await list()}
   catch(e:any){error.value=e.message}finally{busy.value=false}}
+async function launchSource(){
+  if(sourceBusy.value||!sourceAddress.value.trim())return
+  sourceBusy.value=true;error.value=''
+  try{
+    const r=await api.sourcePreview(props.projectId,'',{source_type:sourceType.value,source_address:sourceAddress.value.trim(),subpath:sourceSubpath.value,branch:sourceBranch.value,allow_build:allowBuild.value})
+    runtimeId.value=r.runtime_id;runtimeUrl.value=r.url;url.value=r.url;allowBuild.value=false;allowWrites.value=false
+    await open()
+  }catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
+}
+async function stopSource(){
+  if(!runtimeId.value||sourceBusy.value)return;sourceBusy.value=true
+  try{await api.sourcePreview(props.projectId,'/'+runtimeId.value+'/close');runtimeId.value='';runtimeUrl.value=''}
+  catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
+}
 async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
   busy.value=true;error.value='';vision.value=''
   try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch)setState(r.state)}
@@ -113,11 +141,11 @@ watch(visible, async(v)=>{stop();if(!v)return;await list();if(!visible.value)ret
   if(selected.value)await attach();timer=window.setInterval(async()=>{if(!visible.value||busy.value||!selected.value)return
     const id=selected.value,n=epoch;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch&&!busy.value)setState(r.state)}catch{}},2500)
 })
-watch(()=>props.projectId,()=>{stop();selected.value='';state.value=null;clearValues()})
+watch(()=>props.projectId,()=>{stop();selected.value='';state.value=null;runtimeId.value='';runtimeUrl.value='';clearValues()})
 onBeforeUnmount(stop)
 </script>
 <style scoped>
-.bw-top,.bw-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bw-source{padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:14px}.bw-source summary{cursor:pointer;margin-bottom:8px}.bw-top,.bw-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .bw-top .el-input{flex:1;min-width:240px}.bw-top .el-select{width:320px}
 .bw-note{color:var(--ink-2);font-size:13px}.bw-bar span{font-size:12px;overflow-wrap:anywhere}
 .bw-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(290px,1fr);gap:14px}

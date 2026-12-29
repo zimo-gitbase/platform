@@ -11,6 +11,14 @@ _HIGH_RISK_CMD_PATTERNS = re.compile(
 )
 
 HIGH_RISK_TOOLS = {
+    "browser_modules_capture": {
+        "impact": "保存本次真实观察的共享业务模块目录，不归档或删除已有需求。",
+        "consequence_if_denied": "仅保留模块候选预览。",
+    },
+    "source_preview_open": {
+        "impact": "读取已授权源码并启动隔离的前端预览；明确允许构建时可能执行仓库构建脚本并下载依赖。",
+        "consequence_if_denied": "不会拉取或运行目标源码。",
+    },
     "browser_visual": {
         "impact": "将当前浏览器真实截图发送至平台配置的视觉模型服务，截图可能包含业务数据。",
         "consequence_if_denied": "仅保留浏览器结构化快照，不调用外部视觉模型。",

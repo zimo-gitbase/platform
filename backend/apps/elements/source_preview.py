@@ -1,0 +1,152 @@
+"""Launch a loopback preview from an authorized repository or local project.
+
+Only static/front-end artifacts are transferred to Runner. Arbitrary source build
+scripts never run on the backend host; an explicitly enabled Docker build is the
+only automatic build path. Full-stack targets require a separate runtime recipe.
+"""
+from __future__ import annotations
+import base64, hashlib, json, os, pathlib, shutil, subprocess, tempfile
+import requests
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+from apps.core.api import current_operator,can_write_project,parse_body
+from apps.projects.models import Project
+from apps.requirements_mgmt.models import ProjectCodeSource
+from apps.requirements_mgmt.repo_sources import (materialize_source,validate_local_path,
+    validate_and_sanitize_github_url,validate_branch,validate_subpath)
+from .browser_sessions import _runner_base
+
+_EXT={"html","js","mjs","css","json","svg","png","jpg","jpeg","gif","webp","ico","woff","woff2","ttf","wasm","txt"}
+_MAX=16*1024*1024
+
+def local_allowed(path):
+    roots=[pathlib.Path(x).expanduser().resolve() for x in os.environ.get("PLATFORM_PREVIEW_ROOTS","").split(os.pathsep) if x]
+    return any(path.is_relative_to(root) for root in roots)
+
+def _source(project,data):
+    if data.get("source_id"):
+        source=ProjectCodeSource.objects.filter(project=project,pk=data["source_id"],enabled=True).first()
+        if not source:raise ValueError("仓库源不存在或未启用")
+    else:
+        typ=data.get("source_type")
+        address=str(data.get("source_address") or "").strip()
+        sub,err=validate_subpath(str(data.get("subpath") or ""))
+        if err:raise ValueError(err)
+        if typ=="local":
+            root,err=validate_local_path(address,sub)
+            if err:raise ValueError(err)
+            if not local_allowed(root):raise ValueError("本地项目不在 PLATFORM_PREVIEW_ROOTS 所授权的目录内")
+            source,_=ProjectCodeSource.objects.get_or_create(project=project,source_type="local",
+                local_path=address,subpath=sub,role="frontend",defaults={"name":"浏览器预览源码"})
+        elif typ=="github":
+            url,err=validate_and_sanitize_github_url(address)
+            if err:raise ValueError(err)
+            branch,err=validate_branch(str(data.get("branch") or ""))
+            if err:raise ValueError(err)
+            source,_=ProjectCodeSource.objects.get_or_create(project=project,source_type="github",
+                repo_url=url,branch=branch,subpath=sub,role="frontend",defaults={"name":"浏览器预览源码"})
+        else:raise ValueError("选择本地目录或 GitHub 仓库")
+    if source.source_type=="local":
+        root,err=validate_local_path(source.local_path,source.subpath)
+        if err or not local_allowed(root):raise ValueError("本地项目目录未授权或不可访问")
+    root,meta=materialize_source(source)
+    if root is None:raise ValueError("源码无法读取: "+str(meta.get("error",""))[:180])
+    return root,source,meta
+
+def _static(root):
+    for candidate in (root/"dist",root/"build",root/"frontend"/"dist",root/"frontend"/"build"):
+        if candidate.is_dir() and not candidate.is_symlink() and candidate.resolve().is_relative_to(root.resolve()) and (candidate/"index.html").is_file():
+            return candidate
+    if (root/"index.html").is_file() and not (root/"package.json").exists():
+        return root
+    return None
+
+def _manifest(folder):
+    return (folder/"package.json").is_file() and (folder/"package-lock.json").is_file()
+
+def _copy_for_build(root,dest):
+    total=0
+    for fp in root.rglob("*"):
+        rel=fp.relative_to(root)
+        if any(part.startswith(".") or part in ("node_modules","dist","build","__pycache__") for part in rel.parts):continue
+        if fp.is_symlink() or not fp.is_file():continue
+        if not fp.resolve().is_relative_to(root.resolve()):continue
+        total+=fp.stat().st_size
+        if total>100*1024*1024:raise ValueError("构建源码超过100MiB预算")
+        target=dest/rel;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(fp,target)
+def _build(root,temp,allow):
+    if not allow:raise ValueError("需要明确授权隔离 npm 构建（项目代码会执行，可能下载依赖）")
+    if os.environ.get("PLATFORM_ENABLE_SOURCE_BUILD")!="1" or not shutil.which("docker"):
+        raise ValueError("未配置隔离 Docker 源码构建；不会在平台宿主机执行项目脚本。可使用已构建 dist 或已启动的运行地址")
+    folders=[f for f in (root,root/"frontend") if _manifest(f)]
+    if len(folders)!=1:raise ValueError("无法唯一识别 npm 前端，请明确指定含 package-lock.json 的前端子目录")
+    work=pathlib.Path(temp)/"work";work.mkdir();_copy_for_build(folders[0],work)
+    config=json.loads((work/"package.json").read_text())
+    if not isinstance(config.get("scripts",{}),dict) or not config["scripts"].get("build"):
+        raise ValueError("没有明确 npm build 脚本")
+    name="platform-preview-"+hashlib.sha256(str(work).encode()).hexdigest()[:16]
+    command=["docker","run","--rm","--name",name,"--cap-drop","ALL","--security-opt","no-new-privileges","--pids-limit","128",
+        "--user",f"{os.getuid()}:{os.getgid()}","--read-only","--tmpfs","/tmp:rw,nosuid,nodev,size=512m","-e","HOME=/tmp",
+        "--memory","2g","--cpus","1","-v",f"{work}:/work","-w","/work","node:22-bookworm-slim","sh","-c","npm ci --ignore-scripts --no-audit --no-fund && npm run build"]
+    try:
+        result=subprocess.run(command,capture_output=True,text=True,timeout=240)
+        if result.returncode:raise ValueError("隔离构建失败；检查项目锁文件和构建配置")
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker","rm","-f",name],capture_output=True,timeout=15)
+        raise ValueError("隔离构建超时")
+    static=_static(work)
+    if not static:raise ValueError("构建未产生可识别的 dist/build index.html")
+    return static
+
+def _files(root):
+    files=[];total=0
+    for fp in sorted(root.rglob("*")):
+        rel=fp.relative_to(root)
+        if any(part.startswith(".") for part in rel.parts) or fp.is_symlink() or not fp.is_file() or not fp.resolve().is_relative_to(root.resolve()):continue
+        if fp.suffix.lower().lstrip(".") not in _EXT:continue
+        # Do not publish local .env/hidden files, lock files, source maps, databases or secrets.
+        if fp.name in ("package.json","package-lock.json","tsconfig.json"):continue
+        total+=fp.stat().st_size
+        if total>_MAX or len(files)>=1500:raise ValueError("前端静态产物超过16MiB/1500文件的预览预算")
+        files.append({"path":rel.as_posix(),"base64":base64.b64encode(fp.read_bytes()).decode("ascii")})
+    if not any(f["path"]=="index.html" for f in files):raise ValueError("没有可用 index.html")
+    return files
+
+def _request(path,data):
+    token=os.environ.get("EXECUTOR_TS_TOKEN","")
+    try:
+        r=requests.post(_runner_base()+path,json=data,headers={"Authorization":"Bearer "+token} if token else {},timeout=(5,45),allow_redirects=False)
+        return r.json(),r.status_code
+    except (requests.RequestException,ValueError):return {"ok":False,"error":"Runner 预览服务不可用"},502
+
+def source_preview_command(project_id,operator_id,command="open",runtime_id="",payload=None):
+    from django.contrib.auth import get_user_model
+    user=get_user_model().objects.filter(pk=operator_id).first()
+    project=Project.objects.filter(pk=project_id).first()
+    if not user or not project or not can_write_project(user,project):return {"ok":False,"error":"无项目操作权限"},403
+    payload=payload if isinstance(payload,dict) else {};owner=f"p{project_id}:u{user.pk}"
+    try:
+        if command=="list":result,status=_request("/runtime-previews/list",{"owner":owner})
+        elif command=="close" and len(runtime_id)==36 and all(c in "0123456789abcdef-" for c in runtime_id):result,status=_request(f"/runtime-previews/{runtime_id}/close",{"owner":owner})
+        elif command=="open":
+            root,source,meta=_source(project,payload)
+            with tempfile.TemporaryDirectory(prefix="platform-source-preview-") as temp:
+                static=_static(root)
+                mode="existing_static"
+                if static is None:
+                    static=_build(root,temp,payload.get("allow_build") is True);mode="isolated_npm_build"
+                result,status=_request("/runtime-previews",{"owner":owner,"files":_files(static),
+                    "source_id":source.pk,"commit":meta.get("commit_sha") or ""})
+                if result.get("ok"):
+                    result.update(source_id=source.pk,commit=meta.get("commit_sha") or "",launch_mode=mode,
+                        backend_connected=False,note="已启动独立静态前端。需独立后端/API的产品应配置完整测试环境；不把静态预览等同全栈启动。")
+        else:raise ValueError("未知预览命令")
+        return result,status
+    except (ValueError,TypeError,OSError,subprocess.SubprocessError) as exc:
+        return {"ok":False,"error":str(exc)[:240]},400
+
+@csrf_exempt
+def source_preview_view(request,project_id,command="open",runtime_id=""):
+    if request.method!="POST":return JsonResponse({"ok":False,"error":"仅支持POST"},status=405)
+    result,status=source_preview_command(project_id,current_operator(request).pk,command,runtime_id,parse_body(request))
+    return JsonResponse(result,status=status)

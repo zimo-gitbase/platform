@@ -71,6 +71,12 @@ def browser_command(project_id, operator_id, command, *, session_id="", payload=
         if type(payload.get("allow_writes", False)) is not bool:
             return _err("allow_writes 需要布尔值")
         data.update(url=url, allow_writes=payload.get("allow_writes", False))
+        if payload.get("runtime_id"):
+            from apps.elements.source_preview import source_preview_command
+            listing, status=source_preview_command(project_id,operator_id,"list")
+            matching=next((p for p in listing.get("previews",[]) if p.get("runtime_id")==payload["runtime_id"] and p.get("url")==url),None)
+            if status!=200 or not matching:return _err("预览会话不属于此项目或已关闭",403)
+            data["source_snapshot"]={k:matching.get(k) for k in ("runtime_id","source_id","commit")}
         path = "/browser-sessions"
     elif command == "list":
         path = "/browser-sessions/list"
@@ -103,6 +109,16 @@ def browser_command(project_id, operator_id, command, *, session_id="", payload=
 
 def master_browser_command(project_id, operator_id, name, args):
     """Explicit tool command; do not send screenshot base64 or input values to model history."""
+    if name in ("browser_modules_preview","browser_modules_capture"):
+        result,status=browser_command(project_id,operator_id,"latest",session_id=args.get("session_id",""))
+        if status!=200:return result
+        from apps.projects.module_catalog import page_candidates,save_candidates,serialize
+        state=result["state"];candidates=page_candidates(state)
+        if name=="browser_modules_preview":return {"ok":True,"revision":state["revision"],"candidates":candidates}
+        if args.get("revision")!=state["revision"]:return {"ok":False,"error":"快照已更新，请重新预览"}
+        project=Project.objects.get(pk=project_id)
+        try:return {"ok":True,"modules":[serialize(n) for n in save_candidates(project,candidates)]}
+        except ValueError as exc:return {"ok":False,"error":str(exc)}
     mapping = {"browser_open":"open", "browser_list":"list", "browser_latest":"latest",
                "browser_action":"action","browser_close":"close","run_autonomous_browser":"open"}
     if name == "browser_visual":

@@ -15,9 +15,10 @@ def browser_group():
 @browser_group.command("open")
 @click.argument("url")
 @click.option("--allow-writes",is_flag=True,help="仅供授权隔离测试环境：允许写请求")
+@click.option("--runtime-id",default=None,help="使用项目源码预览的稳定引用")
 @click.pass_context
-def open_session(ctx,url,allow_writes):
-    return _api(ctx,data={"url":url,"allow_writes":allow_writes})
+def open_session(ctx,url,allow_writes,runtime_id):
+    return _api(ctx,data={"url":url,"allow_writes":allow_writes,"runtime_id":runtime_id})
 
 @browser_group.command("list")
 @click.pass_context
@@ -66,3 +67,26 @@ def visual(ctx,session_id,revision,question,consent):
 @click.pass_context
 def close_session(ctx,session_id):
     return _api(ctx,f"/{session_id}/close")
+
+
+@browser_group.command("source-open")
+@click.argument("source_type",type=click.Choice(["local","github"]))
+@click.argument("source_address")
+@click.option("--subpath",default="")
+@click.option("--branch",default="")
+@click.option("--allow-build",is_flag=True,help="明确授权隔离 Docker 构建及依赖下载")
+@click.pass_context
+def source_open(ctx,source_type,source_address,subpath,branch,allow_build):
+    return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/source-previews",
+        data={"source_type":source_type,"source_address":source_address,"subpath":subpath,"branch":branch,"allow_build":allow_build}))
+
+@browser_group.command("source-list")
+@click.pass_context
+def source_list(ctx):
+    return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/source-previews/list",data={}))
+
+@browser_group.command("source-close")
+@click.argument("runtime_id")
+@click.pass_context
+def source_close(ctx,runtime_id):
+    return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/source-previews/{runtime_id}/close",data={}))

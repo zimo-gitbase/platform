@@ -10,7 +10,7 @@ type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
   latest: Json; controls: Map<string, ElementHandle>; blocked: Json[]; traffic: Json[];
-  events: Json[]; sequence: number; closed: boolean; root?: Json; blockedTotal:number;
+  events: Json[]; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number;
 };
 const sessions = new Map<string, Session>();
 const MAX_SESSIONS = 6;
@@ -91,7 +91,7 @@ async function snapshot(s:Session):Promise<Json>{
   const observation={page_key:pageKey,url,title,headings:semantic.headings,breadcrumbs:semantic.breadcrumbs,
     active:semantic.active,dialog:semantic.dialogs.length>0,revision:s.rev};
   if(!s.root)s.root=observation;
-  s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,
+  s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,source_snapshot:s.sourceSnapshot,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
     screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex'),captured_at:new Date().toISOString(),allow_writes:s.allowWrites,
     blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60)};
@@ -107,7 +107,7 @@ async function open(body:Json){
     const context=await browser.newContext({viewport,acceptDownloads:false,serviceWorkers:'block'});
     const page=await context.newPage();
     s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,browser,context,page,
-      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],sequence:0,closed:false,blockedTotal:0};
+      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],sequence:0,closed:false,blockedTotal:0,sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
     const active=s;
     await context.context.route('**/*',async route=>{
       const req=route.request();let allowed=false;

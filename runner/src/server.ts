@@ -12,6 +12,7 @@ import * as crypto from 'crypto';
 import { spawn, spawnSync, ChildProcess } from 'child_process';
 import { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE, deviceForPlatform, renderProject } from './devices';
 import { handleBrowserSession } from './browser_sessions';
+import { handleRuntimePreview } from './runtime_preview';
 import { getPinnedPlaywrightVersion, getPlaywrightChromiumUseOptions } from './browser';
 
 const RUNNER_ROOT = path.resolve(__dirname, '..');
@@ -673,6 +674,10 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (parts[0] === 'runtime-previews') {
+    void handleRuntimePreview(req,res,parts,!!TOKEN);
+    return;
+  }
   if (parts[0] === 'browser-sessions') {
     void handleBrowserSession(req,res,parts,!!TOKEN);
     return;

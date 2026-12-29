@@ -129,6 +129,12 @@ def page_candidates(state):
         add(after,parent,label,"pending" if pending else "page",event)
     if not candidates and state.get("page_observation"):
         add(state["page_observation"],kind="pending")
+    for c in candidates.values():
+        if isinstance(state.get("source_snapshot"),dict):
+            c["evidence"]["source_snapshot"]=state["source_snapshot"]
+        event=c["evidence"].get("transition") or {}
+        if event.get("sequence") is not None:
+            c["evidence"]["network_context"]=[q for q in state.get("traffic",[]) if q.get("action_sequence")==event["sequence"]][:20]
     return list(candidates.values())
 
 @transaction.atomic
