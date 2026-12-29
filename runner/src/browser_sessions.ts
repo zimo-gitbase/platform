@@ -5,7 +5,7 @@ import type { ElementHandle, Page } from '@playwright/test';
 import { browserManager, type ManagedBrowser, type ManagedContext } from './browser';
 
 type Json = Record<string, any>;
-type Control = { id: string; tag: string; label: string; role: string; type: string; href: string; disabled: boolean; region: string; nav_scope: string; group_key: string; inferred_nav_group?: string; nav_state_basis?: string; auto_safe: boolean; selected: boolean; box: {x:number;y:number;width:number;height:number}|null };
+type Control = { id: string; tag: string; label: string; role: string; type: string; href: string; disabled: boolean; region: string; nav_scope: string; group_key: string; element_key: string; panel_scope?: string; panel_tab_group?: string; inferred_nav_group?: string; nav_state_basis?: string; auto_safe: boolean; selected: boolean; box: {x:number;y:number;width:number;height:number}|null };
 type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
@@ -108,7 +108,7 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
         
         return {tag:el.tagName.toLowerCase(),label:String(label).trim().replace(/\s+/g,' ').slice(0,100),
           role,type:el.getAttribute('type')||'',href,disabled:Boolean(input.disabled)||el.getAttribute('aria-disabled')==='true',
-          region:nav ? (nav.getAttribute('role')||nav.tagName.toLowerCase()) : '',nav_scope:navScope,group_key:groupPath(group),auto_safe:autoSafe,selected,
+          region:nav ? (nav.getAttribute('role')||nav.tagName.toLowerCase()) : '',nav_scope:navScope,group_key:groupPath(group),element_key:groupPath(el),auto_safe:autoSafe,selected,
           box: r.bottom>=0&&r.right>=0&&r.top<innerHeight&&r.left<innerWidth ? {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}:null};
       }).catch(()=>null);
       if(!row)continue;
@@ -152,6 +152,12 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
     }
     const explicitDialogs=Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe).map(e=>text(e).split('\n')[0]).filter(Boolean).slice(0,5);
     const overlayCandidates:{label:string;basis:string;group_key:string}[]=[];
+    const panelRefs:{key:string;node:Element;label:string}[]=[];
+    for(const e of Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe)){
+      const heading=e.querySelector('h1,h2,h3,[role=heading]');
+      const name=e.getAttribute('aria-label')||(heading?text(heading):'')||text(e).slice(0,80);
+      if(name)panelRefs.push({key:groupPath(e),node:e,label:name});
+    }
     // Recognize non-semantic backdrops conservatively: large positioned surface,
     // elevated stacking, painted backdrop and a distinct panel with controls.
     // This is DOM/layout evidence, not a screenshot-model classification.
@@ -168,13 +174,57 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
       if(pr.width>=r.width*.98&&pr.height>=r.height*.98||pr.width<120||pr.height<70)continue;
       const first=Array.from(panel.children).find(x=>safe(x)&&text(x));
       const name=first?text(first).slice(0,80):'';
-      if(name)overlayCandidates.push({label:name,basis:positioned?'positioned_backdrop_and_distinct_control_panel':'elevated_centered_inline_panel',group_key:groupPath(e)});
+      if(name){
+        overlayCandidates.push({label:name,basis:positioned?'positioned_backdrop_and_distinct_control_panel':'elevated_centered_inline_panel',group_key:groupPath(e)});
+        panelRefs.push({key:groupPath(e),node:panel,label:name});
+      }
       if(overlayCandidates.length>=5)break;
+    }
+    // A functional panel may contain an independently changing group of views.
+    // Only recognize a single unambiguous visible panel; do not infer navigation
+    // from action buttons, inputs, switches, or unrelated repeated cards.
+    const panelGroups:{group_key:string;panel_key:string;selected_label:string;items:{label:string;element_key:string}[];basis:string}[]=[];
+    const panelScopes=panelRefs.map(p=>({key:p.key,element_key:groupPath(p.node),label:p.label}));
+    if(panelRefs.length===1){
+      const panel=panelRefs[0];
+      const parents=new Set(Array.from(panel.node.querySelectorAll('button,[role=tab],[role=button]')).filter(safe).map(e=>e.parentElement).filter(Boolean));
+      for(const parent of parents){
+        if(!parent)continue;
+        const siblings=Array.from(parent.children).filter(e=>e.matches('button,[role=tab],[role=button]')&&safe(e));
+        if(siblings.length<2||siblings.length>10||siblings.some(e=>e.getAttribute('aria-disabled')==='true'||(e as HTMLButtonElement).disabled||e.getAttribute('type')==='submit'||e.closest('form')))continue;
+        const labels=siblings.map(label);if(labels.some(l=>!l)||new Set(labels).size!==labels.length)continue;
+        let index=-1,basis='';
+        if(parent.getAttribute('role')==='tablist'&&siblings.every(e=>e.getAttribute('role')==='tab')){
+          const selected=siblings.map(e=>e.getAttribute('aria-selected')==='true');
+          if(selected.filter(Boolean).length===1&&siblings.every(e=>e.hasAttribute('aria-controls'))){index=selected.indexOf(true);basis='explicit_panel_tablist';}
+        }else if(siblings.length>=3&&siblings.every(e=>!e.hasAttribute('aria-selected')&&!e.hasAttribute('aria-current'))){
+          const classes=siblings.map(e=>Array.from(e.classList).sort());
+          const common=classes[0].filter(c=>classes.every(cs=>cs.includes(c)));if(!common.length)continue;
+          const styles=siblings.map(e=>{const st=getComputedStyle(e);return [st.backgroundColor,st.backgroundImage,st.borderColor,st.borderWidth,st.color,st.fontWeight,st.boxShadow].join('|')});
+          const signatures=classes.map((cs,i)=>JSON.stringify([cs,styles[i]]));
+          const counts=new Map<string,number>();for(const sig of signatures)counts.set(sig,(counts.get(sig)||0)+1);
+          const majority=[...counts].find(([,n])=>n===siblings.length-1);
+          if(majority&&counts.size===2){
+            const selected=signatures.findIndex(sig=>sig!==majority[0]),base=signatures.findIndex(sig=>sig===majority[0]);
+            // Require both a class-membership and visual-style difference.
+            if(classes[selected].join(' ')!==classes[base].join(' ')&&styles[selected]!==styles[base]){
+              // Navigation-like groups are aligned horizontally or vertically and
+              // their controls have similar heights/widths; exclude card grids.
+              const boxes=siblings.map(e=>e.getBoundingClientRect());
+              const horizontal=boxes.every(b=>Math.abs(b.y-boxes[0].y)<12);
+              const vertical=boxes.every(b=>Math.abs(b.x-boxes[0].x)<12);
+              if(horizontal||vertical){index=selected;basis='repeated_panel_sibling_state';}
+            }
+          }
+        }
+        if(index>=0)panelGroups.push({group_key:groupPath(parent),panel_key:panel.key,selected_label:labels[index],
+          items:siblings.map((e,i)=>({label:labels[i],element_key:groupPath(e)})),basis});
+      }
     }
     return {headings:Array.from(document.querySelectorAll('h1,h2,h3,[role=heading]')).filter(safe).map(text).filter(Boolean).slice(0,24),
       primary_headings:Array.from(document.querySelectorAll('h1,[role=heading][aria-level="1"]')).filter(safe).map(text).filter(Boolean).slice(0,3),
       breadcrumbs:Array.from(document.querySelectorAll('[aria-label*=breadcrumb i],.el-breadcrumb,[role=navigation][aria-label*=path i]')).filter(safe).map(text).filter(Boolean).slice(0,8),
-      dialogs:explicitDialogs,overlay_candidates:overlayCandidates,nav_groups:navGroups,
+      dialogs:explicitDialogs,overlay_candidates:overlayCandidates,nav_groups:navGroups,panel_groups:panelGroups,panel_scopes:panelScopes,
       active:Array.from(document.querySelectorAll('[aria-current=page],[role=tab][aria-selected=true]')).filter(safe).map(text).filter(Boolean).slice(0,10)};
   });
   for(const c of rows){
@@ -182,6 +232,15 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
     if(matches.length===1&&c.nav_scope==='global'&&!c.href){
       const group=matches[0];c.inferred_nav_group=group.group_key;c.nav_state_basis=group.basis;
       c.selected=group.selected_label===c.label;c.auto_safe=!c.selected;
+    }
+  }
+  for(const c of rows){
+    const scope=semantic.panel_scopes.find(p=>c.element_key===p.element_key||c.element_key.startsWith(p.element_key+'/'));
+    if(scope)c.panel_scope=scope.key;
+    const groups=semantic.panel_groups.filter(g=>g.panel_key===c.panel_scope&&g.items.some(i=>i.element_key===c.element_key));
+    if(groups.length===1){
+      const g=groups[0];c.panel_tab_group=g.group_key;c.selected=g.selected_label===c.label;
+      c.auto_safe=!c.selected;c.nav_state_basis=g.basis;
     }
   }
   const dialog=semantic.dialogs.length>0||semantic.overlay_candidates.length>0;
@@ -195,14 +254,22 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
   const normalizedActive=semantic.active.map(t=>t.replace(/\s*[（(]\d+[）)]$/,'').trim());
   const primary=semantic.primary_headings.length?semantic.primary_headings:[title];
   // Lower-level content headings frequently change after sorting, filtering or editing.
-  const identity:any[]=[identityUrl,primary,semantic.breadcrumbs,normalizedActive,dialog];
+  const panelActive=semantic.panel_groups.length===1?semantic.panel_groups[0].selected_label:'';
+  const baseActive=panelActive?normalizedActive.filter(t=>t!==panelActive):normalizedActive;
+  const identity:any[]=[identityUrl,primary,semantic.breadcrumbs,baseActive,dialog];
   if(navSelection.length||semantic.overlay_candidates.length)identity.push(navSelection.map(g=>[g.group_key,g.label]),semantic.overlay_candidates.map(d=>[d.group_key,d.label]));
-  const pageKey=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,24);
+  const panelBaseKey=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,24);
+  const panelSelection=semantic.panel_groups.map(g=>({group_key:g.group_key,label:g.selected_label,basis:g.basis,panel_scope:g.panel_key}));
+  const panelScope=semantic.panel_scopes.length===1?semantic.panel_scopes[0].key:undefined;
+  // Multiple groups may represent filters or independent components, not a view hierarchy.
+  const nestedSelection=panelSelection.length===1&&!!panelScope&&dialog;
+  const panelContentSignature=nestedSelection?crypto.createHash('sha256').update(JSON.stringify(rows.filter(c=>c.panel_scope===panelScope&&!c.panel_tab_group).map(c=>[c.tag,c.type,c.label,c.role]))).digest('hex').slice(0,24):undefined;
+  const pageKey=nestedSelection?crypto.createHash('sha256').update(JSON.stringify([panelBaseKey,panelSelection.map(g=>[g.group_key,g.label])])).digest('hex').slice(0,24):panelBaseKey;
   // Exact v1 observation hash enables an existing module to retain its database ID.
   // Do not guess old identities across differing content or origins.
   const legacyPageKey=crypto.createHash('sha256').update(JSON.stringify([url,semantic.headings,semantic.breadcrumbs,normalizedActive])).digest('hex').slice(0,24);
-  const observation={page_key:pageKey,legacy_page_key:!navSelection.length&&!semantic.overlay_candidates.length?legacyPageKey:undefined,url,title,headings:semantic.headings,primary_headings:semantic.primary_headings,breadcrumbs:semantic.breadcrumbs,
-    active:semantic.active,nav_selection:navSelection,content_signature:contentSignature,dialog,dialog_label:semantic.overlay_candidates[0]?.label||semantic.dialogs[0]||'',dialog_evidence:semantic.overlay_candidates,render_settled:renderSettled,revision:s.rev,screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex')};
+  const observation={page_key:pageKey,legacy_page_key:!nestedSelection&&!navSelection.length&&!semantic.overlay_candidates.length?legacyPageKey:undefined,url,title,headings:semantic.headings,primary_headings:semantic.primary_headings,breadcrumbs:semantic.breadcrumbs,
+    active:semantic.active,nav_selection:navSelection,content_signature:contentSignature,panel_key:nestedSelection?panelBaseKey:undefined,panel_selection:nestedSelection?panelSelection:[],panel_content_signature:panelContentSignature,dialog,dialog_label:semantic.overlay_candidates[0]?.label||semantic.dialogs[0]||'',dialog_evidence:semantic.overlay_candidates,render_settled:renderSettled,revision:s.rev,screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex')};
   if(!s.root)s.root=observation;
   s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,source_snapshot:s.sourceSnapshot,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
@@ -255,29 +322,34 @@ async function act(s:Session,body:Json){
   check(!s.busy,409,'session busy');
   if(action!=='snapshot')check(Number.isInteger(body.revision)&&body.revision===s.rev,409,'stale snapshot; refresh first');
   const automatic=action==='discover';
-  const discoveryKey=(c:Control)=> c.href ? 'link:'+c.href : c.inferred_nav_group?'nav:'+s.latest.url+':'+c.inferred_nav_group+':'+c.label:'tab:'+s.latest.url+':'+c.group_key+':'+c.label;
+  const discoveryKey=(c:Control)=> c.panel_tab_group?'panel:'+s.latest.page_observation?.panel_key+':'+c.panel_tab_group+':'+c.label:c.href ? 'link:'+c.href : c.inferred_nav_group?'nav:'+s.latest.url+':'+c.inferred_nav_group+':'+c.label:'tab:'+s.latest.url+':'+c.group_key+':'+c.label;
   if(automatic){
     check(!s.allowWrites,403,'discovery requires read-only session');
-    check(!s.latest.page_observation?.dialog,409,'close dialog manually before discovery');
+    const activePanel=s.latest.page_observation?.dialog;
+    if(activePanel&&!s.latest.page_observation?.panel_key)return {ok:true,state:s.latest,
+      discovery:{status:'panel_requires_review',attempted:s.explored.size,complete:false,reason:'No unambiguous internal navigation group; do not click arbitrary panel controls.'}};
     if(s.latest.page_observation?.render_settled===false)return {ok:true,state:s.latest,
       discovery:{status:'render_unsettled',attempted:s.explored.size,complete:false,reason:'Refresh once the page renders; no navigation was assumed.'}};
     if(s.explored.size>=300||s.navigationTruncated)return {ok:true,state:s.latest,
       discovery:{status:'budget_reached',attempted:s.explored.size,complete:false}};
     const unsafe=/\b(log[ -]?out|sign[ -]?out|delete|remove|destroy|reset|checkout|purchase|pay|download|export|submit|unsubscribe|revoke|disable|terminate|shutdown|execute)\b|退出|注销|删除|清空|重置|下载|导出|支付|购买|提交|执行|撤销/i;
     const visited=new Set([s.root?.url,...s.navigationEvents.map(e=>e.to_url)]);
-    const visitedNav=new Set<string>();
+    const visitedNav=new Set<string>();const visitedPanel=new Set<string>();
     for(const obs of [s.root,...s.navigationEvents.map(e=>e.to_page)]){
-      if(!obs||obs.dialog||obs.render_settled===false)continue;
+      if(!obs||obs.render_settled===false)continue;
+      if(obs.dialog){for(const group of obs.panel_selection||[])visitedPanel.add('panel:'+obs.panel_key+':'+group.group_key+':'+group.label);continue;}
       for(const group of obs.nav_selection||[])visitedNav.add('nav:'+obs.url+':'+group.group_key+':'+group.label);
     }
     const choices=(s.latest.controls as Control[]).filter(c=>{
       let decoded=c.href;try{decoded=decodeURIComponent(c.href)}catch{return false}
       if(!c.auto_safe||c.disabled||!c.label||unsafe.test(c.label+' '+decoded)||s.explored.has(discoveryKey(c)))return false;
+      if(activePanel)return !!c.panel_tab_group&&!c.selected&&!!c.box&&!visitedPanel.has(discoveryKey(c));
+      if(c.panel_scope)return false;
       if(c.href)return c.href.startsWith(s.origin+'/')&&!visited.has(c.href);
       return !c.selected&&!!c.box&&(c.role==='tab'||!!c.inferred_nav_group&&!visitedNav.has(discoveryKey(c)));
     }).sort((a,b)=>Number(!!b.box)-Number(!!a.box));
     if(!choices.length)return {ok:true,state:s.latest,discovery:{status:'no_safe_candidate_on_current_page',attempted:s.explored.size,complete:false,
-      reason:'Only bounded rendered links, explicit tabs and inferred global navigation groups are eligible; other pages, unscanned/offscreen controls and unknown interactions require further exploration.'}};
+      reason:'Only bounded rendered links, explicit tabs and evidenced navigation groups are eligible; other pages, unscanned/offscreen controls and unknown interactions require further exploration.'}};
     const selected=choices[0];s.explored.add(discoveryKey(selected));action='click';body={...body,target:selected.id};
   }
   s.busy=true;s.touched=Date.now();const before=s.latest;
@@ -286,7 +358,7 @@ async function act(s:Session,body:Json){
   try{
     if(action==='click'||action==='fill'||action==='press'){
       const h=s.controls.get(String(body.target||''));check(h,400,'target not in current snapshot');
-      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,nav_state_basis:c.nav_state_basis};
+      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};
       check(!c.disabled,400,'control disabled');
       if(action==='click')await h!.click({timeout:5000});
       else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout:5000});}
@@ -295,7 +367,7 @@ async function act(s:Session,body:Json){
       check(Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.x>=0&&body.x<viewport.width&&body.y>=0&&body.y<viewport.height,400,'outside viewport');
       target='pixel';
       const hits=(before.controls as Control[]).filter(c=>c.box&&body.x>=c.box.x&&body.x<c.box.x+c.box.width&&body.y>=c.box.y&&body.y<c.box.y+c.box.height);
-      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,nav_state_basis:c.nav_state_basis};}
+      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};}
       await s.page.mouse.click(body.x,body.y);
     }else if(action==='navigate'){const u=urlFor(body.url,s.origin);target=cleanUrl(u.href,s.origin);await s.page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});}
     else if(action==='back')await s.page.goBack({waitUntil:'domcontentloaded',timeout:10000});

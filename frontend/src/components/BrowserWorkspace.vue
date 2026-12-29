@@ -30,12 +30,13 @@
         <span data-testid="browser-session-id">{{state.session_id}}</span>
         <span>快照 {{state.revision}} · {{state.url}}</span>
         <el-tag v-for="nav in (state.page_observation?.nav_selection||[])" :key="nav.group_key" type="info">导航状态（布局推断）：{{nav.label}}</el-tag>
-        <el-tag v-if="state.page_observation?.dialog" type="warning">面板/弹层待确认：{{state.page_observation?.dialog_label||'未命名'}}</el-tag>
+        <el-tag v-if="state.page_observation?.dialog" type="warning">面板/弹层：{{state.page_observation?.dialog_label||'未命名'}}{{state.page_observation?.panel_key?'（可探索页内导航）':'（待确认）'}}</el-tag>
+        <el-tag v-for="nav in (state.page_observation?.panel_selection||[])" :key="nav.group_key" type="info">面板子视图：{{nav.label}}</el-tag>
         <el-button :disabled="busy" size="small" @click="action('back')">后退</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-refresh" @click="action('snapshot')">重新截图</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
-        <el-button :disabled="busy||state.allow_writes||state.page_observation?.dialog" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
+        <el-button :disabled="busy||state.allow_writes||(state.page_observation?.dialog&&!state.page_observation?.panel_key)" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
         <small v-if="discoveryNote">{{discoveryNote}}</small>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-module-preview" @click="previewModules">捕获页面模块</el-button>
@@ -117,7 +118,7 @@ async function stopSource(){
 }
 async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
   busy.value=true;error.value='';vision.value='';discoveryNote.value=''
-  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=r.discovery.status==='observed'?'已观察一次真实交互（非全站覆盖）':r.discovery.status==='render_unsettled'?'页面尚未稳定，请等待并重新截图。':r.discovery.status==='budget_reached'?'本会话探索达到预算，未证实完整覆盖。':'当前页无未探索的安全链接；仍需检查其他页面和交互。'}}
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=r.discovery.status==='observed'?'已观察一次真实交互（非全站覆盖）':r.discovery.status==='render_unsettled'?'页面尚未稳定，请等待并重新截图。':r.discovery.status==='budget_reached'?'本会话探索达到预算，未证实完整覆盖。':r.discovery.status==='panel_requires_review'?'面板没有可安全探索的导航组，需人工或视觉复核。':'当前页无未探索的安全链接；仍需检查其他页面和交互。'}}
   catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
   finally{busy.value=false}}
 function clickScreen(e:MouseEvent){if(!state.value||busy.value)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect()

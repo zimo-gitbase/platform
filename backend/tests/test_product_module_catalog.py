@@ -89,6 +89,33 @@ class ProductModuleTests(TestCase):
         self.assertEqual(names["Settings"]["kind"],"pending")
         self.assertEqual(names["Preferences"]["kind"],"pending")
         self.assertEqual(names["Preferences"]["parent_key"],names["Inventory"]["stable_key"])
+    def test_distinct_panel_subviews_promote_existing_id_and_preserve_assets(self):
+        root={"page_key":"a"*24,"url":"http://localhost/","primary_headings":["Account"],"dialog":False}
+        def pane(key,label,content):
+            return {"page_key":key*24,"panel_key":"b"*24,"url":root["url"],"dialog":True,"dialog_label":"Workspace",
+                    "panel_selection":[{"group_key":"pane","label":label}],"panel_content_signature":content}
+        x=pane("c","Profile","profile");y=pane("d","Permissions","permissions")
+        opened={"action":"click","status":"performed","from_page":root,"to_page":x,
+                "control":{"label":"Workspace","tag":"button","nav_scope":"content"}}
+        switched={"action":"click","status":"performed","from_page":x,"to_page":y,
+                  "control":{"label":"Permissions","tag":"button","panel_tab_group":"pane"}}
+        before=save_candidates(self.project,page_candidates({"root_observation":root,"navigation_events":[opened]}))
+        pending=next(n for n in before if n.stable_key=="page:"+"b"*24)
+        self.assertEqual(pending.kind,"pending")
+        req=create_requirement(self.project,"Linked requirement","content",user=self.owner,module=pending.path)
+        # Only the actual selected tab plus distinct rendered content counts.
+        unchanged={**y,"panel_content_signature":"profile"}
+        weak=page_candidates({"root_observation":root,"navigation_events":[opened,{**switched,"to_page":unchanged}]})
+        self.assertEqual(next(n for n in weak if n["stable_key"]==pending.stable_key)["kind"],"pending")
+        after=save_candidates(self.project,page_candidates({"root_observation":root,"navigation_events":[opened,switched]}))
+        promoted=next(n for n in after if n.stable_key==pending.stable_key)
+        self.assertEqual(promoted.pk,pending.pk)
+        self.assertEqual(promoted.kind,"page")
+        self.assertEqual(promoted.path,"Account/Workspace")
+        self.assertEqual({n.path for n in after if n.parent_id==promoted.pk},{"Account/Workspace/Profile","Account/Workspace/Permissions"})
+        req.refresh_from_db();self.assertEqual(req.module_node_id,promoted.pk);self.assertEqual(req.module,promoted.path)
+        repeat=save_candidates(self.project,page_candidates({"root_observation":root,"navigation_events":[opened,switched]}))
+        self.assertEqual({n.pk for n in after},{n.pk for n in repeat})
     def test_exact_legacy_observation_preserves_module_id(self):
         old={"page_key":"a"*24,"headings":["Original"],"url":"http://localhost/"}
         first=save_candidates(self.project,page_candidates({"root_observation":old}))[0]

@@ -80,7 +80,7 @@ def rename_module(project,node_id,name):
 def page_candidates(state):
     """Only observed page transitions. Unknown same-page states/dialogs remain pending."""
     candidates={}
-    def add(obs,parent=None,label="",kind="page",cause=None):
+    def add(obs,parent=None,label="",kind="page",cause=None,confirmed_panel=False):
         if not isinstance(obs,dict):return None
         key=obs.get("page_key")
         if not isinstance(key,str) or not _KEY.fullmatch(key):return None
@@ -93,7 +93,7 @@ def page_candidates(state):
         label=" ".join(str(label).replace("/","／").replace("\\","／").split())[:80] or "未命名页面"
         if key in candidates:
             existing=candidates[key]
-            if existing["kind"]=="pending" and kind=="page" and cause and not obs.get("dialog"):
+            if existing["kind"]=="pending" and kind=="page" and cause and (not obs.get("dialog") or confirmed_panel):
                 existing.update(kind="page",parent_key=parent if parent!=key else None,name=label,
                     evidence={"observation":obs,"transition":cause,"assertion_result":"not_checked"})
             if parent and parent!=existing["parent_key"] and parent!=key and parent not in existing["alternate_parents"]:
@@ -102,16 +102,74 @@ def page_candidates(state):
         candidates[key]={"stable_key":key,"parent_key":parent if parent!=key else None,"name":label,
             "kind":kind,"alternate_parents":[],"evidence":{"observation":obs,"transition":cause,"assertion_result":"not_checked"}}
         return key
+    # A named panel is not promoted merely because it opens. Precompute proof
+    # from real, same-panel tab switches whose selected item and content change.
+    events=state.get("navigation_events",state.get("events",[]))
+    panel_proofs={}
+    def valid_key(value):return isinstance(value,str) and bool(_KEY.fullmatch(value))
+    def panel_base(obs):
+        return {**obs,"page_key":obs["panel_key"],"legacy_page_key":None}
+    for event in events:
+        if not isinstance(event,dict) or event.get("status") not in ("performed","blocked_requests") or event.get("action") not in ("click","click_point","press"):
+            continue
+        before,after=event.get("from_page"),event.get("to_page")
+        control=event.get("control") or {}
+        if not isinstance(before,dict) or not isinstance(after,dict):continue
+        key=before.get("panel_key")
+        if not valid_key(key) or key!=after.get("panel_key") or not before.get("dialog") or not after.get("dialog"):continue
+        if before.get("render_settled") is False or after.get("render_settled") is False:continue
+        group=control.get("panel_tab_group")
+        def selection(obs):
+            return next((x.get("label") for x in obs.get("panel_selection",[]) if isinstance(x,dict) and x.get("group_key")==group),None)
+        old,new=selection(before),selection(after)
+        if not group or not old or not new or old==new or new!=control.get("label"):continue
+        if not before.get("panel_content_signature") or not after.get("panel_content_signature") or before["panel_content_signature"]==after["panel_content_signature"]:continue
+        if not valid_key(before.get("page_key")) or not valid_key(after.get("page_key")) or before["page_key"]==after["page_key"]:continue
+        proof=panel_proofs.setdefault(key,{})
+        for obs,name in ((before,old),(after,new)):
+            proof[obs["page_key"]]={"name":name,"event":event,"observation":obs}
+    def add_panel_view(obs,base_key):
+        proof=panel_proofs.get(obs.get("panel_key"),{}).get(obs.get("page_key"))
+        if not proof:return None
+        key=add(proof["observation"],base_key,proof["name"],"page",proof["event"],True)
+        candidates[key]["evidence"]["promotion_basis"]="observed_distinct_panel_subview"
+        return key
     root=state.get("root_observation")
     if isinstance(root,dict):
-        add(root,kind="pending" if root.get("dialog") or root.get("render_settled") is False else "page")
-    for event in state.get("navigation_events",state.get("events",[])):
+        add(panel_base(root) if valid_key(root.get("panel_key")) else root,kind="pending" if root.get("dialog") or root.get("render_settled") is False else "page")
+    for event in events:
         if not isinstance(event,dict) or event.get("status") not in ("performed","blocked_requests") or event.get("action") not in ("click","click_point","press","back","navigate"):
             continue
         before,after=event.get("from_page"),event.get("to_page")
         if not isinstance(before,dict) or not isinstance(after,dict) or before.get("page_key")==after.get("page_key") or after.get("render_settled") is False:
             continue
-        bk=add(before,kind="pending" if before.get("dialog") or before.get("render_settled") is False else "page")
+        before_panel=before.get("panel_key")
+        if valid_key(before_panel) and before.get("dialog"):
+            base_key="page:"+before_panel
+            if base_key not in candidates:add(panel_base(before),kind="pending")
+            tab_key="page:"+before["page_key"]
+            bk=tab_key if tab_key in candidates and candidates[tab_key]["kind"]=="page" else base_key
+        else:
+            bk=add(before,kind="pending" if before.get("dialog") or before.get("render_settled") is False else "page")
+        after_panel=after.get("panel_key")
+        if valid_key(after_panel) and after.get("dialog"):
+            existing=candidates.get("page:"+after_panel)
+            same_panel=before_panel==after_panel
+            # The first actual opening establishes parent; internal tabs never
+            # change the panel's parent, even when reached back from a tab.
+            parent=existing.get("parent_key") if existing else (None if same_panel else bk)
+            confirmed=bool(panel_proofs.get(after_panel) and parent in candidates and candidates[parent]["kind"]=="page")
+            cause=existing["evidence"].get("transition") if existing else event
+            base_key=add(panel_base(after),parent,after.get("dialog_label") or "", "page" if confirmed else "pending",cause,confirmed)
+            if confirmed:
+                candidates[base_key]["evidence"]["promotion_basis"]="observed_distinct_panel_navigation"
+                candidates[base_key]["evidence"]["observed_subviews"]=list(panel_proofs[after_panel])
+                if same_panel:add_panel_view(before,base_key)
+                add_panel_view(after,base_key)
+            continue
+        # A panel close is a return, not a second entry or a new parent relationship.
+        if before.get("dialog") and not after.get("dialog") and "page:"+str(after.get("page_key")) in candidates:
+            continue
         # Back/explicit URL navigation shows a page but not its parent. A new unknown
         # entry is a pending candidate, not fabricated as child of previous page.
         if event["action"] in ("back","navigate"):
@@ -175,6 +233,27 @@ def page_candidates(state):
             c["evidence"]["network_context"]=[q for q in state.get("traffic",[]) if q.get("action_sequence")==event["sequence"]][:20]
     return list(candidates.values())
 
+def _promote_observed_panel(project,node,parent):
+    """Only called on explicit capture with observed distinct subview evidence.
+    Keep the database ID and all linked assets, not a second directory entry."""
+    if not parent or parent.kind!="page" or parent.project_id!=project.pk or parent.pk==node.pk:
+        return
+    if parent.path.startswith(node.path+"/"):raise ValueError("页面层级存在循环")
+    old=node.path
+    new=_path(parent,node.name)
+    descendants=list(ProductModule.objects.select_for_update().filter(project=project,path__startswith=old+"/"))
+    ids={node.pk,*[x.pk for x in descendants]}
+    proposed={node.pk:new,**{x.pk:new+x.path[len(old):] for x in descendants}}
+    if any(len(v)>120 for v in proposed.values()):raise ValueError("子模块路径超过长度限制")
+    if ProductModule.objects.filter(project=project,path__in=proposed.values()).exclude(pk__in=ids).exists():
+        raise ValueError("已确认的功能面板与现有目录重名，需先解决冲突")
+    node.kind="page";node.parent=parent;node.path=new
+    node.save(update_fields=["kind","parent","path","updated_at"])
+    for d in descendants:
+        d.path=proposed[d.pk];d.save(update_fields=["path","updated_at"])
+    for model in _asset_models():
+        for pk,path in proposed.items():model.objects.filter(project=project,module_node_id=pk).update(module=path)
+
 @transaction.atomic
 def save_candidates(project,candidates):
     Project.objects.select_for_update().get(pk=project.pk)
@@ -194,6 +273,9 @@ def save_candidates(project,candidates):
                 saved[key]=old
         if key in saved:
             n=saved[key]
+            parent=saved.get(c.get("parent_key"))
+            if n.kind=="pending" and c.get("kind")=="page" and c.get("evidence",{}).get("promotion_basis") in ("observed_distinct_panel_navigation","observed_distinct_panel_subview"):
+                _promote_observed_panel(project,n,parent)
             # Keep user-managed parent/name and existing asset identity; append current observation.
             evidence={**n.evidence,"latest":c["evidence"],"alternate_parents":c["alternate_parents"]}
             n.evidence=evidence;n.save(update_fields=["evidence","updated_at"])
