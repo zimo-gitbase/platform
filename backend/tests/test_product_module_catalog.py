@@ -65,6 +65,30 @@ class ProductModuleTests(TestCase):
         self.assertEqual(by_name["Project detail"]["parent_key"],by_name["Projects"]["stable_key"])
         self.assertEqual(by_name["Activity"]["parent_key"],by_name["Projects"]["stable_key"])
         self.assertFalse(by_name["Activity"]["evidence"]["observation_limits"]["full_coverage_verified"])
+    def test_inferred_same_url_navigation_requires_changed_content_and_gate_is_not_parent(self):
+        def obs(key,selection,signature,dialog=False,label=""):
+            return {"page_key":key*24,"url":"http://localhost/","primary_headings":["Product"],
+                    "nav_selection":[{"group_key":"navigation","label":selection}],
+                    "content_signature":signature,"dialog":dialog,"dialog_label":label}
+        gate=obs("a","Overview","gate",True,"Connect")
+        first=obs("b","Overview","overview")
+        second=obs("c","Inventory","inventory")
+        unchanged=obs("d","Settings","inventory")
+        modal=obs("e","Inventory","preferences",True,"Preferences")
+        def event(src,dest,label,group=False):
+            control={"tag":"button","label":label,"nav_scope":"global" if group else "content"}
+            if group:control["inferred_nav_group"]="navigation"
+            return {"action":"click","status":"performed","from_page":src,"to_page":dest,"control":control}
+        rows=page_candidates({"root_observation":gate,"navigation_events":[
+            event(gate,first,"Continue"),event(first,second,"Inventory",True),
+            event(second,unchanged,"Settings",True),event(second,modal,"Preferences")]})
+        names={r["name"]:r for r in rows}
+        self.assertEqual(names["Connect"]["kind"],"pending")
+        self.assertIsNone(names["Overview"]["parent_key"])
+        self.assertIsNone(names["Inventory"]["parent_key"])
+        self.assertEqual(names["Settings"]["kind"],"pending")
+        self.assertEqual(names["Preferences"]["kind"],"pending")
+        self.assertEqual(names["Preferences"]["parent_key"],names["Inventory"]["stable_key"])
     def test_exact_legacy_observation_preserves_module_id(self):
         old={"page_key":"a"*24,"headings":["Original"],"url":"http://localhost/"}
         first=save_candidates(self.project,page_candidates({"root_observation":old}))[0]

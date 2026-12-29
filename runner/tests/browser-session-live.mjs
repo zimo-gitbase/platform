@@ -11,6 +11,17 @@ const target=http.createServer((req,res)=>{
   if(req.method==='POST'){writes++;res.end('write');return}
   if(req.url==='/delete'||req.url==='/download'){dangerousReads++;res.end('unsafe read');return}
   res.setHeader('Content-Type','text/html');
+  if(req.url==='/custom-nav'){res.end(`<style>
+    nav button{color:#444;background:#eee;border:1px solid #eee}.entry.selected{background:#126aa0;color:white}
+    #panel{display:none;position:static;z-index:120;justify-content:center;align-items:center;width:95vw;height:65vh;background:#111c}
+    #panel.open{display:flex}.card{width:320px;height:220px;background:white}
+    </style><h1>Workspace</h1><nav><button class="entry selected">Overview</button><button class="entry">Inventory</button><button class="entry">Account</button></nav>
+    <main id="content"><button>Read summary</button></main><section id="panel"><div class="card"><div>Preferences</div><button id="dismiss">Close</button></div></section>
+    <script>const controls=[...document.querySelectorAll("nav button")]; const content=document.querySelector("#content");
+    controls.forEach((button,i)=>button.onclick=()=>{controls.forEach(x=>x.classList.remove("selected"));button.classList.add("selected");
+    content.innerHTML=["<button>Read summary</button>","<button>Open item</button>","<button id='preferences'>Preferences</button>"][i];
+    const prefs=document.querySelector("#preferences");if(prefs)prefs.onclick=()=>document.querySelector("#panel").classList.add("open")});
+    document.querySelector("#dismiss").onclick=()=>document.querySelector("#panel").classList.remove("open");</script>`);return;}
   if(req.url==='/deep'){res.end('<h1>Deep detail</h1><a href="/delete">Delete account</a><a href="/download" download>Download</a><canvas width="120" height="100"></canvas><script>let c=document.querySelector("canvas").getContext("2d");c.fillStyle="red";c.fillRect(10,10,80,80)</script>');return;}
   res.end('<h1>Discovery</h1><nav><button id="other" onclick="document.querySelector(\'h1\').textContent=\'Other\'">Other</button><button id="wanted" onclick="document.querySelector(\'h1\').textContent=\'Child\';document.querySelector(\'main\').innerHTML=\'<a href=&quot;/deep&quot;>Detail</a>\'">Requested child</button></nav><main><button onclick="fetch(\'/write\',{method:\'POST\'}).catch(()=>{})">Write</button></main>');
 });
@@ -43,9 +54,21 @@ try{
   const denied=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action:'navigate',url:'https://example.invalid/'});
   assert.equal(denied[0],422);s=denied[1].state;
   await go('back');assert(s.headings.includes('Discovery')||s.headings.includes('Child'));
+  await go('navigate',{url:url+'/custom-nav'});
+  assert.equal(s.page_observation.nav_selection[0].label,'Overview');
+  const ids=new Set([s.page_observation.page_key]);
+  const first=await go('discover');assert.equal(first.discovery.status,'observed');
+  assert.equal(s.page_observation.nav_selection[0].label,'Inventory');ids.add(s.page_observation.page_key);
+  const second=await go('discover');assert.equal(second.discovery.status,'observed');
+  assert.equal(s.page_observation.nav_selection[0].label,'Account');ids.add(s.page_observation.page_key);
+  assert.equal(ids.size,3);assert.equal(s.url,url+'/custom-nav');
+  assert.equal((await go('discover')).discovery.status,'no_safe_candidate_on_current_page');
+  await go('click',{target:s.controls.find(c=>c.label==='Preferences').id});
+  assert.equal(s.page_observation.dialog,true);assert.equal(s.page_observation.dialog_label,'Preferences');
+  await go('click',{target:s.controls.find(c=>c.label==='Close').id});assert.equal(s.page_observation.dialog,false);
   assert.equal((await request(p+'/close',{owner:'p1:u1'}))[0],200);id=undefined;
   assert.equal((await request(p+'/latest',{owner:'p1:u1'}))[0],404);
-  console.log('PASS: real session click, same-URL child, nested navigation, screenshot, stale action, cross-owner rejection, blocked POST, outside-origin and closure');
+  console.log('PASS: real session click, same-URL child, nested navigation, screenshot, stale action, cross-owner rejection, blocked POST, outside-origin, custom same-URL navigation and inline panel, closure');
 }finally{
   if(id)await request('/browser-sessions/'+id+'/close',{owner:'p1:u1'}).catch(()=>{});
   worker.kill('SIGTERM');target.close();

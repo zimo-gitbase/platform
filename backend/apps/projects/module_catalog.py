@@ -87,7 +87,9 @@ def page_candidates(state):
         key="page:"+key
         headings=obs.get("primary_headings") if "primary_headings" in obs else obs.get("headings")
         headings=headings or []
-        label=label or (headings[0] if headings else obs.get("title")) or "未命名页面"
+        nav=obs.get("nav_selection") or []
+        inferred_label=nav[0].get("label") if len(nav)==1 and isinstance(nav[0],dict) else ""
+        label=label or (obs.get("dialog_label") if obs.get("dialog") else inferred_label) or (headings[0] if headings else obs.get("title")) or "未命名页面"
         label=" ".join(str(label).replace("/","／").replace("\\","／").split())[:80] or "未命名页面"
         if key in candidates:
             existing=candidates[key]
@@ -116,6 +118,16 @@ def page_candidates(state):
             add(after,kind="pending",cause=event)
             continue
         control=event.get("control") or {}
+        prior_selection=before.get("nav_selection") or []
+        new_selection=after.get("nav_selection") or []
+        changed_content=bool(before.get("content_signature") and after.get("content_signature") and
+                             before["content_signature"]!=after["content_signature"])
+        # A required initial gate can be dismissed into an actually rendered selected page.
+        # The gate stays pending, rather than becoming the parent of the entire product.
+        if (isinstance(root,dict) and root.get("dialog") and before.get("page_key")==root.get("page_key") and
+                not after.get("dialog") and changed_content and len(new_selection)==1 and new_selection[0].get("label")):
+            add(after,None,new_selection[0]["label"],"page",event)
+            continue
         root_nav=(control.get("nav_scope")=="global" and
                   (control.get("tag")=="a" or control.get("role") in ("link","menuitem","tab") or control.get("tag")=="button"))
         if "nav_scope" not in control: # compatibility with older Runner snapshots
@@ -129,13 +141,24 @@ def page_candidates(state):
             if prior_control.get("role")=="tab" and prior.get("parent_key") and same_group:
                 parent=prior["parent_key"]
         changed_route=before.get("url")!=after.get("url")
-        changed_semantic=(before.get("primary_headings",before.get("headings"))!=after.get("primary_headings",after.get("headings")) or before.get("title")!=after.get("title") or before.get("breadcrumbs")!=after.get("breadcrumbs") or before.get("active")!=after.get("active"))
+        changed_semantic=(before.get("primary_headings",before.get("headings"))!=after.get("primary_headings",after.get("headings")) or before.get("title")!=after.get("title") or before.get("breadcrumbs")!=after.get("breadcrumbs") or before.get("active")!=after.get("active") or prior_selection!=new_selection)
         # Dialogs and pixel-only/no-semantic transitions are not auto-classified as modules.
         pending=after.get("dialog") or not (changed_route or changed_semantic) or not control
         # Same-URL non-navigation controls can alter content or open a state without a new page.
         # ARIA/landmark navigation is stronger evidence; everything else awaits review.
         if not changed_route and control.get("role") not in ("tab","link","menuitem") and not root_nav:
             pending=True
+        # A custom navigation button is page evidence only when its group's selection
+        # really moves to the clicked control AND visible content changes.
+        inferred_group=control.get("inferred_nav_group")
+        if inferred_group:
+            old_selected=next((g.get("label") for g in prior_selection if g.get("group_key")==inferred_group),None)
+            now_selected=next((g.get("label") for g in new_selection if g.get("group_key")==inferred_group),None)
+            pending=pending or not (root_nav and changed_content and old_selected!=now_selected==control.get("label"))
+        if after.get("dialog"):
+            label=after.get("dialog_label") or control.get("label") or ""
+            add(after,bk,label,"pending",event)
+            continue
         label=control.get("label") if control.get("label") and (root_nav or control.get("role")=="tab") else ""
         if control.get("role")=="tab":
             label=re.sub(r"\s*[（(]\d+[）)]$","",label).strip()

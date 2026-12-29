@@ -29,11 +29,13 @@
         <el-tag :type="state.allow_writes?'warning':'success'">{{state.allow_writes?'允许写请求':'只读网络'}}</el-tag>
         <span data-testid="browser-session-id">{{state.session_id}}</span>
         <span>快照 {{state.revision}} · {{state.url}}</span>
+        <el-tag v-for="nav in (state.page_observation?.nav_selection||[])" :key="nav.group_key" type="info">导航状态（布局推断）：{{nav.label}}</el-tag>
+        <el-tag v-if="state.page_observation?.dialog" type="warning">面板/弹层待确认：{{state.page_observation?.dialog_label||'未命名'}}</el-tag>
         <el-button :disabled="busy" size="small" @click="action('back')">后退</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-refresh" @click="action('snapshot')">重新截图</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
-        <el-button :disabled="busy||state.allow_writes" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
+        <el-button :disabled="busy||state.allow_writes||state.page_observation?.dialog" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
         <small v-if="discoveryNote">{{discoveryNote}}</small>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-module-preview" @click="previewModules">捕获页面模块</el-button>

@@ -5,7 +5,7 @@ import type { ElementHandle, Page } from '@playwright/test';
 import { browserManager, type ManagedBrowser, type ManagedContext } from './browser';
 
 type Json = Record<string, any>;
-type Control = { id: string; tag: string; label: string; role: string; type: string; href: string; disabled: boolean; region: string; nav_scope: string; group_key: string; auto_safe: boolean; selected: boolean; box: {x:number;y:number;width:number;height:number}|null };
+type Control = { id: string; tag: string; label: string; role: string; type: string; href: string; disabled: boolean; region: string; nav_scope: string; group_key: string; inferred_nav_group?: string; nav_state_basis?: string; auto_safe: boolean; selected: boolean; box: {x:number;y:number;width:number;height:number}|null };
 type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
@@ -86,7 +86,7 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
         const el=node as HTMLElement;const r=el.getBoundingClientRect();const st=getComputedStyle(el);
         if(!el.isConnected||r.width<=0||r.height<=0||st.visibility==='hidden'||st.display==='none')return null;
         const input=el as HTMLInputElement;
-        const label=el.getAttribute('aria-label')||input.labels?.[0]?.textContent||el.getAttribute('placeholder')||el.textContent||el.getAttribute('title')||'';
+        const label=el.getAttribute('aria-label')||input.labels?.[0]?.textContent||el.getAttribute('placeholder')||(el.textContent||'').trim()||el.getAttribute('title')||'';
         const href=el.getAttribute('href')||'';
         const nav=el.closest('nav,[role=navigation],header,aside,main,[role=main],[role=tablist],[role=menu],[role=menubar]');
         const role=el.getAttribute('role')||'';
@@ -121,12 +121,72 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
   const semantic=await p.evaluate(()=>{
     const safe=(el:Element)=>!!(el as HTMLElement).getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
     const text=(el:Element)=>(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,120);
+    const groupPath=(node:Element|null)=>{const parts:string[]=[];while(node&&node!==document.body&&parts.length<12){
+      let pos=0;let n=node;while(n.previousElementSibling){pos++;n=n.previousElementSibling}
+      parts.unshift(node.tagName.toLowerCase()+':'+pos);node=node.parentElement;
+    }return parts.join('/');};
+    const navGroups:{group_key:string;landmark_key:string;selected_label:string;items:string[];basis:string}[]=[];
+    const label=(e:Element)=>(e.getAttribute('aria-label')||text(e)||e.getAttribute('title')||'').trim().slice(0,100);
+    // Non-ARIA navigation: derive selection from one repeated sibling group's
+    // class AND computed visual style contrast. No product names, IDs or class tokens.
+    for(const nav of Array.from(document.querySelectorAll('nav,[role=navigation],[role=menubar]')).filter(safe)){
+      if(nav.closest('main,[role=main],article,[role=dialog],dialog'))continue;
+      const parents=new Set(Array.from(nav.querySelectorAll('button,[role=button]')).filter(safe).map(e=>e.parentElement).filter(Boolean));
+      for(const parent of parents){
+        if(!parent)continue;
+        const siblings=Array.from(parent.children).filter(e=>e.matches('button,[role=button]')&&safe(e));
+        if(siblings.length<3||siblings.length>12||siblings.some(e=>e.hasAttribute('aria-selected')||e.hasAttribute('aria-current')))continue;
+        const labels=siblings.map(label);if(labels.some(l=>!l)||new Set(labels).size!==labels.length)continue;
+        const classes=siblings.map(e=>Array.from(e.classList).sort());
+        const common=classes[0].filter(c=>classes.every(cs=>cs.includes(c)));if(!common.length)continue;
+        const styles=siblings.map(e=>{const st=getComputedStyle(e);return [st.backgroundColor,st.backgroundImage,st.borderColor,st.borderWidth,st.color,st.fontWeight,st.boxShadow].join('|')});
+        const signatures=classes.map((cs,i)=>JSON.stringify([cs,styles[i]]));
+        const counts=new Map<string,number>();for(const sig of signatures)counts.set(sig,(counts.get(sig)||0)+1);
+        const dominant=[...counts].find(([,n])=>n===siblings.length-1);
+        if(!dominant||counts.size!==2)continue;
+        const index=signatures.findIndex(sig=>sig!==dominant[0]);const baseIndex=signatures.findIndex(sig=>sig===dominant[0]);
+        if(classes[index].join(' ')===classes[baseIndex].join(' ')||styles[index]===styles[baseIndex])continue;
+        navGroups.push({group_key:groupPath(parent),landmark_key:groupPath(nav),selected_label:labels[index],items:labels,
+          basis:'repeated_sibling_class_and_computed_style'});
+      }
+    }
+    const explicitDialogs=Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe).map(e=>text(e).split('\n')[0]).filter(Boolean).slice(0,5);
+    const overlayCandidates:{label:string;basis:string;group_key:string}[]=[];
+    // Recognize non-semantic backdrops conservatively: large positioned surface,
+    // elevated stacking, painted backdrop and a distinct panel with controls.
+    // This is DOM/layout evidence, not a screenshot-model classification.
+    for(const e of Array.from(document.body?.querySelectorAll('div,section,aside')||[]).slice(0,2500)){
+      if(!safe(e)||e.matches('[role=dialog],dialog[open]'))continue;
+      const st=getComputedStyle(e);const z=Number(st.zIndex);
+      const positioned=['fixed','absolute'].includes(st.position);
+      const inlinePanel=st.position==='static'&&z>=100&&['flex','grid'].includes(st.display)&&st.justifyContent==='center';
+      if((!positioned&&!inlinePanel)||z<10||!Number.isFinite(z))continue;
+      const r=e.getBoundingClientRect();const area=Math.max(0,Math.min(r.right,innerWidth)-Math.max(0,r.left))*Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(0,r.top));
+      if(area<innerWidth*innerHeight*.30||st.backgroundColor==='rgba(0, 0, 0, 0)'&&st.backdropFilter==='none')continue;
+      const panel=Array.from(e.children).find(x=>safe(x)&&x.querySelector('button,input,[role=button]'));
+      if(!panel)continue;const pr=panel.getBoundingClientRect();
+      if(pr.width>=r.width*.98&&pr.height>=r.height*.98||pr.width<120||pr.height<70)continue;
+      const first=Array.from(panel.children).find(x=>safe(x)&&text(x));
+      const name=first?text(first).slice(0,80):'';
+      if(name)overlayCandidates.push({label:name,basis:positioned?'positioned_backdrop_and_distinct_control_panel':'elevated_centered_inline_panel',group_key:groupPath(e)});
+      if(overlayCandidates.length>=5)break;
+    }
     return {headings:Array.from(document.querySelectorAll('h1,h2,h3,[role=heading]')).filter(safe).map(text).filter(Boolean).slice(0,24),
       primary_headings:Array.from(document.querySelectorAll('h1,[role=heading][aria-level="1"]')).filter(safe).map(text).filter(Boolean).slice(0,3),
       breadcrumbs:Array.from(document.querySelectorAll('[aria-label*=breadcrumb i],.el-breadcrumb,[role=navigation][aria-label*=path i]')).filter(safe).map(text).filter(Boolean).slice(0,8),
-      dialogs:Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe).map(text).filter(Boolean).slice(0,5),
+      dialogs:explicitDialogs,overlay_candidates:overlayCandidates,nav_groups:navGroups,
       active:Array.from(document.querySelectorAll('[aria-current=page],[role=tab][aria-selected=true]')).filter(safe).map(text).filter(Boolean).slice(0,10)};
   });
+  for(const c of rows){
+    const matches=semantic.nav_groups.filter(g=>g.landmark_key===c.group_key&&g.items.includes(c.label));
+    if(matches.length===1&&c.nav_scope==='global'&&!c.href){
+      const group=matches[0];c.inferred_nav_group=group.group_key;c.nav_state_basis=group.basis;
+      c.selected=group.selected_label===c.label;c.auto_safe=!c.selected;
+    }
+  }
+  const dialog=semantic.dialogs.length>0||semantic.overlay_candidates.length>0;
+  const navSelection=semantic.nav_groups.map(g=>({group_key:g.group_key,label:g.selected_label,basis:g.basis}));
+  const contentSignature=crypto.createHash('sha256').update(JSON.stringify([semantic.headings,rows.filter(c=>c.nav_scope!=='global').map(c=>[c.tag,c.label,c.role])])).digest('hex').slice(0,24);
   const image=await p.screenshot({type:'jpeg',quality:65,timeout:8000});
   const url=cleanUrl(p.url(),s.origin);
   const fingerprint=crypto.createHash('sha256').update(JSON.stringify([url,semantic,rows.map(c=>[c.tag,c.label,c.role,c.region,c.href])])).digest('hex').slice(0,24);
@@ -135,12 +195,14 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
   const normalizedActive=semantic.active.map(t=>t.replace(/\s*[（(]\d+[）)]$/,'').trim());
   const primary=semantic.primary_headings.length?semantic.primary_headings:[title];
   // Lower-level content headings frequently change after sorting, filtering or editing.
-  const pageKey=crypto.createHash('sha256').update(JSON.stringify([identityUrl,primary,semantic.breadcrumbs,normalizedActive,semantic.dialogs.length>0])).digest('hex').slice(0,24);
+  const identity:any[]=[identityUrl,primary,semantic.breadcrumbs,normalizedActive,dialog];
+  if(navSelection.length||semantic.overlay_candidates.length)identity.push(navSelection.map(g=>[g.group_key,g.label]),semantic.overlay_candidates.map(d=>[d.group_key,d.label]));
+  const pageKey=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex').slice(0,24);
   // Exact v1 observation hash enables an existing module to retain its database ID.
   // Do not guess old identities across differing content or origins.
   const legacyPageKey=crypto.createHash('sha256').update(JSON.stringify([url,semantic.headings,semantic.breadcrumbs,normalizedActive])).digest('hex').slice(0,24);
-  const observation={page_key:pageKey,legacy_page_key:legacyPageKey,url,title,headings:semantic.headings,primary_headings:semantic.primary_headings,breadcrumbs:semantic.breadcrumbs,
-    active:semantic.active,dialog:semantic.dialogs.length>0,render_settled:renderSettled,revision:s.rev,screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex')};
+  const observation={page_key:pageKey,legacy_page_key:!navSelection.length&&!semantic.overlay_candidates.length?legacyPageKey:undefined,url,title,headings:semantic.headings,primary_headings:semantic.primary_headings,breadcrumbs:semantic.breadcrumbs,
+    active:semantic.active,nav_selection:navSelection,content_signature:contentSignature,dialog,dialog_label:semantic.overlay_candidates[0]?.label||semantic.dialogs[0]||'',dialog_evidence:semantic.overlay_candidates,render_settled:renderSettled,revision:s.rev,screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex')};
   if(!s.root)s.root=observation;
   s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,source_snapshot:s.sourceSnapshot,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
@@ -193,7 +255,7 @@ async function act(s:Session,body:Json){
   check(!s.busy,409,'session busy');
   if(action!=='snapshot')check(Number.isInteger(body.revision)&&body.revision===s.rev,409,'stale snapshot; refresh first');
   const automatic=action==='discover';
-  const discoveryKey=(c:Control)=> c.href ? 'link:'+c.href : 'tab:'+s.latest.url+':'+c.group_key+':'+c.label;
+  const discoveryKey=(c:Control)=> c.href ? 'link:'+c.href : c.inferred_nav_group?'nav:'+s.latest.url+':'+c.inferred_nav_group+':'+c.label:'tab:'+s.latest.url+':'+c.group_key+':'+c.label;
   if(automatic){
     check(!s.allowWrites,403,'discovery requires read-only session');
     check(!s.latest.page_observation?.dialog,409,'close dialog manually before discovery');
@@ -203,14 +265,19 @@ async function act(s:Session,body:Json){
       discovery:{status:'budget_reached',attempted:s.explored.size,complete:false}};
     const unsafe=/\b(log[ -]?out|sign[ -]?out|delete|remove|destroy|reset|checkout|purchase|pay|download|export|submit|unsubscribe|revoke|disable|terminate|shutdown|execute)\b|退出|注销|删除|清空|重置|下载|导出|支付|购买|提交|执行|撤销/i;
     const visited=new Set([s.root?.url,...s.navigationEvents.map(e=>e.to_url)]);
+    const visitedNav=new Set<string>();
+    for(const obs of [s.root,...s.navigationEvents.map(e=>e.to_page)]){
+      if(!obs||obs.dialog||obs.render_settled===false)continue;
+      for(const group of obs.nav_selection||[])visitedNav.add('nav:'+obs.url+':'+group.group_key+':'+group.label);
+    }
     const choices=(s.latest.controls as Control[]).filter(c=>{
       let decoded=c.href;try{decoded=decodeURIComponent(c.href)}catch{return false}
       if(!c.auto_safe||c.disabled||!c.label||unsafe.test(c.label+' '+decoded)||s.explored.has(discoveryKey(c)))return false;
       if(c.href)return c.href.startsWith(s.origin+'/')&&!visited.has(c.href);
-      return c.role==='tab'&&!c.selected&&!!c.box;
+      return !c.selected&&!!c.box&&(c.role==='tab'||!!c.inferred_nav_group&&!visitedNav.has(discoveryKey(c)));
     }).sort((a,b)=>Number(!!b.box)-Number(!!a.box));
     if(!choices.length)return {ok:true,state:s.latest,discovery:{status:'no_safe_candidate_on_current_page',attempted:s.explored.size,complete:false,
-      reason:'Only bounded rendered links and explicit tabs are eligible; other pages, unscanned/offscreen controls and unknown interactions require further exploration.'}};
+      reason:'Only bounded rendered links, explicit tabs and inferred global navigation groups are eligible; other pages, unscanned/offscreen controls and unknown interactions require further exploration.'}};
     const selected=choices[0];s.explored.add(discoveryKey(selected));action='click';body={...body,target:selected.id};
   }
   s.busy=true;s.touched=Date.now();const before=s.latest;
@@ -219,7 +286,7 @@ async function act(s:Session,body:Json){
   try{
     if(action==='click'||action==='fill'||action==='press'){
       const h=s.controls.get(String(body.target||''));check(h,400,'target not in current snapshot');
-      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key};
+      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,nav_state_basis:c.nav_state_basis};
       check(!c.disabled,400,'control disabled');
       if(action==='click')await h!.click({timeout:5000});
       else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout:5000});}
@@ -228,7 +295,7 @@ async function act(s:Session,body:Json){
       check(Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.x>=0&&body.x<viewport.width&&body.y>=0&&body.y<viewport.height,400,'outside viewport');
       target='pixel';
       const hits=(before.controls as Control[]).filter(c=>c.box&&body.x>=c.box.x&&body.x<c.box.x+c.box.width&&body.y>=c.box.y&&body.y<c.box.y+c.box.height);
-      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key};}
+      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,nav_state_basis:c.nav_state_basis};}
       await s.page.mouse.click(body.x,body.y);
     }else if(action==='navigate'){const u=urlFor(body.url,s.origin);target=cleanUrl(u.href,s.origin);await s.page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});}
     else if(action==='back')await s.page.goBack({waitUntil:'domcontentloaded',timeout:10000});
