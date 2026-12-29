@@ -85,7 +85,7 @@ class AiMasterHarnessTests(unittest.TestCase):
         # unrestricted registry call that could accept a caller-chosen operator.
         builtins = {"update_plan", "delegate_subagent", "delegate_module_subagents",
                     "browser_open","browser_list","browser_latest","browser_action","browser_visual","browser_visual_next","browser_vision_probe","browser_close",
-                    "browser_modules_preview","browser_modules_capture","browser_requirements_preview","browser_requirements_capture",
+                    "browser_modules_preview","browser_modules_capture","browser_requirements_trace","browser_requirements_preview","browser_requirements_capture",
                     "source_preview_open","source_preview_list","source_preview_close"}
         for name in schema_names:
             self.assertTrue(name in TOOL_REGISTRY or name in builtins, f"工具未注册: {name}")

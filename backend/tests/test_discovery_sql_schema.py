@@ -40,3 +40,26 @@ INSERT INTO records(name) VALUES ('private row');
             p=Path(td);(p/"schema.sql").write_text("CREATE TABLE first.item(id int);CREATE TABLE second.item(id int);")
             s=SQLSchema(SourceIndex([Root(1,"database",p)]))
             self.assertEqual(s.match_request({"basis":"trusted_event_initiator","path":"/rest/v1/item"})["status"],"ambiguous")
+
+    def test_static_script_to_sql_link_is_not_runtime_request(self):
+        from apps.requirements_mgmt.discovery.trace import link_actions
+        from apps.requirements_mgmt.discovery.sources import digest
+        with TemporaryDirectory() as td:
+            p=Path(td)
+            code='function read(path){ return fetch(base + "/rest/v1/" + path); }\nfunction run(){ return read("records?filter=x"); }'
+            (p/"app.js").write_text(code)
+            (p/"schema.sql").write_text("CREATE TABLE public.records (id int PRIMARY KEY);")
+            line=2;col=code.splitlines()[1].index("return")+1
+            handler={"basis":"trusted_event_listener","path":"/app.js","sha256":digest(code.encode()),
+                "start_line":1,"start_column":1,"end_line":2,"end_column":len(code.splitlines()[1])+1,
+                "line":line,"column":col,"symbol":"run"}
+            tr=link_actions(SourceIndex([Root(1,"fullstack",p)]),{"revision":1,"interaction_trace":{"capture":"chromium","actions":[
+                {"sequence":1,"handlers":[handler],"requests":[]}]}})
+            action=tr["actions"][0]
+            ref,=action["static_database_links"]
+            self.assertEqual(ref["schema"]["table"],"public.records")
+            self.assertEqual(ref["execution"],"unknown")
+            self.assertEqual(ref["assertion_result"],"not_checked")
+            self.assertEqual(action["requests"],[])
+            self.assertNotIn("filter=x",str(ref))
+            self.assertEqual(len(tr["sql_unlinked_tables"]),1)

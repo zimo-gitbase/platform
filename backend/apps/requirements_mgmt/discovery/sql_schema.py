@@ -180,6 +180,14 @@ class SQLSchema:
         return [{"source_id":sid,"table":table,"declarations":rows,"deployed_schema":"unknown",
                  "migration_order":"unknown"} for (sid,table),rows in sorted(self.tables.items())]
 
+    def match_reference(self,ref):
+        name=ref.get("table")
+        candidates=[(sid,table,rows) for (sid,table),rows in self.tables.items() if table.rsplit(".",1)[-1]==name]
+        if len(candidates)!=1:
+            return {"status":"ambiguous" if candidates else "unmatched","candidates":[{"source_id":x[0],"table":x[1]} for x in candidates]}
+        sid,table,rows=candidates[0]
+        return {"status":"candidate","schema":{"source_id":sid,"table":table,"declarations":rows,
+                    "deployed_schema":"unknown","migration_order":"unknown"}}
     def match_request(self,request):
         # Pattern match alone can at most produce a candidate. The path must be
         # an observed, trusted actual request. Never associate an unrelated SQL

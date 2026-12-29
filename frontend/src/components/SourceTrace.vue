@@ -96,6 +96,18 @@
               <div v-for="(g,j) in q.contract.gaps" :key="'g'+j" class="gap">{{gapText(g)}}</div>
             </div>
           </div>
+          <details v-if="a.static_database_links?.length" data-testid="static-table-links">
+            <summary>静态页面→API→数据库声明候选 · {{a.static_database_links.length}}</summary>
+            <p>已定位事件的潜在调用链与 REST 表路径；没有证明网络调用、SQL 执行或数据库部署。</p>
+            <div v-for="(l,i) in a.static_database_links" :key="i" class="frame">
+              <b>{{l.table}}</b> · {{l.status==='candidate'?'唯一源码表声明匹配':l.status==='ambiguous'?'多份表定义待确认':'未找到数据库声明'}}<br/>
+              <div v-if="l.callsite">调用 {{l.callsite.file}}:{{l.callsite.line}} · {{l.callsite.symbol}}</div>
+              路径 {{l.source.file}}:{{l.source.line}} · {{l.source.symbol}}
+              <details v-if="l.schema"><summary>{{l.schema.table}} · {{l.schema.declarations.length}} 项声明</summary>
+                <div v-for="(d,j) in l.schema.declarations" :key="j">{{d.kind}} {{d.field||d.fields?.join(', ')||''}} · {{d.source.file}}:{{d.source.line}}</div>
+              </details>
+            </div>
+          </details>
           <details v-if="a.component_flow" data-testid="component-flow">
             <summary>组件调用与条件 · {{a.component_flow.rules.length}} 条静态线索</summary>
             <p>调用栈可证明运行位置。下面的分支和调用关系由语法分析得到，执行路径及产品意图有待核实。</p>

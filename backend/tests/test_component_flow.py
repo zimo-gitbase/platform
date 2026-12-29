@@ -82,3 +82,29 @@ function b(){ if(enabled) { if(!ready) return false; a() } }""", needle="b()")
         flow = self.flow("import {cache} from 'other'; function run() { cache(); }",needle="cache();",
                          files={"other.js":"export function cache(){return 1}"})
         self.assertFalse(flow["calls"])
+
+    def test_explicit_rest_path_and_bound_argument_keep_static_evidence(self):
+        flow=self.flow("""
+function load(path) { return fetch(base + "/rest/v1/" + path); }
+function run(id) {
+  return load(`entries?account_id=eq.${id}`);
+}
+""",needle="return load")
+        ref,=flow["rest_table_references"]
+        self.assertEqual(ref["table"],"entries")
+        self.assertEqual(ref["basis"],"bound_static_rest_path")
+        self.assertEqual(ref["execution"],"unknown")
+        self.assertEqual(ref["callsite"]["symbol"],"run")
+        self.assertEqual(ref["source"]["symbol"],"load")
+        self.assertNotIn("account_id",str(ref))
+
+    def test_unresolved_suffix_and_shadowed_fetch_do_not_make_table_claim(self):
+        flow=self.flow("""
+function read(name) { fetch(base+"/rest/v1/"+name); fetch("/rest/v1/partial"+name); }
+""",needle="fetch")
+        self.assertFalse(flow["rest_table_references"])
+        flow=self.flow("function run(fetch) { fetch('/rest/v1/entries'); }",needle="fetch('/")
+        self.assertFalse(flow["rest_table_references"])
+        flow=self.flow("function run(){ fetch('/rest/v1/entries?secret=value'); }",needle="fetch")
+        self.assertEqual(flow["rest_table_references"][0]["table"],"entries")
+        self.assertNotIn("secret",str(flow["rest_table_references"]))

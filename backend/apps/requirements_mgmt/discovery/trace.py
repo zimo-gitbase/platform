@@ -77,6 +77,8 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
                 row["implementation"] = info
             action["requests"].append(row)
         action["component_flow"] = flow.describe(points)
+        action["static_database_links"]=[{**ref,**sql.match_reference(ref),"assertion_result":"not_checked"}
+            for ref in action["component_flow"].get("rest_table_references",[])]
         actions.append(action)
     return {"revision": state["revision"], "actions": actions, "snapshots": index.snapshots,
             "gaps": gaps, "unlinked_requests": trace.get("unlinked_requests", 0),

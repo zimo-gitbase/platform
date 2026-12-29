@@ -151,6 +151,16 @@ class Script:
         return self.doc.ref(line, symbol, column=start+len(prefix.encode("utf-16-le"))//2+1)
 
     @cached_property
+    def global_names(self):
+        names=set()
+        for node in _within(self.tree.root_node):
+            if node.type=="variable_declarator":
+                names.add(_identifier(node.child_by_field_name("name")))
+            elif node.type=="assignment_expression":
+                names.add(_identifier(node.child_by_field_name("left")))
+        return names
+
+    @cached_property
     def bindings(self):
         definitions, imports = defaultdict(list), defaultdict(list)
         for node in self.tree.root_node.named_children:
@@ -233,6 +243,115 @@ def _enclosing_conditions(node, fn):
     return list(reversed(conditions))
 
 
+
+# A narrow, generic static bridge for the REST table-path convention. It only
+# recognizes literal path prefixes and directly bound function parameters. No
+# query strings, tokens, host names, argument values or inferred methods are
+# returned. A source path is never a claim of an executed or deployed request.
+_TABLE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}(?=$|[/?#])")
+
+
+def _concat_terms(node):
+    if node is None:
+        return []
+    if node.type == "binary_expression":
+        operator=node.child_by_field_name("operator")
+        if _text(operator)=="+" or any(c.type=="+" for c in node.children):
+            return _concat_terms(node.child_by_field_name("left"))+_concat_terms(node.child_by_field_name("right"))
+    if node.type=="parenthesized_expression" and len(node.named_children)==1:
+        return _concat_terms(node.named_children[0])
+    return [node]
+
+
+def _literal_start(node):
+    """Return only the initial literal and whether it is the entire expression."""
+    if node is None:return "",False
+    if node.type=="string":
+        text=_text(node)
+        return (text[1:-1],True) if len(text)<500 and "\\" not in text else ("",False)
+    if node.type=="template_string":
+        value=""
+        for child in node.named_children:
+            if child.type=="template_substitution":return value,False
+            if child.type!="string_fragment" or "\\" in _text(child):return "",False
+            value+=_text(child)
+            if len(value)>500:return "",False
+        return value,True
+    if node.type in ("binary_expression","parenthesized_expression"):
+        terms=_concat_terms(node)
+        if len(terms)==1 and terms[0] is node:return "",False
+        value=""
+        for term in terms:
+            prefix,complete=_literal_start(term)
+            value+=prefix
+            if len(value)>500:return "",False
+            if not complete:return value,False
+        return value,True
+    return "",False
+
+
+def _table_prefix(value,complete):
+    m=_TABLE_NAME.match(value)
+    if not m:return ""
+    # A bare literal followed by a dynamic suffix might be a different table
+    # name. Require a full literal or an explicit delimiter.
+    if m.end()==len(value) and not complete:return ""
+    return m.group()
+
+
+def _bound_tables(fn,arguments):
+    params=fn.child_by_field_name("parameters")
+    if params is None or arguments is None:return {}
+    bindings={}
+    for param,arg in zip(params.named_children,arguments.named_children):
+        if param.type!="identifier":continue
+        name=_identifier(param)
+        prefix,complete=_literal_start(arg)
+        table=_table_prefix(prefix,complete)
+        if name and table:bindings[name]=table
+    return bindings
+
+
+def _rest_fetches(script,fn,bound=None,callsite=None):
+    bound=bound or {}
+    body=fn.child_by_field_name("body")
+    # A directly reassigned parameter or a local shadow is not a stable binding.
+    invalid=set()
+    for n in _within(body):
+        if n.type=="variable_declarator":invalid.add(_identifier(n.child_by_field_name("name")))
+        elif n.type in ("assignment_expression","augmented_assignment_expression"):
+            invalid.add(_identifier(n.child_by_field_name("left")))
+    params=fn.child_by_field_name("parameters")
+    shadowed={_identifier(n) for n in _within(params) if n.type=="identifier"}
+    globals_declared=set(script.bindings[0])|set(script.bindings[1])|script.global_names
+    for n in _within(body):
+        if n.type!="call_expression":continue
+        name=_identifier(n.child_by_field_name("function"))
+        if name not in ("fetch","window.fetch","globalThis.fetch") or name.split(".")[0] in (invalid|shadowed|globals_declared):continue
+        args=n.child_by_field_name("arguments")
+        if not args or not args.named_children:continue
+        terms=_concat_terms(args.named_children[0])
+        for i,term in enumerate(terms):
+            text,complete=_literal_start(term)
+            # Only a literal standard API prefix, optionally in a URL.
+            m=re.match(r'(?:https?://[^/\s]+)?(/rest/v1/)(.*)$',text)
+            if not m:continue
+            suffix=m.group(2)
+            table=_table_prefix(suffix,complete and i==len(terms)-1) if suffix else ""
+            if not table and not suffix and complete and i+1<len(terms):
+                nxt=terms[i+1]
+                prefix,done=_literal_start(nxt)
+                table=_table_prefix(prefix,done and i+1==len(terms)-1)
+                if not table:
+                    k=_identifier(nxt)
+                    if k and k not in invalid and i+1==len(terms)-1:table=bound.get(k,"")
+            if not table:continue
+            result={"table":table,"basis":"bound_static_rest_path" if callsite else "literal_static_rest_path",
+                    "execution":"unknown","source":script.ref(n,_symbol(fn))}
+            if callsite:result["callsite"]=callsite
+            yield result
+
+
 class ComponentFlow:
     def __init__(self, index: SourceIndex):
         self.index = index
@@ -278,7 +397,7 @@ class ComponentFlow:
         """Static edges are hypotheses, never evidence of runtime execution."""
         pending = deque()
         seen, gaps = set(), set()
-        functions, calls, rules = [], [], []
+        functions, calls, rules, rest = [], [], [], []
         for point in points:
             try:
                 script = self.script(point.doc, point.begin, point.end)
@@ -302,6 +421,8 @@ class ComponentFlow:
                 gaps.add("syntax_incomplete")
                 continue
             source = script.ref(fn, _symbol(fn))
+            for ref in _rest_fetches(script,fn):
+                if ref not in rest and len(rest)<160:rest.append(ref)
             functions.append({"source": source, "basis": "runtime_frame" if not depth else "static_inference"})
             for rule in script.branches(fn):
                 rules.append({**rule, "basis": "static_inference", "execution": "unknown",
@@ -332,6 +453,11 @@ class ComponentFlow:
                 if not result:
                     continue
                 target, dest, kind = result
+                bound=_bound_tables(dest,args)
+                if bound:
+                    caller=script.ref(node,_symbol(fn))
+                    for ref in _rest_fetches(target,dest,bound,caller):
+                        if ref not in rest and len(rest)<160:rest.append(ref)
                 calls.append({"caller": script.ref(call, _symbol(fn)), "callee": target.ref(dest, _symbol(dest)),
                               "basis": kind, "execution": "unknown",
                               "conditions": _enclosing_conditions(node, fn)})
@@ -342,4 +468,4 @@ class ComponentFlow:
                 if len(calls) >= 384:
                     gaps.add("static_traversal_budget")
                     break
-        return {"functions": functions, "calls": calls, "rules": rules, "gaps": sorted(gaps)}
+        return {"functions": functions, "calls": calls, "rules": rules,"rest_table_references":rest, "gaps": sorted(gaps)}

@@ -79,3 +79,20 @@ class AtomTests(TestCase):
         result=save_reviewed(self.project,self.user,report,[c["origin_key"] for c in candidates])
         self.assertEqual(len(result["created"]),2)
         self.assertFalse(RequirementEvidence.objects.filter(source_type="runtime_state").exists())
+
+    def test_master_trace_is_scoped_and_paginated(self):
+        from apps.aimaster.harness import MasterSession,_execute_with_gate
+        sess=MasterSession("test",self.project.pk,"trace",operator_id=self.user.pk)
+        bound={"table":"records","declarations":[{"kind":"column"} for _ in range(20)]}
+        action={"sequence":8,"requests":[],"handlers":[],"component_flow":{"functions":[],"calls":[],"rules":[]},
+                "static_database_links":[{"schema":bound,"status":"candidate"}]}
+        trace={"ok":True,"actions":[action for _ in range(8)],"gaps":[],"sql_schema_inventory":[]}
+        with patch("apps.requirements_mgmt.discovery.views.discovery_command",return_value=(trace,200)) as call:
+            result=_execute_with_gate(sess,"trace","browser_requirements_trace",{"session_id":"id","revision":5,"page":2})
+        call.assert_called_once()
+        self.assertEqual(call.call_args.args[:3],(self.project.pk,self.user.pk,"trace"))
+        self.assertEqual(result["total_actions"],8)
+        self.assertEqual(len(result["actions"]),3)
+        linked=result["actions"][0]["static_database_links"][0]["schema"]
+        self.assertEqual(linked["declaration_count"],20)
+        self.assertEqual(len(linked["declarations"]),12)
