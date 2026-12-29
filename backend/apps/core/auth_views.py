@@ -10,6 +10,7 @@ import hashlib, secrets
 from django.contrib.auth import authenticate, get_user_model
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
+from django.http import JsonResponse
 from .api import ok, fail, parse_body
 from .models import ApiToken
 
@@ -135,42 +136,45 @@ def users_view(request):
 
 @csrf_exempt
 def last_project_view(request):
-    """读写当前登录用户最后切换的项目 ID（持久化在 AuditLog 数据库表中）。"""
+    """读写当前登录用户最后切换的仍可访问项目 ID。"""
+    from django.db.models import Q
     from .models import AuditLog
+    from apps.projects.models import Project
 
     if request.method not in ("GET", "POST"):
         return JsonResponse({"error": "Method not allowed"}, status=405)
 
-    user = getattr(request, "user", None) or resolve_token(request)
+    user = getattr(request, "user", None)
+    if not getattr(user, "is_authenticated", False):
+        user = resolve_token(request)
     if user is None or not getattr(user, "is_authenticated", False):
         return JsonResponse({"ok": True, "project_id": None})
+    projects = Project.objects.all()  # default scope excludes soft-deleted projects
+    if not user.is_superuser:
+        projects = projects.filter(Q(owner=user) | Q(members__user=user)).distinct()
+
     if request.method == "POST":
+        data = parse_body(request)
+        raw = data.get("project_id") if isinstance(data, dict) else None
         try:
-            body = json.loads(request.body.decode("utf-8") or "{}")
-        except Exception:
-            body = {}
-        pid = body.get("project_id")
-        if pid:
-            from apps.projects.models import Project
-            try:
-                pid = int(pid)
-            except (ValueError,TypeError):
-                return fail("无效项目",status=400)
-            if not Project.objects.filter(pk=pid).exists():
-                return fail("项目已删除或不存在",status=404)
-            AuditLog.objects.create(
-                actor=user,
-                action="last_project_select",
-                object_type="project",
-                object_id=str(int(pid)),
-                detail={"project_id": int(pid)},
-            )
-            return JsonResponse({"ok": True, "project_id": int(pid)})
-        return JsonResponse({"ok": False, "error": "缺少 project_id"}, status=400)
-    from apps.core.project_visibility import visible_audit_logs
-    rec = visible_audit_logs().filter(actor=user, action="last_project_select").order_by("-created_at").first()
-    try:
-        pid = int(rec.object_id) if rec and rec.object_id else None
-    except Exception:
-        pid = None
-    return JsonResponse({"ok": True, "project_id": pid})
+            if isinstance(raw, bool) or not isinstance(raw, (str, int)):
+                raise ValueError("invalid project id")
+            pid = int(raw)
+        except (ValueError, TypeError):
+            return fail("无效项目", status=400)
+        if not projects.filter(pk=pid).exists():
+            return fail("项目不存在或不可访问", status=404)
+        AuditLog.objects.create(
+            actor=user, action="last_project_select", object_type="project",
+            object_id=str(pid), detail={"project_id": pid},
+        )
+        return JsonResponse({"ok": True, "project_id": pid})
+
+    # Only this user's project-selection audits are relevant. The general audit
+    # viewer additionally resolves arbitrary model IDs, which is unnecessary
+    # and expensive for restoring a navigation preference.
+    ids = [str(pk) for pk in projects.values_list("pk", flat=True)]
+    row = (AuditLog.objects.filter(actor=user, action="last_project_select",
+                                   object_type="project", object_id__in=ids)
+           .order_by("-created_at", "-pk").first())
+    return JsonResponse({"ok": True, "project_id": int(row.object_id) if row else None})
