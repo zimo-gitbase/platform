@@ -14,6 +14,14 @@
       </div>
       <div v-for="(g,i) in result.gaps" :key="i" class="gap">{{gapText(g.reason)}} {{g.count||''}}</div>
       <p v-if="!result.actions.length">还没有控件操作。请在真实页面操作后重新核对。</p>
+      <details v-if="result.unlinked_operations?.length">
+        <summary>未关联页面的契约操作 · {{result.unlinked_operations.length}}</summary>
+        <div class="locations">
+          <div v-for="op in result.unlinked_operations" :key="op.route_id">
+            {{op.method}} {{op.template}} · {{op.source.file}}:{{op.source.line}}
+          </div>
+        </div>
+      </details>
       <div class="locations">
         <article v-for="a in result.actions" :key="a.sequence">
           <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b>
@@ -22,6 +30,21 @@
           <div v-for="q in a.requests" :key="q.request_id">
             <b>{{q.method}} {{q.path}} · 请求 {{q.request_id}}</b>
             <TraceFrame v-for="(frame,i) in [...q.stack].reverse()" :key="i" :frame="frame"/>
+            <div v-if="q.contract" data-testid="contract">
+              <b>{{q.status||'无响应码'}} · {{contractStatus[q.contract.status]}}</b>
+              <div v-for="(d,k) in q.contract.references" :key="'d'+k">文档提及，非验收结论 · {{d.source.file}}:{{d.source.line}}</div>
+              <div v-if="q.contract.operation">
+                {{q.contract.operation.method}} {{q.contract.operation.template}}
+                · {{q.contract.operation.source.file}}:{{q.contract.operation.source.line}}
+                <div v-for="p in q.contract.operation.parameters" :key="p.in+p.name">
+                  {{p.in}} · {{p.name}} {{p.type}} {{p.required?'必填':'可选'}} {{limits(p.constraints)}}
+                </div>
+              </div>
+              <div v-for="(c,j) in q.contract.conflicts" :key="j" class="gap">
+                {{gapText(c.reason)}} {{c.field||c.status||''}} {{c.expected?c.expected+' / '+c.observed:''}} · {{c.source.file}}:{{c.source.line}}
+              </div>
+              <div v-for="(g,j) in q.contract.gaps" :key="'g'+j" class="gap">{{gapText(g)}}</div>
+            </div>
           </div>
           <details v-if="a.component_flow" data-testid="component-flow">
             <summary>组件调用与条件 · {{a.component_flow.rules.length}} 条静态线索</summary>
@@ -50,7 +73,15 @@ import {api} from '../api'
 
 const props=defineProps<{projectId:number; sessionId:string; revision:number; sourceId?:number; disabled:boolean}>()
 const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),error=ref(''),busy=ref(false)
+const contractStatus:Record<string,string>={candidate:'方法和路径匹配，契约待确认',conflict:'响应或请求与契约冲突',ambiguous:'多份契约匹配',unmatched:'缺少契约'}
+const limits=(fields:Record<string,string>)=>Object.entries(fields||{}).map(([k,v])=>k+' '+v).join(' · ')
 const gapText=(reason:string)=>({
+  operation_not_found:'无匹配的 OpenAPI 操作',ambiguous_operation:'存在多个可能的操作，尚未绑定',
+  invalid_contract:'接口契约解析失败',invalid_template:'不支持的路径模板',variable_server_prefix:'服务前缀不确定',
+  unresolved_contract_reference:'引用无法在同一契约中解析',complex_schema_not_evaluated:'组合或正则约束尚未核对',
+  non_json_contract:'非 JSON 契约尚未核对',query_shape_incomplete:'查询字段采集不完整',no_complete_response:'未收到完整响应',
+  response_undeclared:'契约未声明响应',response_shape_incomplete:'响应字段采集不完整',missing_response_field:'缺少必填响应字段',
+  missing_query_field:'缺少必填查询字段',undeclared_status:'未声明的状态码',response_type_mismatch:'响应类型不一致，声明与实测',
   enclosing_function_not_found:'运行位置未定位到函数',script_not_parsed:'源码未能解析',syntax_incomplete:'语法不完整',
   static_traversal_budget:'调用分析已达预算',call_depth_limit:'更深调用尚未展开',dynamic_dispatch:'动态调用目标未知',
   lazy_module_unconfirmed:'异步模块的最终调用待核实',

@@ -69,6 +69,8 @@ try {
   assert.equal(a.requests[0].status,409);
   assert.equal(a.requests[0].outcome,'received');
   assert.deepEqual(a.requests[0].response_keys,['conflict']);
+  assert.equal(a.requests[0].response_keys_complete,false);
+  assert.equal(a.requests[0].query_keys_complete,true);
   assert.deepEqual(b.requests.map(q=>[q.path,q.outcome]).sort(),[
     ['/mutate','failed_or_blocked'],['/next','received'],['/old','redirect_not_traced']]);
   assert.equal(b.requests.find(q=>q.path==='/next').transport,'XHR');

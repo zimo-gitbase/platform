@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .sources import SourceIndex
 from .javascript import ComponentFlow
+from .contracts import ContractIndex
 
 
 def link_actions(index: SourceIndex, state: dict) -> dict:
@@ -11,6 +12,9 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     gaps = list(index.gaps)
     actions = []
     flow = ComponentFlow(index)
+    contracts = ContractIndex(index)
+    gaps.extend(contracts.gaps)
+    matched_operations = set()
     points = []
     if trace.get("capture") != "chromium":
         gaps.append({"reason": "trace_unavailable"})
@@ -44,12 +48,16 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
                 continue
             row = {k: request[k] for k in ("request_id", "basis", "event", "method", "path", "query_keys",
                    "transport", "outcome", "status", "mime_type", "response_kind", "response_keys",
-                   "shape_unavailable") if k in request}
+                   "shape_unavailable", "query_keys_complete", "response_keys_complete") if k in request}
             # Keep stack order (initiator first), including unresolved frames.
             row["stack"] = [locate(frame) for frame in request.get("stack", [])]
+            row["contract"] = contracts.check(row)
+            if "operation" in row["contract"]:
+                matched_operations.add(row["contract"]["operation"]["route_id"])
             action["requests"].append(row)
         action["component_flow"] = flow.describe(points)
         actions.append(action)
     return {"revision": state["revision"], "actions": actions, "snapshots": index.snapshots,
             "gaps": gaps, "unlinked_requests": trace.get("unlinked_requests", 0),
+            "unlinked_operations": [op for op in contracts.operations if op["route_id"] not in matched_operations],
             "assertion_result": "not_checked"}

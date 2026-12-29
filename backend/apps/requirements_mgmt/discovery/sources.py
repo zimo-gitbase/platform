@@ -18,7 +18,7 @@ SKIP = frozenset({
     "test", "tests", "__tests__", "spec", "secrets", "credentials", "uploads", "media",
 })
 SCRIPT = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue"}
-SUPPORTED = SCRIPT | {".htm", ".html", ".py", ".sql", ".map"}
+SUPPORTED = SCRIPT | {".htm", ".html", ".py", ".sql", ".map", ".md"}
 MAX_FILE = 8 * 1024 * 1024
 MAX_TOTAL = 96 * 1024 * 1024
 MAX_FILES = 12000
@@ -107,7 +107,7 @@ def _eligible(filename: str):
     suffix = PurePosixPath(name).suffix
     if suffix == ".map":
         return name.endswith((".js.map", ".mjs.map", ".cjs.map"))
-    return suffix in SUPPORTED or name in ("openapi.json", "swagger.json", "openapi.yaml", "openapi.yml")
+    return suffix in SUPPORTED or name in ("openapi.json", "swagger.json", "openapi.yaml", "openapi.yml", "swagger.yaml", "swagger.yml")
 
 
 def authorized_roots(project, source_ids):

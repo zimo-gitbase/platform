@@ -178,6 +178,7 @@ export class InteractionTrace {
     const row:Row={request_id:requestId,basis:'trusted_event_initiator',event:marker.functionName.split('_')[2],
       method:request.method,path:safePath(u),query_keys:names(u.searchParams.keys()),
       transport:type,stack:stack.slice(0,16),outcome:'pending'};
+    row.query_keys_complete=row.query_keys.length===new Set(u.searchParams.keys()).size;
     step.requests.push(row);
     this.requests.set(requestId,{row,bytes:0});
   }
@@ -198,7 +199,11 @@ export class InteractionTrace {
       if (data.base64Encoded || data.body.length>MAX_SHAPE_BYTES) { row.shape_unavailable=true;return; }
       const value=JSON.parse(data.body);
       row.response_kind=Array.isArray(value)?'array':value===null?'null':typeof value;
-      if (row.response_kind==='object') row.response_keys=names(Object.keys(value));
+      if (row.response_kind==='object') {
+        const keys=Object.keys(value);
+        row.response_keys=names(keys);
+        row.response_keys_complete=row.response_keys.length===keys.length;
+      }
     } catch { row.shape_unavailable=true; }
   }
 
