@@ -11,7 +11,7 @@
         </el-button>
       </div>
       <ol class="steps" aria-label="建议测试顺序">
-        <li v-for="(step, index) in steps" :key="step.title" :aria-current="index === 0 ? 'step' : undefined">
+        <li v-for="(step, index) in steps" :key="step.title" :aria-current="index === (pages ? 1 : 0) ? 'step' : undefined">
           <span class="num" aria-hidden="true">{{ index + 1 }}</span>
           <div><b>{{ step.title }}</b><span>{{ step.detail }}</span></div>
         </li>
@@ -27,15 +27,10 @@
 
 <script setup lang="ts">
 import { Compass, Folder, Right } from '@element-plus/icons-vue'
+import { steps } from '../requirementProgress'
 
 defineProps<{ pages: number; hasModules: boolean }>()
 const emit = defineEmits<{ (event: 'browse' | 'add-module'): void }>()
-const steps = [
-  { title: '探索产品', detail: '记录关键操作，整理页面模块' },
-  { title: '核对需求', detail: '对照证据，明确业务规则和验收标准' },
-  { title: '编写用例', detail: '为需求补充正常、异常和边界场景' },
-  { title: '执行测试', detail: '在测试计划中运行用例，跟踪缺陷' },
-]
 </script>
 
 <style scoped>

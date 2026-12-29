@@ -46,7 +46,8 @@ def trace_for_requirement(req) -> dict:
             d = link.defect
             defects.append({"id": d.id, "code": d.code, "title": d.title, "status": d.status,
                             "requirement_version": link.requirement_version})
-    versions = [{"version_no": v.version_no, "content": v.content, "source": v.source,
+    versions = [{"version_no": v.version_no, "content": v.content, "acceptance_criteria": v.acceptance_criteria,
+                 "source": v.source,
                  "change_note": v.change_note} for v in req.versions.all()]
     return {"id": req.id, "project_id": req.project_id, "code": req.code, "title": req.title, "current_version": req.current_version,
             "status": req.status, "versions": versions, "testcases": cases, "defects": defects}

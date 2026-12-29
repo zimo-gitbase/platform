@@ -1,14 +1,15 @@
 <template>
   <div v-if="job || error" class="rr" data-testid="tm-reverse-status">
     <div class="rr-head">
-      <b>从源码生成需求</b>
-      <span v-if="running">正在生成</span>
-      <span v-else-if="job?.status === 'done'">上次生成已完成</span>
+      <b v-if="running">正在从源码生成需求</b>
+      <span v-else-if="job?.status === 'cancelled'" class="dim">上次源码生成已取消，未写入需求。</span>
+      <span v-else-if="job?.status === 'done'" class="dim">上次源码生成已完成，新增 {{ result.created || 0 }} 条</span>
+      <span v-else>从源码生成需求</span>
       <span class="rr-spacer"></span>
       <el-button v-if="job?.document_id" size="small" @click="downloadDocument">下载规格书</el-button>
       <template v-if="canWrite">
         <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
-        <el-button v-else-if="job" size="small" @click="openDialog">重新生成</el-button>
+        <el-button v-else-if="job" size="small" link @click="openDialog">重新生成</el-button>
       </template>
     </div>
 
@@ -18,8 +19,8 @@
       <el-progress :percentage="percent" :indeterminate="!job.total" :show-text="!!job.total" />
     </div>
     <el-alert v-else-if="job?.status === 'failed'" type="error" :closable="false" show-icon title="生成失败" :description="job.error" />
-    <div v-else-if="job?.status === 'cancelled'" class="dim">上次任务已取消，未写入需求。</div>
-    <template v-else-if="coverage">
+    <details v-else-if="coverage">
+      <summary>查看上次生成明细</summary>
       <div class="rr-stats">
         <span>新增 <b>{{ result.created }}</b> 条</span>
         <span v-if="result.upgraded">升级 <b>{{ result.upgraded }}</b> 条</span>
@@ -40,7 +41,7 @@
           <div v-for="item in result.unread" :key="item" class="mono">{{ item }}</div>
         </el-collapse-item>
       </el-collapse>
-    </template>
+    </details>
   </div>
 
   <el-dialog v-model="visible" title="从源码生成需求" width="560px" append-to-body>
@@ -170,7 +171,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 .rr { padding: 8px 0 14px; margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); display: grid; gap: 10px; font-size: 13px; }
 .rr-head { display: flex; align-items: center; gap: 8px; }
 .rr-spacer { flex: 1; }
-.rr-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.rr summary { cursor: pointer; color: var(--ink-2); }
+.rr-stats { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .rr-login { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
 @media (max-width: 760px) { .rr-head { flex-wrap: wrap; } }
 </style>

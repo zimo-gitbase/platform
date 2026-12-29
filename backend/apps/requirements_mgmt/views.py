@@ -32,10 +32,26 @@ def import_document(request, project_id: int):
 def create_requirement_view(request, project_id: int):
     project = get_object_or_404(Project, id=project_id)
     if request.method == "GET":
-        from django.db.models import Count
+        from django.db.models import Count, Exists, F, OuterRef
+        from apps.traceability.models import RequirementCaseLink
+        from .models import RequirementClarification, RequirementReviewIssue
+
+        # Keep the historical counts. Decide next steps from unresolved work and
+        # links between current versions, without multiplying the aggregate joins.
+        issues = RequirementReviewIssue.objects.filter(requirement_id=OuterRef("pk"), status="open")
+        questions = RequirementClarification.objects.filter(requirement_id=OuterRef("pk"), status="pending")
+        current_cases = RequirementCaseLink.objects.filter(
+            requirement__project=project, requirement_version=F("requirement__current_version"),
+            testcase__project=project, testcase__status="active",
+            testcase_version=F("testcase__current_version"),
+        )
+        active_case_ids = {}
+        for req_id, case_id in current_cases.values_list("requirement_id", "testcase_id"):
+            active_case_ids.setdefault(req_id, []).append(case_id)
         qs = (project.requirements
               .select_related("owner", "iteration")
               .annotate(
+                  needs_review=Exists(issues) | Exists(questions),
                   case_count=Count("case_links__testcase", distinct=True),
                   defect_count=Count("defect_links__defect", distinct=True),
               )
@@ -51,6 +67,8 @@ def create_requirement_view(request, project_id: int):
             "status": r.status,
             "owner": r.owner.username if r.owner else "",
             "iteration": r.iteration.name if r.iteration else "",
+            "needs_review": r.needs_review,
+            "current_active_case_ids": active_case_ids.get(r.id, []),
             "case_count": r.case_count,
             "defect_count": r.defect_count,
             "updated_at": r.updated_at.isoformat() if r.updated_at else "",
