@@ -39,7 +39,7 @@ def discovery_command(project_id, operator_id, command, payload):
         trace=link_actions(index,state)
         if command=="trace":
             return {"ok":True,**trace},200
-        report=atomic_candidates(project,state,trace)
+        report=atomic_candidates(project,state,trace,payload.get("technical_module_id"))
         if command=="atomic-preview":
             return {"ok":True,**report},200
         if payload.get("confirm") is not True:

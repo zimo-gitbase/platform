@@ -26,9 +26,15 @@ def valid_ref(ref):
     return isinstance(ref,dict) and type(ref.get("source_id")) is int and isinstance(ref.get("file"),str) and type(ref.get("line")) is int and bool(ref.get("sha256"))
 
 
-def atomic_candidates(project, state, trace):
+def atomic_candidates(project, state, trace, technical_module_id=None):
     modules={m.stable_key.removeprefix("page:"):m for m in ProductModule.objects.filter(
         project=project,kind="page",stable_key__startswith="page:")}
+    technical_modules=list(ProductModule.objects.filter(project=project,kind="technical").values("id","path","stable_key"))
+    tech=None
+    if technical_module_id is not None:
+        if type(technical_module_id) is not int:raise ValueError("请选择本项目技术模块")
+        tech=next((m for m in technical_modules if m["id"]==technical_module_id),None)
+        if tech is None:raise ValueError("技术模块未获确认")
     rows={}
     gaps=[]
     linked=set()
@@ -171,9 +177,49 @@ def atomic_candidates(project, state, trace):
     for g in trace.get("route_gaps",[]):unresolved(g.get("reason","route_gap"),source=g.get("source"))
     technical=[{"method":op.get("method"),"template":op.get("template"),"source":op.get("source"),
         "reason":"no_page_association"} for op in [*trace.get("unlinked_operations",[]),*trace.get("unlinked_endpoints",[])]]
+    for g in trace.get("sql_schema_gaps",[]):unresolved(g.get("reason","sql_gap"),source=g.get("source"))
+    # The operator may explicitly direct source-only SQL declarations to a
+    # genuine technical directory. They are not assigned to arbitrary pages.
+    if tech:
+        unlinked={(d["source_id"],d["table"]) for d in trace.get("sql_unlinked_tables",[])}
+        for table in trace.get("sql_schema_inventory",[]):
+            if (table["source_id"],table["table"]) not in unlinked:continue
+            for declaration in table["declarations"]:
+                src=declaration.get("source")
+                if not valid_ref(src):continue
+                checks=[]
+                kind=declaration["kind"]
+                if kind in ("column","add_column"):
+                    for k,v in declaration.get("constraints",{}).items():
+                        if k in ("not_null","unique","primary_key") and v is True:
+                            checks.append([declaration["field"],k,v])
+                    if declaration.get("references"):checks.append([declaration["field"],"references",declaration["references"]])
+                    size=re.search(r"\b(?:varchar|char|character varying)\s*\(\d+\)",declaration.get("type",""))
+                    if size:checks.append([declaration["field"],"declared_type",size.group(0)])
+                elif kind in ("primary_key","unique","foreign_key","unique_index") and not declaration.get("conditional"):
+                    checks.append([declaration.get("fields",[]),kind,declaration.get("references",True)])
+                elif kind in ("check","row_policy_declaration","row_security_declaration","alter_column") or declaration.get("conditional"):
+                    unresolved("sql_migration_or_policy_needs_review",source=src)
+                for check in checks:
+                    key="atom:"+digest([tech["stable_key"],"sql_technical",table["source_id"],table["table"],check])
+                    evidence={"source_type":"doc_config",**src}
+                    if key in rows:
+                        if evidence not in rows[key]["evidences"] and len(rows[key]["evidences"])<24:rows[key]["evidences"].append(evidence)
+                        continue
+                    if len(rows)>=MAX_CANDIDATES:
+                        unresolved("atomic_budget");break
+                    label=f"{table['table']} · {check[0]} · {check[1]}={check[2]}"
+                    rows[key]={"origin_key":key,"module_id":tech["id"],"module":tech["path"],"kind":"sql_technical",
+                        "title":label[:300],"trigger":f"隔离数据库中对 {table['table']} 的相关写入或约束校验",
+                        "preconditions":"先确认目标数据库版本、迁移顺序及约束实际部署；未与页面操作绑定",
+                        "restrictions":label,"exceptions":"违规输入的数据库/业务返回、事务及回滚待确认",
+                        "expected":"核对源码声明的约束是否在目标数据库实际生效，不推断具体错误码",
+                        "acceptance_criteria":f"Given 隔离数据库已确认版本及 {label} 声明对应的实际约束；When 执行合规与违规数据操作；Then 核对约束是否生效并记录实际状态和异常；不修改生产数据。",
+                        "confidence":"low","review_status":"candidate","assertion_result":"not_checked",
+                        "evidence_basis":"technical_sql_declaration","evidences":[evidence]}
     values=list(rows.values())
     return {"session_id":state.get("session_id"),"revision":state["revision"],"candidates":values,
-            "gaps":gaps,"unassigned_technical":technical[:1000],"unassigned_technical_count":len(technical),"source_snapshots":trace.get("snapshots",[]),"complete":False,"assertion_result":"not_checked",
+            "gaps":gaps,"unassigned_technical":technical[:1000],"unassigned_technical_count":len(technical),"unassigned_database":trace.get("sql_unlinked_tables",[]),"technical_modules":[{"id":m["id"],"path":m["path"]} for m in technical_modules],"source_snapshots":trace.get("snapshots",[]),"complete":False,"assertion_result":"not_checked",
             "fingerprint":digest([state.get("session_id"),state["revision"],trace.get("snapshots",[]),values,gaps])}
 
 
@@ -189,7 +235,7 @@ def save_reviewed(project,user,report,selected):
     result={"created":[],"existing":[]}
     for key in sorted(selected):
         row=rows[key]
-        module=ProductModule.objects.filter(project=project,pk=row["module_id"],kind="page").first()
+        module=ProductModule.objects.filter(project=project,pk=row["module_id"],kind="technical" if row["kind"]=="sql_technical" else "page").first()
         if not module:raise ValueError("模块已变化，请重新预览")
         req=Requirement.objects.filter(project=project,origin_key=key).first()
         if req:

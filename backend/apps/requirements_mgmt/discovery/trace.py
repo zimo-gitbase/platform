@@ -6,6 +6,7 @@ from .javascript import ComponentFlow
 from .contracts import ContractIndex
 from .python_routes import PythonRoutes
 from .python_flow import BackendFlow
+from .sql_schema import SQLSchema
 
 
 def link_actions(index: SourceIndex, state: dict) -> dict:
@@ -19,6 +20,8 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     matched_operations = set()
     routes = PythonRoutes(index)
     backend = BackendFlow(routes)
+    sql=SQLSchema(index)
+    matched_tables=set()
     assigned = set()
     points = []
     if trace.get("capture") != "chromium":
@@ -57,6 +60,12 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
             # Keep stack order (initiator first), including unresolved frames.
             row["stack"] = [locate(frame) for frame in request.get("stack", [])]
             row["contract"] = contracts.check(row)
+            schema=sql.match_request(row)
+            if schema is not None:
+                row["sql_schema"]=schema
+                if schema.get("status")=="candidate":
+                    bound=schema["schema"]
+                    matched_tables.add((bound["source_id"],bound["table"]))
             if "operation" in row["contract"]:
                 matched_operations.add(row["contract"]["operation"]["route_id"])
             endpoint, info = routes.lookup(row)
@@ -74,4 +83,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
             "unlinked_operations": [op for op in contracts.operations if op["route_id"] not in matched_operations],
             "unlinked_endpoints": [ep.identity for ep in routes.endpoints if ep.identity["route_id"] not in assigned],
             "route_gaps": routes.gaps,
+            "sql_schema_inventory":sql.inventory(),"sql_schema_gaps":sql.gaps,
+            "sql_unlinked_tables":[{"source_id":d["source_id"],"table":d["table"],"declarations":len(d["declarations"])}
+                for d in sql.inventory() if (d["source_id"],d["table"]) not in matched_tables],
             "assertion_result": "not_checked"}

@@ -34,6 +34,20 @@
           </div>
         </div>
       </details>
+      <details v-if="result.sql_schema_inventory?.length||result.sql_schema_gaps?.length" data-testid="sql-schema-evidence">
+        <summary>SQL 数据库声明 · {{result.sql_schema_inventory?.length||0}} 张表 · {{result.sql_schema_gaps?.length||0}} 项解析缺口</summary>
+        <p>来自实际 SQL 文件。迁移次序、数据库部署、实际执行与线上数据均未核实；不把表名推断为业务页面。</p>
+        <div class="locations">
+          <details v-for="t in result.sql_schema_inventory" :key="t.source_id+':'+t.table">
+            <summary>{{t.table}} · {{t.declarations.length}} 项声明</summary>
+            <div v-for="(d,i) in t.declarations" :key="i" class="frame">
+              {{d.kind}} {{d.field||d.fields?.join(', ')||''}} {{d.type||''}} {{limits(d.constraints)}} {{d.conditional?'（条件式）':''}} · {{d.source.file}}:{{d.source.line}}
+              <small v-if="d.references"> → {{d.references.table}} {{d.references.fields.join(', ')}}</small>
+            </div>
+          </details>
+          <div v-for="(g,i) in result.sql_schema_gaps" :key="'sql'+i" class="gap">{{g.reason}} · {{g.source?.file}}:{{g.source?.line}}</div>
+        </div>
+      </details>
       <div class="locations">
         <article v-for="a in result.actions" :key="a.sequence">
           <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b>
@@ -52,6 +66,7 @@
               </template>
               <span v-else class="gap">{{q.implementation.status==='ambiguous'?'多条后端路由可能匹配，暂不绑定':'未定位到注册的后端路由'}}</span>
             </div>
+            <div v-if="q.sql_schema" class="frame"><b>数据表关联候选（请求路径约定）</b> · {{q.sql_schema.status==='candidate'?q.sql_schema.schema.table:q.sql_schema.status==='ambiguous'?'存在歧义':'未定位'}} · 不是数据库执行证明</div>
             <details v-if="q.backend_flow" data-testid="backend-flow">
               <summary>后端与数据库证据 · {{q.backend_flow.database.length}} 个关联操作</summary>
               <p>源码静态路径与模型定义；服务器部署版本、实际 SQL 执行和数据库状态未验证。</p>

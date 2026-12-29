@@ -2,6 +2,9 @@
   <details class="atoms" data-testid="atomic-candidates">
     <summary>生成原子需求（实际证据 · 待复核）</summary>
     <p>先捕获页面模块目录，再根据实际操作、源码、接口及数据库声明生成；不读取历史需求，不把候选当成已通过。</p>
+    <el-select v-if="technicalModules.length" v-model="technicalId" placeholder="可选：将未关联 SQL 声明归到技术模块" clearable size="small" style="width:100%">
+      <el-option v-for="m in technicalModules" :key="m.id" :value="m.id" :label="m.path"/>
+    </el-select>
     <el-button type="primary" plain size="small" :disabled="disabled||busy" :loading="busy" data-testid="atoms-preview" @click="preview">生成候选</el-button>
     <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
     <template v-if="report">
@@ -15,7 +18,7 @@
       <div class="atom-scroll">
         <article v-for="a in visibleRows" :key="a.origin_key" class="atom">
           <el-checkbox :model-value="selected.includes(a.origin_key)" :disabled="disabled||busy" :data-testid="'atom-'+a.origin_key" @change="(v:any)=>toggle(a.origin_key,!!v)"><b>{{a.title}}</b></el-checkbox>
-          <div>{{a.module}} · {{a.evidence_basis==='observed_behavior'?'观察到的行为':'静态证据候选'}} · 待审核</div>
+          <div>{{a.module}} · {{a.evidence_basis==='observed_behavior'?'观察到的行为':a.evidence_basis==='technical_sql_declaration'?'独立技术声明':'静态证据候选'}} · 待审核</div>
           <dl>
             <dt>触发条件</dt><dd>{{a.trigger}}</dd>
             <dt>前置条件</dt><dd>{{a.preconditions}}</dd>
@@ -43,6 +46,11 @@
         <summary>未归属技术入口 {{report.unassigned_technical_count}}（勿归入任意页面）</summary>
         <div class="atom-scroll"><div v-for="(t,i) in report.unassigned_technical" :key="i">{{t.method}} {{t.template}} · {{t.source?.file}}:{{t.source?.line}}</div></div>
       </details>
+      <details v-if="report.unassigned_database?.length">
+        <summary>未关联页面的数据库表 {{report.unassigned_database.length}} · 需技术模块</summary>
+        <div class="atom-scroll"><div v-for="(t,i) in report.unassigned_database" :key="i">{{t.table}} · {{t.declarations}} 项源码声明</div></div>
+        <p>如需形成技术候选，请先在共享模块目录创建技术模块，选择它后重新生成。不会自动把表归入业务页面。</p>
+      </details>
       <el-button type="primary" size="small" :disabled="disabled||busy||!selected.length" :loading="busy" data-testid="atoms-save" @click="save">审核选中并保存</el-button>
       <p v-if="saved" data-testid="atoms-saved">{{saved}}</p>
     </template>
@@ -54,6 +62,7 @@ import {ElMessageBox} from 'element-plus'
 import {api} from '../api'
 const props=defineProps<{projectId:number;sessionId:string;revision:number;sourceIds:number[];disabled:boolean}>()
 const emit=defineEmits<{(e:'saved'):void}>()
+const technicalModules=ref<any[]>([]),technicalId=ref<number|null>(null)
 const report=ref<any>(null),busy=ref(false),error=ref(''),selected=ref<string[]>([]),keyword=ref(''),page=ref(1),saved=ref('')
 const filtered=computed(()=>{const k=keyword.value.trim().toLowerCase();return (report.value?.candidates||[]).filter((a:any)=>!k||(a.title+' '+a.module).toLowerCase().includes(k))})
 const visibleRows=computed(()=>filtered.value.slice((page.value-1)*12,page.value*12))
@@ -61,12 +70,14 @@ const reasonText=(r:string)=>({page_module_not_confirmed:'页面模块尚未确�
 let epoch=0
 watch(()=>[props.projectId,props.sessionId,props.revision,...props.sourceIds],()=>{epoch++;report.value=null;selected.value=[];busy.value=false;saved.value='';page.value=1})
 watch(keyword,()=>{page.value=1})
+watch(()=>props.projectId,()=>{technicalModules.value=[];technicalId.value=null})
+watch(technicalId,()=>{epoch++;report.value=null;selected.value=[];busy.value=false;saved.value=''})
 function toggle(key:string,on:boolean){selected.value=on?[...new Set([...selected.value,key])]:selected.value.filter(x=>x!==key)}
 function selectPage(){for(const row of visibleRows.value)toggle(row.origin_key,true)}
-const body=()=>({session_id:props.sessionId,revision:props.revision,source_ids:[...props.sourceIds]})
+const body=()=>({session_id:props.sessionId,revision:props.revision,source_ids:[...props.sourceIds],technical_module_id:technicalId.value||undefined})
 async function preview(){
  if(busy.value||props.disabled)return;const n=++epoch;busy.value=true;error.value='';saved.value='';selected.value=[];report.value=null
- try{const r=await api.requirementDiscovery(props.projectId,'atomic-preview',body());if(n===epoch){report.value=r;page.value=1}}
+ try{const r=await api.requirementDiscovery(props.projectId,'atomic-preview',body());if(n===epoch){report.value=r;technicalModules.value=r.technical_modules||[];page.value=1}}
  catch(e:any){if(n===epoch)error.value=e.message}finally{if(n===epoch)busy.value=false}
 }
 async function save(){

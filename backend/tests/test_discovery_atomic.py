@@ -60,3 +60,22 @@ class AtomTests(TestCase):
             self.assertEqual(call("atomic-save",confirm=True,fingerprint="stale",selected=keys)[1],409)
             self.assertEqual(call("atomic-save",confirm=True,fingerprint=result["fingerprint"],selected=["unknown"])[1],400)
             self.assertEqual(call("atomic-save",confirm=True,fingerprint=result["fingerprint"],selected=keys)[1],200)
+
+
+    def test_real_schema_declaration_requires_explicit_technical_module(self):
+        self.trace["sql_schema_inventory"]=[{"source_id":1,"table":"public.item","declarations":[
+            {"kind":"column","field":"name","type":"varchar(24)","constraints":{"not_null":True},"source":self.src},
+            {"kind":"unique_index","fields":["name"],"conditional":True,"source":self.src}
+        ]}]
+        self.trace["sql_unlinked_tables"]=[{"source_id":1,"table":"public.item","declarations":2}]
+        self.assertFalse(any(c["kind"]=="sql_technical" for c in atomic_candidates(self.project,self.state,self.trace)["candidates"]))
+        with self.assertRaises(ValueError):atomic_candidates(self.project,self.state,self.trace,self.a.pk)
+        tech=ProductModule.objects.create(project=self.project,name="Database",path="Database",kind="technical",stable_key="manual:database")
+        report=atomic_candidates(self.project,self.state,self.trace,tech.pk)
+        candidates=[c for c in report["candidates"] if c["kind"]=="sql_technical"]
+        self.assertEqual(len(candidates),2)
+        self.assertTrue(all(c["module_id"]==tech.pk and c["evidence_basis"]=="technical_sql_declaration" for c in candidates))
+        self.assertTrue(all(e["source_type"]=="doc_config" for c in candidates for e in c["evidences"]))
+        result=save_reviewed(self.project,self.user,report,[c["origin_key"] for c in candidates])
+        self.assertEqual(len(result["created"]),2)
+        self.assertFalse(RequirementEvidence.objects.filter(source_type="runtime_state").exists())
