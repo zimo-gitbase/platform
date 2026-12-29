@@ -51,6 +51,19 @@
               </template>
               <span v-else class="gap">{{q.implementation.status==='ambiguous'?'多条后端路由可能匹配，暂不绑定':'未定位到注册的后端路由'}}</span>
             </div>
+            <details v-if="q.backend_flow" data-testid="backend-flow">
+              <summary>后端与数据库证据 · {{q.backend_flow.database.length}} 个关联操作</summary>
+              <p>源码静态路径与模型定义；服务器部署版本、实际 SQL 执行和数据库状态未验证。</p>
+              <div v-for="(fn,j) in q.backend_flow.functions" :key="'bf'+j">{{fn.source.symbol}} · {{fn.source.file}}:{{fn.source.line}}</div>
+              <div v-for="(r,j) in q.backend_flow.rules" :key="'br'+j" class="frame">当 {{r.condition}} {{r.branch?'成立':'不成立'}} → {{r.effect}} · {{r.source.file}}:{{r.source.line}}</div>
+              <div v-for="(d,j) in q.backend_flow.database" :key="'db'+j" class="frame">
+                {{d.model}} · {{d.chain.map((op:any)=>op.operation+'('+op.field_keys.join(', ')+')').join(' → ')}} · {{d.access==='write_candidate'?'潜在写入':'潜在查询'}}<br/>
+                操作 {{d.source.file}}:{{d.source.line}} · 模型 {{d.model_source.file}}:{{d.model_source.line}}
+                <div v-for="f in d.fields" :key="f.field">{{f.field}} {{f.type}} {{limits(f.constraints)}} · {{f.source.file}}:{{f.source.line}}</div>
+                <div v-for="(c,k) in d.constraints" :key="k">{{c.kind}} {{c.fields?.join(', ')||c.condition}} · {{c.source.file}}:{{c.source.line}}</div>
+              </div>
+              <div v-for="g in q.backend_flow.gaps" :key="g" class="gap">{{gapText(g)}}</div>
+            </details>
             <div v-if="q.contract" data-testid="contract">
               <b>{{q.status||'无响应码'}} · {{contractStatus[q.contract.status]}}</b>
               <div v-for="(d,k) in q.contract.references" :key="'d'+k">文档提及，非验收结论 · {{d.source.file}}:{{d.source.line}}</div>
@@ -97,7 +110,7 @@ const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),er
 const contractStatus:Record<string,string>={candidate:'方法和路径匹配，契约待确认',conflict:'响应或请求与契约冲突',ambiguous:'多份契约匹配',unmatched:'缺少契约'}
 const limits=(fields:Record<string,string>)=>Object.entries(fields||{}).map(([k,v])=>k+' '+v).join(' · ')
 const gapText=(reason:string)=>({
-  method_unresolved:'没有明确的方法声明',urlconf_unresolved:'未能解析路由引用',urlconf_dynamic:'动态路由或路径待核实',
+  database_access_not_resolved:'未定位到明确绑定的数据库访问',inherited_handler_unresolved:'继承的处理方法需进一步核对',backend_flow_budget:'后端分析预算已用完',backend_call_depth:'更深后端调用未展开',condition_not_resolved:'条件表达式待解析',method_unresolved:'没有明确的方法声明',urlconf_unresolved:'未能解析路由引用',urlconf_dynamic:'动态路由或路径待核实',
   urlconf_missing:'路由表缺失',urlconf_cycle:'递归挂载或嵌套过深',python_not_parsed:'后端源码未解析',
   operation_not_found:'无匹配的 OpenAPI 操作',ambiguous_operation:'存在多个可能的操作，尚未绑定',
   invalid_contract:'接口契约解析失败',invalid_template:'不支持的路径模板',variable_server_prefix:'服务前缀不确定',

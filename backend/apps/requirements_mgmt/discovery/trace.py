@@ -5,6 +5,7 @@ from .sources import SourceIndex
 from .javascript import ComponentFlow
 from .contracts import ContractIndex
 from .python_routes import PythonRoutes
+from .python_flow import BackendFlow
 
 
 def link_actions(index: SourceIndex, state: dict) -> dict:
@@ -17,6 +18,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     gaps.extend(contracts.gaps)
     matched_operations = set()
     routes = PythonRoutes(index)
+    backend = BackendFlow(routes)
     assigned = set()
     points = []
     if trace.get("capture") != "chromium":
@@ -61,6 +63,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
             if endpoint:
                 assigned.add(endpoint.identity["route_id"])
                 row["implementation"] = {**info, "status": "candidate", "deployed_version": "unknown"}
+                row["backend_flow"] = backend.describe(endpoint)
             else:
                 row["implementation"] = info
             action["requests"].append(row)
