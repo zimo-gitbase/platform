@@ -85,11 +85,15 @@ def page_candidates(state):
         key=obs.get("page_key")
         if not isinstance(key,str) or not _KEY.fullmatch(key):return None
         key="page:"+key
-        headings=obs.get("headings") or []
+        headings=obs.get("primary_headings") if "primary_headings" in obs else obs.get("headings")
+        headings=headings or []
         label=label or (headings[0] if headings else obs.get("title")) or "未命名页面"
         label=" ".join(str(label).replace("/","／").replace("\\","／").split())[:80] or "未命名页面"
         if key in candidates:
             existing=candidates[key]
+            if existing["kind"]=="pending" and kind=="page" and cause and not obs.get("dialog"):
+                existing.update(kind="page",parent_key=parent if parent!=key else None,name=label,
+                    evidence={"observation":obs,"transition":cause,"assertion_result":"not_checked"})
             if parent and parent!=existing["parent_key"] and parent!=key and parent not in existing["alternate_parents"]:
                 existing["alternate_parents"].append(parent)
             return key
@@ -98,31 +102,40 @@ def page_candidates(state):
         return key
     root=state.get("root_observation")
     if isinstance(root,dict):
-        add(root,kind="pending" if root.get("dialog") else "page")
-    for event in state.get("events",[]):
+        add(root,kind="pending" if root.get("dialog") or root.get("render_settled") is False else "page")
+    for event in state.get("navigation_events",state.get("events",[])):
         if not isinstance(event,dict) or event.get("status") not in ("performed","blocked_requests") or event.get("action") not in ("click","click_point","press","back","navigate"):
             continue
         before,after=event.get("from_page"),event.get("to_page")
-        if not isinstance(before,dict) or not isinstance(after,dict) or before.get("page_key")==after.get("page_key"):
+        if not isinstance(before,dict) or not isinstance(after,dict) or before.get("page_key")==after.get("page_key") or after.get("render_settled") is False:
             continue
-        bk=add(before,kind="pending" if before.get("dialog") else "page")
+        bk=add(before,kind="pending" if before.get("dialog") or before.get("render_settled") is False else "page")
         # Back/explicit URL navigation shows a page but not its parent. A new unknown
         # entry is a pending candidate, not fabricated as child of previous page.
         if event["action"] in ("back","navigate"):
             add(after,kind="pending",cause=event)
             continue
         control=event.get("control") or {}
-        root_nav=control.get("region") in ("nav","navigation","aside","header") and control.get("tag")=="a"
+        root_nav=(control.get("nav_scope")=="global" and
+                  (control.get("tag")=="a" or control.get("role") in ("link","menuitem","tab") or control.get("tag")=="button"))
+        if "nav_scope" not in control: # compatibility with older Runner snapshots
+            root_nav=control.get("region") in ("nav","navigation","aside","header") and control.get("tag")=="a"
         parent=None if root_nav else bk
         if control.get("role")=="tab" and bk in candidates:
             prior=candidates[bk]
             prior_control=(prior["evidence"].get("transition") or {}).get("control") or {}
-            if prior_control.get("role")=="tab" and prior.get("parent_key"):
+            same_group=(not control.get("group_key") and not prior_control.get("group_key")) or (
+                bool(control.get("group_key")) and control.get("group_key")==prior_control.get("group_key"))
+            if prior_control.get("role")=="tab" and prior.get("parent_key") and same_group:
                 parent=prior["parent_key"]
         changed_route=before.get("url")!=after.get("url")
-        changed_semantic=(before.get("headings")!=after.get("headings") or before.get("breadcrumbs")!=after.get("breadcrumbs") or before.get("active")!=after.get("active"))
+        changed_semantic=(before.get("primary_headings",before.get("headings"))!=after.get("primary_headings",after.get("headings")) or before.get("title")!=after.get("title") or before.get("breadcrumbs")!=after.get("breadcrumbs") or before.get("active")!=after.get("active"))
         # Dialogs and pixel-only/no-semantic transitions are not auto-classified as modules.
         pending=after.get("dialog") or not (changed_route or changed_semantic) or not control
+        # Same-URL non-navigation controls can alter content or open a state without a new page.
+        # ARIA/landmark navigation is stronger evidence; everything else awaits review.
+        if not changed_route and control.get("role") not in ("tab","link","menuitem") and not root_nav:
+            pending=True
         label=control.get("label") if control.get("label") and (root_nav or control.get("role")=="tab") else ""
         if control.get("role")=="tab":
             label=re.sub(r"\s*[（(]\d+[）)]$","",label).strip()
@@ -130,6 +143,8 @@ def page_candidates(state):
     if not candidates and state.get("page_observation"):
         add(state["page_observation"],kind="pending")
     for c in candidates.values():
+        c["evidence"]["observation_limits"]={"navigation_truncated":bool(state.get("navigation_truncated")),
+            "control_scan_truncated":bool(state.get("control_scan_truncated")),"full_coverage_verified":False}
         if isinstance(state.get("source_snapshot"),dict):
             c["evidence"]["source_snapshot"]=state["source_snapshot"]
         event=c["evidence"].get("transition") or {}
@@ -145,6 +160,15 @@ def save_candidates(project,candidates):
     pending_root=None
     for c in candidates:
         key=c["stable_key"]
+        legacy=c.get("evidence",{}).get("observation",{}).get("legacy_page_key")
+        # Upgrade only an exact, previously captured v1 hash; preserve primary key and
+        # all asset links. Never match by similar labels, route prefixes or historical counts.
+        if key not in saved and c.get("kind")=="page" and isinstance(legacy,str) and _KEY.fullmatch(legacy):
+            old=saved.get("page:"+legacy)
+            if old is not None and old.stable_key=="page:"+legacy and old.kind=="page":
+                old.stable_key=key
+                old.save(update_fields=["stable_key","updated_at"])
+                saved[key]=old
         if key in saved:
             n=saved[key]
             # Keep user-managed parent/name and existing asset identity; append current observation.

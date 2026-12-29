@@ -36,7 +36,7 @@ def snapshot(ctx,session_id,refresh,include_image):
 
 @browser_group.command("action")
 @click.argument("session_id")
-@click.argument("action",type=click.Choice(["click","click_point","fill","press","back","navigate","scroll","wait"]))
+@click.argument("action",type=click.Choice(["click","click_point","fill","press","back","navigate","scroll","wait","discover"]))
 @click.option("--revision",type=int,required=True)
 @click.option("--target")
 @click.option("--value",help="测试输入；敏感数据应在平台面板手动输入")

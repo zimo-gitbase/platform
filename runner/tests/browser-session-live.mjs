@@ -6,11 +6,12 @@ import {once} from 'node:events';
 import {setTimeout as sleep} from 'node:timers/promises';
 import path from 'node:path';
 const root=path.resolve(import.meta.dirname,'..');
-let writes=0;
+let writes=0,dangerousReads=0;
 const target=http.createServer((req,res)=>{
   if(req.method==='POST'){writes++;res.end('write');return}
+  if(req.url==='/delete'||req.url==='/download'){dangerousReads++;res.end('unsafe read');return}
   res.setHeader('Content-Type','text/html');
-  if(req.url==='/deep'){res.end('<h1>Deep detail</h1><canvas width="120" height="100"></canvas><script>let c=document.querySelector("canvas").getContext("2d");c.fillStyle="red";c.fillRect(10,10,80,80)</script>');return;}
+  if(req.url==='/deep'){res.end('<h1>Deep detail</h1><a href="/delete">Delete account</a><a href="/download" download>Download</a><canvas width="120" height="100"></canvas><script>let c=document.querySelector("canvas").getContext("2d");c.fillStyle="red";c.fillRect(10,10,80,80)</script>');return;}
   res.end('<h1>Discovery</h1><nav><button id="other" onclick="document.querySelector(\'h1\').textContent=\'Other\'">Other</button><button id="wanted" onclick="document.querySelector(\'h1\').textContent=\'Child\';document.querySelector(\'main\').innerHTML=\'<a href=&quot;/deep&quot;>Detail</a>\'">Requested child</button></nav><main><button onclick="fetch(\'/write\',{method:\'POST\'}).catch(()=>{})">Write</button></main>');
 });
 target.listen(0,'127.0.0.1');await once(target,'listening');
@@ -36,8 +37,9 @@ try{
   assert(s.headings.includes('Child'));assert.notEqual(s.screenshot_sha256,before);
   assert.equal(s.url,url+'/');assert.equal(s.session_id,id);
   const latest=await request(p+'/latest',{owner:'p1:u1'});assert.equal(latest[1].state.revision,s.revision);
-  await go('click',{target:s.controls.find(c=>c.label==='Detail').id});
-  assert(s.headings.includes('Deep detail'));assert.equal(s.url,url+'/deep');assert.equal(s.session_id,id);
+  const explored=await go('discover');assert.equal(explored.discovery.status,'observed');assert.equal(explored.event.automatic_discovery,true);
+  assert(s.headings.includes('Deep detail'));assert.equal(s.url,url+'/deep');assert.equal(s.session_id,id);assert(s.navigation_events.length>=2);
+  const noMore=await go('discover');assert.equal(noMore.discovery.status,'no_safe_candidate_on_current_page');assert.equal(noMore.discovery.complete,false);assert.equal(dangerousReads,0);
   const denied=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action:'navigate',url:'https://example.invalid/'});
   assert.equal(denied[0],422);s=denied[1].state;
   await go('back');assert(s.headings.includes('Discovery')||s.headings.includes('Child'));

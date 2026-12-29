@@ -44,6 +44,37 @@ class ProductModuleTests(TestCase):
         second=save_candidates(self.project,rows)
         self.assertEqual([m.pk for m in saved],[m.pk for m in second])
         self.assertEqual(saved[-1].parent.kind,"pending")
+    def test_global_button_nested_tab_groups_and_retained_navigation(self):
+        def page(k,name,url):
+            return {"page_key":k*24,"primary_headings":[name],"headings":[name],"title":name,"url":url}
+        a=page("a","Home","http://localhost/")
+        b=page("b","Workspace","http://localhost/work")
+        c=page("c","Projects","http://localhost/work")
+        d=page("d","Project detail","http://localhost/work")
+        e=page("e","Activity","http://localhost/work")
+        def event(src,dest,role,group,scope="content",tag="button"):
+            return {"action":"click","status":"performed","from_page":src,"to_page":dest,
+                "control":{"role":role,"region":"nav","nav_scope":scope,"tag":tag,
+                    "group_key":group,"label":dest["title"]}}
+        graph=[event(a,b,"button","header","global"),event(b,c,"tab","outer","tablist"),
+               event(c,d,"tab","inner","tablist"),event(d,e,"tab","inner","tablist")]
+        rows=page_candidates({"root_observation":a,"events":[],"navigation_events":graph})
+        by_name={r["name"]:r for r in rows}
+        self.assertIsNone(by_name["Workspace"]["parent_key"])
+        self.assertEqual(by_name["Projects"]["parent_key"],by_name["Workspace"]["stable_key"])
+        self.assertEqual(by_name["Project detail"]["parent_key"],by_name["Projects"]["stable_key"])
+        self.assertEqual(by_name["Activity"]["parent_key"],by_name["Projects"]["stable_key"])
+        self.assertFalse(by_name["Activity"]["evidence"]["observation_limits"]["full_coverage_verified"])
+    def test_exact_legacy_observation_preserves_module_id(self):
+        old={"page_key":"a"*24,"headings":["Original"],"url":"http://localhost/"}
+        first=save_candidates(self.project,page_candidates({"root_observation":old}))[0]
+        req=create_requirement(self.project,"Req","content",user=self.owner,module=first.path)
+        new={**old,"page_key":"b"*24,"legacy_page_key":"a"*24,"primary_headings":["Original"]}
+        second=save_candidates(self.project,page_candidates({"root_observation":new}))[0]
+        self.assertEqual(first.pk,second.pk)
+        self.assertEqual(second.stable_key,"page:"+"b"*24)
+        req.refresh_from_db();self.assertEqual(req.module_node_id,first.pk)
+        self.assertEqual(ProductModule.objects.filter(project=self.project).count(),1)
     def test_cross_project_module_rejected(self):
         other=Project.objects.create(name="second",key="OTHER",owner=self.owner)
         foreign=create_manual(other,"Not mine")

@@ -33,6 +33,8 @@
         <el-button :disabled="busy" size="small" data-testid="browser-refresh" @click="action('snapshot')">重新截图</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
+        <el-button :disabled="busy||state.allow_writes" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
+        <small v-if="discoveryNote">{{discoveryNote}}</small>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-module-preview" @click="previewModules">捕获页面模块</el-button>
         <el-button :disabled="busy" size="small" type="danger" plain data-testid="browser-close" @click="close">关闭会话</el-button>
@@ -84,7 +86,7 @@ const emit=defineEmits<{(e:'update:modelValue',value:boolean):void;(e:'modules-c
 const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue',v)})
 const url=ref(''), selected=ref(''), sessions=ref<any[]>([]),state=ref<any>(null),busy=ref(false),error=ref(''),allowWrites=ref(false),vision=ref('')
 const values=reactive<Record<string,string>>({})
-const modulePreview=ref<any>(null)
+const modulePreview=ref<any>(null),discoveryNote=ref('')
 const sourceType=ref<'local'|'github'>('local'),sourceAddress=ref(''),sourceSubpath=ref(''),sourceBranch=ref(''),allowBuild=ref(false),sourceBusy=ref(false),runtimeId=ref(''),runtimeUrl=ref('')
 const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
 let timer:number|undefined, epoch=0
@@ -112,8 +114,8 @@ async function stopSource(){
   catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
 }
 async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
-  busy.value=true;error.value='';vision.value=''
-  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch)setState(r.state)}
+  busy.value=true;error.value='';vision.value='';discoveryNote.value=''
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=r.discovery.status==='observed'?'已观察一次真实交互（非全站覆盖）':r.discovery.status==='render_unsettled'?'页面尚未稳定，请等待并重新截图。':r.discovery.status==='budget_reached'?'本会话探索达到预算，未证实完整覆盖。':'当前页无未探索的安全链接；仍需检查其他页面和交互。'}}
   catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
   finally{busy.value=false}}
 function clickScreen(e:MouseEvent){if(!state.value||busy.value)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect()

@@ -17,7 +17,7 @@ from apps.core.api import current_operator, can_write_project, parse_body
 from apps.projects.models import Project
 
 _SESSION = re.compile(r"^[0-9a-f-]{36}$")
-_ALLOWED_ACTIONS = {"snapshot", "click", "click_point", "fill", "press", "back", "navigate", "scroll", "wait"}
+_ALLOWED_ACTIONS = {"snapshot", "click", "click_point", "fill", "press", "back", "navigate", "scroll", "wait", "discover"}
 
 
 def _err(message, status=400):
@@ -136,7 +136,9 @@ def master_browser_command(project_id, operator_id, name, args):
         payload["allow_writes"] = False
     result, _ = browser_command(project_id,operator_id,command,session_id=args.get("session_id",""),payload=payload)
     if isinstance(result.get("state"),dict):
-        result["state"] = {k:v for k,v in result["state"].items() if k!="screenshot"}
+        state=result["state"]
+        result["state"] = {k:v for k,v in state.items() if k not in ("screenshot","navigation_events")}
+        result["state"]["navigation_observation_count"]=len(state.get("navigation_events",[]))
     if name == "run_autonomous_browser" and result.get("ok"):
         result["notice"] = "已打开真实持久会话；旧 heuristic 随机点击已禁用，请根据当前快照逐步调用 browser_action"
     return result
