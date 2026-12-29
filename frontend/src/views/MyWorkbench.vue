@@ -322,7 +322,7 @@
       :close-on-click-modal="false" :close-on-press-escape="!deleteBusy && !deleteStopBusy" :show-close="!deleteBusy && !deleteStopBusy" destroy-on-close>
       <div v-loading="deleteLoading" data-testid="project-delete-dialog">
         <el-alert type="error" :closable="false" show-icon title="软删除：隐藏该项目及全部关联数据，保留数据库历史。" />
-        <p v-if="deleteTarget"><b>{{deleteTarget.name}}</b> · <code>{{deleteTarget.key}}</code></p>
+        <p v-if="deleteTarget"><b>{{deleteImpact?.project?.name ?? deleteTarget.name}}</b> · <code>{{deleteImpact?.project?.key ?? deleteTarget.key}}</code></p>
         <p class="dim">项目、需求与历史版本、用例、缺陷、执行及配置都将从正常页面与调度中移除；数据库记录仍保留。不删除 GitHub 仓库、本地源码、被测数据库或外部服务数据。</p>
         <el-alert v-if="deleteError" :title="deleteError" type="error" :closable="false" data-testid="project-delete-error" />
         <template v-if="deleteImpact">
@@ -335,18 +335,17 @@
           <div v-if="stopResults.length" data-testid="project-stop-results" class="delete-impact-grid">
             <div v-for="(item,i) in stopResults" :key="i" class="delete-impact-row"><span>{{item.label}} · {{item.count}}</span><b>{{item.status==='closed'?'已关闭':item.status==='stop_unverified'?'无法核实':'已提交停止请求'}}</b></div>
           </div>
-          <p v-if="stopResults.length && !deleteImpact.blockers.length" class="dim">停止检查已通过。现在可以独立确认删除项目。</p>
+          <p v-if="stopResults.length && deleteReady" class="dim">停止检查已通过。现在可以独立确认删除项目。</p>
           <el-alert v-if="deleteImpact.runtime_check==='unavailable'" title="Runner 当前不可核对；请确认已停止该项目的浏览器与预览，或明确接受无法核实其状态。" type="warning" :closable="false" />
-          <el-checkbox v-model="deleteStopped" :disabled="deleteBusy || deleteStopBusy || !deleteImpact.confirmation" data-testid="project-delete-stopped">我确认已停止任务并了解项目将被隐藏、历史数据仍保留；Runner 不可达时，接受其状态无法核实。</el-checkbox>
-          <p>输入项目标识 <b>{{deleteTarget?.key}}</b> 以确认：</p>
-          <el-input v-model="deleteKey" :disabled="deleteBusy || deleteStopBusy || !deleteImpact.confirmation" placeholder="输入完整项目标识" data-testid="project-delete-key" />
+          <el-checkbox v-model="deleteStopped" class="delete-confirm-check" :disabled="deleteBusy || deleteStopBusy || !deleteReady" data-testid="project-delete-stopped">我确认隐藏项目「{{deleteImpact.project?.name ?? deleteTarget?.name}}」及其全部关联数据，保留数据库历史；如 Runner 不可达，我接受无法核实其状态。</el-checkbox>
+          <p v-if="deleteDisabledReason" class="dim" role="status" data-testid="project-delete-disabled-reason">{{deleteDisabledReason}}</p>
         </template>
-        <el-button v-if="!deleteLoading && (!deleteImpact?.confirmation || deleteError)" size="small" :disabled="deleteBusy || deleteStopBusy" @click="previewDeleteProject">重新检查</el-button>
+        <el-button v-if="!deleteLoading && (!deleteReady || deleteError)" size="small" :disabled="deleteBusy || deleteStopBusy" @click="previewDeleteProject">重新检查</el-button>
       </div>
       <template #footer>
         <el-button :disabled="deleteBusy || deleteStopBusy" @click="deleteDlg=false">取消</el-button>
         <el-button type="danger" :loading="deleteBusy"
-          :disabled="deleteStopBusy || deleteLoading || !deleteImpact?.confirmation || !deleteStopped || deleteKey !== deleteTarget?.key"
+          :disabled="!!deleteDisabledReason"
           data-testid="project-delete-confirm" @click="confirmDeleteProject">确认软删除项目</el-button>
       </template>
     </el-dialog>
@@ -442,8 +441,27 @@ const pagedDefects = computed(() => pageSlice(filteredDefects.value))
 watch([assetQuery, onlyOpenBugs, tab], () => { assetPage.value = 1 })
 const projDlg = ref(false); const caseDlg = ref(false); const importDlg = ref(false)
 const deleteDlg=ref(false),deleteTarget=ref<any>(null),deleteImpact=ref<any>(null)
-const deleteLoading=ref(false),deleteBusy=ref(false),deleteStopped=ref(false),deleteKey=ref(''),deleteError=ref('')
+const deleteLoading=ref(false),deleteBusy=ref(false),deleteStopped=ref(false),deleteError=ref('')
 const deleteStopBusy=ref(false),stopResults=ref<any[]>([])
+// Use the exact key from the server's signed preview, never re-type/normalise
+// a legacy identifier. The separately checked acknowledgement and explicit
+// final click are both required; the backend still validates the exact key,
+// actor, project ID, task state and signed inventory.
+const deleteReady=computed(()=>{
+  const p=deleteImpact.value?.project
+  return !!(deleteTarget.value && p && p.id===deleteTarget.value.id &&
+    typeof p.key==='string' && typeof deleteImpact.value.confirmation==='string' &&
+    deleteImpact.value.confirmation && Array.isArray(deleteImpact.value.blockers) &&
+    deleteImpact.value.blockers.length===0)
+})
+const deleteDisabledReason=computed(()=>{
+  if(deleteBusy.value)return '正在确认软删除，请稍候。'
+  if(deleteStopBusy.value||deleteLoading.value)return '正在检查任务和项目数据，请稍候。'
+  if(!deleteReady.value)return '请先停止任务并重新检查，取得最新删除确认。'
+  if(!deleteStopped.value)return '请勾选上方的项目删除确认，再点击确认软删除项目。'
+  return ''
+})
+
 async function confirmStopProjectTasks(){
   if(deleteStopBusy.value||deleteBusy.value||!deleteTarget.value||!deleteImpact.value?.stop_confirmation)return
   const id=deleteTarget.value.id,proof=deleteImpact.value.stop_confirmation
@@ -454,8 +472,8 @@ async function confirmStopProjectTasks(){
   deleteStopBusy.value=true;deleteError.value=''
   try{
     const r=await api.stopProjectTasks(id,proof)
-    deleteImpact.value=r;stopResults.value=r.stop_results||[];deleteKey.value='';deleteStopped.value=false
-    if(r.blockers?.length)ElMessage.warning('仍有任务或会话未确认停止，请重新检查')
+    deleteImpact.value=r;stopResults.value=r.stop_results||[];deleteStopped.value=false
+    if(!deleteReady.value)ElMessage.warning('仍有任务或会话未确认停止，请重新检查')
     else ElMessage.success('停止检查已通过，可以继续确认软删除')
   }catch(e:any){deleteError.value=e?.message||'无法终止任务，请重新检查'}
   finally{deleteStopBusy.value=false}
@@ -465,7 +483,7 @@ let deleteEpoch=0
 async function previewDeleteProject(){
   if(!deleteTarget.value||deleteBusy.value||deleteStopBusy.value)return
   const id=deleteTarget.value.id,n=++deleteEpoch
-  deleteLoading.value=true;deleteError.value='';deleteImpact.value=null;deleteKey.value='';deleteStopped.value=false
+  deleteLoading.value=true;deleteError.value='';deleteImpact.value=null;deleteStopped.value=false
   try{const result=await api.projectDeletePreview(id);if(n===deleteEpoch&&deleteDlg.value)deleteImpact.value=result}
   catch(e:any){if(n===deleteEpoch&&deleteDlg.value)deleteError.value=e?.message||'无法预览删除范围'}
   finally{if(n===deleteEpoch)deleteLoading.value=false}
@@ -478,11 +496,11 @@ function openDeleteProject(row:any){
   void previewDeleteProject()
 }
 async function confirmDeleteProject(){
-  if(deleteBusy.value||deleteStopBusy.value||!deleteImpact.value?.confirmation||!deleteStopped.value||deleteKey.value!==deleteTarget.value?.key)return
+  if(deleteDisabledReason.value)return
   const id=deleteTarget.value.id
   deleteBusy.value=true;deleteError.value=''
   try{
-    const result=await api.deleteProject(id,{confirmation:deleteImpact.value.confirmation,confirm_key:deleteKey.value,confirm:true,runtime_stopped:true})
+    const result=await api.deleteProject(id,{confirmation:deleteImpact.value.confirmation,confirm_key:deleteImpact.value.project.key,confirm:true,runtime_stopped:true})
     if(!result.ok||result.deleted_project_id!==id)throw new Error('未获得删除成功确认')
     store.removeDeletedProject(id);forgetDeletedProjectNavigation(id);delete counts.value[id]
     deleteDlg.value=false
@@ -607,6 +625,10 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 </script>
 
 <style scoped>
+/* 说明文字随对话框换行，长项目名也不会溢出确认框。 */
+.delete-confirm-check { display:flex; align-items:flex-start; height:auto; max-width:100%; margin:12px 0; white-space:normal; }
+.delete-confirm-check :deep(.el-checkbox__label) { white-space:normal; overflow-wrap:anywhere; line-height:1.5; min-width:0; }
+.delete-confirm-check :deep(.el-checkbox__input) { margin-top:2px; flex-shrink:0; }
 .delete-impact-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; margin:12px 0; }
 .delete-impact-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; }
 @media(max-width:600px){.delete-impact-grid{grid-template-columns:1fr}}
