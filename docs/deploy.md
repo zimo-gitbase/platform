@@ -100,6 +100,9 @@ docker compose exec api npx prisma generate          # 需要重新生成 Client
 单独跑一次性容器 `docker compose run --rm backend python manage.py migrate`，
 命令末尾的 `exec gunicorn ...` 之外的部分可用 `entrypoint` 覆盖。
 
+### 本地 Vite 开发代理
+`today` 分支默认使用 Django。前端每次请求读取仓库根目录的 `.backend-port`，由 `sh start-dev.sh` 写入；忽略旧分支遗留的 `.api-port`，不向旧后端回退或重放写请求。后端不可达时返回可操作的 HTTP 502 JSON 提示。确有旧 Go 开发环境时，显式使用 `PLATFORM_DEV_BACKEND=go npm run dev`，或通过 `PLATFORM_DEV_API_PORT` 指定本机端口。生产 nginx 配置不受此更改影响。
+
 ## 4. 健康检查
 
 | 服务 | 检查方式 | 依赖它的人 |
