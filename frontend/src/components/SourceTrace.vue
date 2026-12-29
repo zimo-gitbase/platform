@@ -23,6 +23,21 @@
             <b>{{q.method}} {{q.path}} · 请求 {{q.request_id}}</b>
             <TraceFrame v-for="(frame,i) in [...q.stack].reverse()" :key="i" :frame="frame"/>
           </div>
+          <details v-if="a.component_flow" data-testid="component-flow">
+            <summary>组件调用与条件 · {{a.component_flow.rules.length}} 条静态线索</summary>
+            <p>调用栈可证明运行位置。下面的分支和调用关系由语法分析得到，执行路径及产品意图有待核实。</p>
+            <div v-for="(fn,i) in a.component_flow.functions" :key="'f'+i">
+              {{fn.basis==='runtime_frame'?'栈中函数':'潜在调用'}} · {{fn.source.symbol}} · {{fn.source.file}}:{{fn.source.line}}
+            </div>
+            <div v-for="(edge,i) in a.component_flow.calls" :key="'c'+i" class="frame">
+              {{edge.caller.symbol}}:{{edge.caller.line}} → {{edge.callee.symbol}} · {{edge.callee.file}}:{{edge.callee.line}}
+              <div v-for="(cond,j) in edge.conditions" :key="j">当 {{cond.condition}} {{cond.branch?'成立':'不成立'}}</div>
+            </div>
+            <div v-for="(rule,i) in a.component_flow.rules" :key="'r'+i" class="frame">
+              {{rule.source.symbol}}:{{rule.source.line}} · {{rule.condition}} {{rule.branch===false?'不成立':''}} → {{rule.effect}}
+            </div>
+            <div v-for="g in a.component_flow.gaps" :key="g" class="gap">{{gapText(g)}}</div>
+          </details>
         </article>
       </div>
     </template>
@@ -36,6 +51,9 @@ import {api} from '../api'
 const props=defineProps<{projectId:number; sessionId:string; revision:number; sourceId?:number; disabled:boolean}>()
 const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),error=ref(''),busy=ref(false)
 const gapText=(reason:string)=>({
+  enclosing_function_not_found:'运行位置未定位到函数',script_not_parsed:'源码未能解析',syntax_incomplete:'语法不完整',
+  static_traversal_budget:'调用分析已达预算',call_depth_limit:'更深调用尚未展开',dynamic_dispatch:'动态调用目标未知',
+  lazy_module_unconfirmed:'异步模块的最终调用待核实',
   local_not_authorized:'本地目录未授权或不可用',cache_missing:'缺少本地缓存，请先在项目中同步源码',
   script_digest_unmatched:'没有与运行脚本内容相符的版本',ambiguous_script:'多份相同脚本，无法确定来源',
   source_unavailable:'没有可读的项目源码',source_budget:'文件超过读取预算',trace_budget:'采集预算已用完',

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .sources import SourceIndex
+from .javascript import ComponentFlow
 
 
 def link_actions(index: SourceIndex, state: dict) -> dict:
@@ -9,6 +10,8 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     preview = (state.get("source_snapshot") or {}).get("source_id")
     gaps = list(index.gaps)
     actions = []
+    flow = ComponentFlow(index)
+    points = []
     if trace.get("capture") != "chromium":
         gaps.append({"reason": "trace_unavailable"})
     if trace.get("omitted"):
@@ -19,6 +22,8 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
     def locate(frame):
         point, gap = index.locate(frame, preview)
         out = {"runtime": {k: frame.get(k) for k in ("path", "line", "column", "symbol", "sha256", "event")}}
+        if point and not gap:
+            points.append(point)
         if point:
             out["source"] = point.ref(frame.get("symbol") or "(anonymous)")
             out["basis"] = "matching_build_source_map" if point.generated else "matching_script_sha256"
@@ -27,6 +32,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
         return out
 
     for step in trace.get("actions", []):
+        points.clear()
         action = {k: step.get(k) for k in ("sequence", "action", "control", "before", "after", "status")}
         action["handlers"] = [locate(frame) for frame in step["handlers"]
                               if frame.get("basis") == "trusted_event_listener"]
@@ -42,6 +48,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
             # Keep stack order (initiator first), including unresolved frames.
             row["stack"] = [locate(frame) for frame in request.get("stack", [])]
             action["requests"].append(row)
+        action["component_flow"] = flow.describe(points)
         actions.append(action)
     return {"revision": state["revision"], "actions": actions, "snapshots": index.snapshots,
             "gaps": gaps, "unlinked_requests": trace.get("unlinked_requests", 0),
