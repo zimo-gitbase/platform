@@ -95,6 +95,7 @@ def main():
                 page.locator("[data-testid=browser-url] input,input[data-testid=browser-url]").first.fill(entry)
                 page.get_by_test_id("browser-open").click()
                 screen=page.get_by_test_id("browser-screen");expect(screen).to_be_visible(timeout=40000)
+                expect(page.get_by_test_id("browser-coverage")).to_contain_text("不代表完整产品覆盖")
                 sid=page.get_by_test_id("browser-session-id").inner_text().strip()
                 data=master("browser_latest",{"session_id":sid})["state"]
                 assert "screenshot" not in data and data["session_id"]==sid
@@ -108,11 +109,15 @@ def main():
                 cmd=[str(cli),"--base-url",base,"-p",str(pid),"--json","browser","snapshot",sid]
                 out=subprocess.check_output(cmd,text=True);b=json.loads(out)["state"]
                 assert b["session_id"]==sid and b["revision"]==state["revision"] and b["url"]==state["url"]
+                assert b["coverage"]["complete"] is False and b["coverage"]["observed_pages"]>=2
+                assert any(e["status"]=="observed_transition" for e in b["coverage"]["entries"])
                 target=next(c for c in b["controls"] if c["role"]=="tab" and "缺陷管理" in c["label"])
                 page.get_by_test_id("browser-control-"+target["id"]).click()
                 page.wait_for_function("() => document.querySelector('.bw-bar')?.innerText.includes('/defects')",timeout=25000)
                 final=master("browser_latest",{"session_id":sid})["state"]
                 assert "/defects" in final["url"] and final["session_id"]==sid
+                expect(page.get_by_test_id("browser-coverage")).to_contain_text("待复核控件")
+                assert final["coverage"]["complete"] is False and final["coverage"]["entries_scope"]=="current_page_only"
                 observed=master("browser_modules_preview",{"session_id":sid})
                 assert any("测试用例" in m["name"] for m in observed["candidates"])
                 # This is an explicitly authorized, isolated acceptance run; no real user assets.

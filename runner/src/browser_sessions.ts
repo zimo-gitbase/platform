@@ -1,6 +1,7 @@
 /** Persistent, bounded Chromium sessions. The command caller never supplies executable JS. */
 import * as http from 'http';
 import * as crypto from 'crypto';
+import { BrowserCoverage, navigationReason } from './browser_coverage';
 import type { ElementHandle, Page } from '@playwright/test';
 import { browserManager, type ManagedBrowser, type ManagedContext } from './browser';
 
@@ -10,7 +11,7 @@ type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
   latest: Json; controls: Map<string, ElementHandle>; blocked: Json[]; traffic: Json[];
-  events: Json[]; navigationEvents: Json[]; navigationTruncated: boolean; explored: Set<string>; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number;
+  events: Json[]; navigationEvents: Json[]; navigationTruncated: boolean; explored: Set<string>; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number; coverage:BrowserCoverage;
 };
 const sessions = new Map<string, Session>();
 const MAX_SESSIONS = 6;
@@ -275,6 +276,7 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
     screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex'),captured_at:new Date().toISOString(),allow_writes:s.allowWrites,
     blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60),navigation_events:s.navigationEvents.slice(),navigation_truncated:s.navigationTruncated,control_scan_truncated:scanned<handles.length};
+  s.coverage.observe(s.latest);s.latest.coverage=s.coverage.report(s.latest);
   return s.latest;
 }
 async function open(body:Json){
@@ -287,7 +289,7 @@ async function open(body:Json){
     const context=await browser.newContext({viewport,acceptDownloads:false,serviceWorkers:'block'});
     const page=await context.newPage();
     s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,browser,context,page,
-      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
+      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,coverage:new BrowserCoverage(u.origin),sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
     const active=s;
     await context.context.route('**/*',async route=>{
       const req=route.request();let allowed=false;
@@ -318,9 +320,17 @@ function requireSession(id:string,owner:string){
 }
 async function act(s:Session,body:Json){
   let action=String(body.action||'');
-  check(['snapshot','click','click_point','fill','press','back','navigate','scroll','wait','discover'].includes(action),400,'unsupported action');
+  check(['snapshot','click','click_point','fill','press','back','navigate','scroll','wait','discover','explore'].includes(action),400,'unsupported action');
   check(!s.busy,409,'session busy');
   if(action!=='snapshot')check(Number.isInteger(body.revision)&&body.revision===s.rev,409,'stale snapshot; refresh first');
+  const automatedExplore=action==='explore';
+  let coveragePlan:ReturnType<BrowserCoverage['plan']>['plan'];
+  if(automatedExplore){
+    check(!s.allowWrites,403,'exploration requires read-only session');
+    const next=s.coverage.plan(s.latest);coveragePlan=next.plan;
+    if(!coveragePlan)return {ok:true,state:s.latest,discovery:{status:next.status,complete:false}};
+    action=coveragePlan.kind==='back'?'back':'click';body={...body,target:coveragePlan.target};
+  }
   const automatic=action==='discover';
   const discoveryKey=(c:Control)=> c.panel_tab_group?'panel:'+s.latest.page_observation?.panel_key+':'+c.panel_tab_group+':'+c.label:c.href ? 'link:'+c.href : c.inferred_nav_group?'nav:'+s.latest.url+':'+c.inferred_nav_group+':'+c.label:'tab:'+s.latest.url+':'+c.group_key+':'+c.label;
   if(automatic){
@@ -332,7 +342,6 @@ async function act(s:Session,body:Json){
       discovery:{status:'render_unsettled',attempted:s.explored.size,complete:false,reason:'Refresh once the page renders; no navigation was assumed.'}};
     if(s.explored.size>=300||s.navigationTruncated)return {ok:true,state:s.latest,
       discovery:{status:'budget_reached',attempted:s.explored.size,complete:false}};
-    const unsafe=/\b(log[ -]?out|sign[ -]?out|delete|remove|destroy|reset|checkout|purchase|pay|download|export|submit|unsubscribe|revoke|disable|terminate|shutdown|execute)\b|退出|注销|删除|清空|重置|下载|导出|支付|购买|提交|执行|撤销/i;
     const visited=new Set([s.root?.url,...s.navigationEvents.map(e=>e.to_url)]);
     const visitedNav=new Set<string>();const visitedPanel=new Set<string>();
     for(const obs of [s.root,...s.navigationEvents.map(e=>e.to_page)]){
@@ -341,8 +350,7 @@ async function act(s:Session,body:Json){
       for(const group of obs.nav_selection||[])visitedNav.add('nav:'+obs.url+':'+group.group_key+':'+group.label);
     }
     const choices=(s.latest.controls as Control[]).filter(c=>{
-      let decoded=c.href;try{decoded=decodeURIComponent(c.href)}catch{return false}
-      if(!c.auto_safe||c.disabled||!c.label||unsafe.test(c.label+' '+decoded)||s.explored.has(discoveryKey(c)))return false;
+      if(navigationReason(s.latest,c,s.origin)!=='safe_candidate'||s.explored.has(discoveryKey(c)))return false;
       if(activePanel)return !!c.panel_tab_group&&!c.selected&&!!c.box&&!visitedPanel.has(discoveryKey(c));
       if(c.panel_scope)return false;
       if(c.href)return c.href.startsWith(s.origin+'/')&&!visited.has(c.href);
@@ -355,11 +363,11 @@ async function act(s:Session,body:Json){
   }
   s.busy=true;s.touched=Date.now();const before=s.latest;
   let target='',error='',started=Date.now(),settled=true;s.sequence++;
-  const blockStart=s.blockedTotal;let control:Json|undefined;
+  const blockStart=s.blockedTotal;let control:Json|undefined;let trackedControl:Control|undefined;
   try{
     if(action==='click'||action==='fill'||action==='press'){
       const h=s.controls.get(String(body.target||''));check(h,400,'target not in current snapshot');
-      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};
+      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;trackedControl=c;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};
       check(!c.disabled,400,'control disabled');
       if(action==='click')await h!.click({timeout:5000});
       else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout:5000});}
@@ -368,7 +376,7 @@ async function act(s:Session,body:Json){
       check(Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.x>=0&&body.x<viewport.width&&body.y>=0&&body.y<viewport.height,400,'outside viewport');
       target='pixel';
       const hits=(before.controls as Control[]).filter(c=>c.box&&body.x>=c.box.x&&body.x<c.box.x+c.box.width&&body.y>=c.box.y&&body.y<c.box.y+c.box.height);
-      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};}
+      if(hits.length===1){const c=hits[0];trackedControl=c;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};}
       await s.page.mouse.click(body.x,body.y);
     }else if(action==='navigate'){const u=urlFor(body.url,s.origin);target=cleanUrl(u.href,s.origin);await s.page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});}
     else if(action==='back')await s.page.goBack({waitUntil:'domcontentloaded',timeout:10000});
@@ -384,13 +392,16 @@ async function act(s:Session,body:Json){
     const state=await snapshot(s,settled);
     const event={sequence:s.sequence,action,target,from_view:before.view_id,to_view:state.view_id,from_url:before.url,to_url:state.url,
       from_revision:before.revision,to_revision:state.revision,from_page:before.page_observation,to_page:state.page_observation,control,status:error?'failed':s.blockedTotal>blockStart?'blocked_requests':'performed',
-      error,latency_ms:Date.now()-started,assertion_result:'not_checked',automatic_discovery:automatic};
+      error,latency_ms:Date.now()-started,assertion_result:'not_checked',automatic_discovery:automatic||automatedExplore,exploration_mode:coveragePlan?.kind};
     note(s.events,event);
     if(!error&&settled&&before.page_observation?.page_key!==state.page_observation?.page_key){
       if(s.navigationEvents.length<300)s.navigationEvents.push(event);else s.navigationTruncated=true;
     }
     state.events=s.events.slice(-60);state.navigation_events=s.navigationEvents.slice();state.navigation_truncated=s.navigationTruncated;
-    return {ok:!error,state,event,...(automatic?{discovery:{status:error?'action_failed':'observed',attempted:s.explored.size,complete:false,chosen:control}}:{})};
+    s.coverage.record(before,state,event,coveragePlan,['click','click_point'].includes(action)?trackedControl:undefined);
+    state.coverage=s.coverage.report(state);
+    const mismatch=coveragePlan?.expected&&coveragePlan.expected!==state.page_observation?.page_key;
+    return {ok:!error,state,event,...(automatic||automatedExplore?{discovery:{status:error?'action_failed':mismatch?'revisit_mismatch':coveragePlan?.kind==='back'||coveragePlan?.kind==='replay'?'revisited':'observed',attempted:automatedExplore?state.coverage.automatic_steps:s.explored.size,complete:false,chosen:control,expected_page_key:coveragePlan?.expected}}:{})};
   }catch{await dispose(s);throw new InputError(502,'browser snapshot failed; session closed');}
   finally{s.busy=false;s.touched=Date.now();}
 }

@@ -17,7 +17,7 @@ from apps.core.api import current_operator, can_write_project, parse_body
 from apps.projects.models import Project
 
 _SESSION = re.compile(r"^[0-9a-f-]{36}$")
-_ALLOWED_ACTIONS = {"snapshot", "click", "click_point", "fill", "press", "back", "navigate", "scroll", "wait", "discover"}
+_ALLOWED_ACTIONS = {"snapshot", "click", "click_point", "fill", "press", "back", "navigate", "scroll", "wait", "discover", "explore"}
 
 
 def _err(message, status=400):
@@ -144,6 +144,18 @@ def vision_operation(project_id,operator_id,session_id,command,args):
     return outcome,200
 
 
+def _master_state(state):
+    result={k:v for k,v in state.items() if k not in ("screenshot","navigation_events")}
+    coverage=state.get("coverage")
+    if isinstance(coverage,dict):
+        rows=coverage.get("entries",[])
+        current=[e for e in rows if e.get("page_key")==coverage.get("current_page_key")]
+        result["coverage"]={**{k:v for k,v in coverage.items() if k!="entries"},
+                            "entries":current[:60],"entries_returned":min(len(current),60),
+                            "total_entries":len(rows),"entries_scope":"current_page_only"}
+    return result
+
+
 def master_browser_command(project_id, operator_id, name, args):
     """Explicit tool command; do not send screenshot base64 or input values to model history."""
     if name in ("browser_modules_preview","browser_modules_capture"):
@@ -162,7 +174,7 @@ def master_browser_command(project_id, operator_id, name, args):
         command="visual-next" if name=="browser_visual_next" else "vision-probe"
         result,_=vision_operation(project_id,operator_id,args.get("session_id",""),command,args)
         if isinstance(result.get("state"),dict):
-            result["state"]={k:v for k,v in result["state"].items() if k not in ("screenshot","navigation_events")}
+            result["state"]=_master_state(result["state"])
         return result
     if name == "browser_visual":
         result, status = browser_command(project_id, operator_id,"latest",session_id=args.get("session_id",""))
@@ -180,7 +192,7 @@ def master_browser_command(project_id, operator_id, name, args):
     result, _ = browser_command(project_id,operator_id,command,session_id=args.get("session_id",""),payload=payload)
     if isinstance(result.get("state"),dict):
         state=result["state"]
-        result["state"] = {k:v for k,v in state.items() if k not in ("screenshot","navigation_events")}
+        result["state"] = _master_state(state)
         result["state"]["navigation_observation_count"]=len(state.get("navigation_events",[]))
     if name == "run_autonomous_browser" and result.get("ok"):
         result["notice"] = "已打开真实持久会话；旧 heuristic 随机点击已禁用，请根据当前快照逐步调用 browser_action"

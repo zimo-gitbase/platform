@@ -37,6 +37,9 @@
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
         <el-button :disabled="busy||state.allow_writes||(state.page_observation?.dialog&&!state.page_observation?.panel_key)" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
+        <el-button :disabled="busy||state.allow_writes" size="small" data-testid="browser-explore" @click="action('explore')">探索并回访</el-button>
+        <el-button v-if="!runningExplore" :disabled="busy||state.allow_writes" size="small" type="primary" plain data-testid="browser-explore-run" @click="exploreBatch">连续探索（最多12步）</el-button>
+        <el-button v-else size="small" type="warning" plain @click="stopExplore=true">停止下一步</el-button>
         <small v-if="discoveryNote">{{discoveryNote}}</small>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
         <el-button :disabled="busy" size="small" @click="visionProbe">视觉能力自检</el-button>
@@ -55,6 +58,18 @@
           <h3>页面观察</h3>
           <div data-testid="browser-headings">{{state.headings?.join(' / ') || state.title}}</div>
           <div v-if="state.breadcrumbs?.length">{{state.breadcrumbs.join(' / ')}}</div>
+          <details v-if="state.coverage" class="bw-coverage" open data-testid="browser-coverage">
+            <summary>探索账本（不代表完整产品覆盖）</summary>
+            <p>观察到 {{state.coverage.observed_pages}} 个页面状态 · {{state.coverage.observed_transitions}} 个已观测导航入口 · {{state.coverage.unexplored_safe}} 个待探索入口 · {{state.coverage.review_required}} 个待复核控件</p>
+            <p v-if="state.coverage.truncated">存在扫描或预算截断；不能判断全站已覆盖。</p>
+            <small>仅记录本会话实际观察；拦截、未呈现、非导航或需业务数据的控件都不视为已验证。</small>
+            <el-select v-model="coveragePage" placeholder="当前页面状态" clearable size="small" style="width:100%;margin-top:8px">
+              <el-option v-for="p in state.coverage.pages" :key="p.page_key" :value="p.page_key" :label="p.label+' · 待探索 '+p.unexplored_safe+' · 待复核 '+p.review_required"/>
+            </el-select>
+            <div class="bw-controls">
+              <div v-for="(entry,i) in coverageRows" :key="i" class="bw-event">{{entry.label||entry.tag}} · {{coverageStatus[entry.status]||entry.status}}<br/><small>{{coverageReason[entry.reason]||entry.reason}} · 快照 {{entry.last_revision}}{{entry.sequence?' · 动作 '+entry.sequence:''}}{{entry.blocked_requests?' · 有请求被拦截':''}}</small></div>
+            </div>
+          </details>
           <h4>可操作元素</h4>
           <div class="bw-controls">
             <div v-for="c in state.controls" :key="c.id" class="bw-row">
@@ -92,17 +107,23 @@ const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue'
 const url=ref(''), selected=ref(''), sessions=ref<any[]>([]),state=ref<any>(null),busy=ref(false),error=ref(''),allowWrites=ref(false),vision=ref('')
 const values=reactive<Record<string,string>>({})
 const modulePreview=ref<any>(null),discoveryNote=ref('')
+const coveragePage=ref(''),runningExplore=ref(false),stopExplore=ref(false)
+const coverageRows=computed(()=>{const c=state.value?.coverage;return (c?.entries||[]).filter((e:any)=>e.page_key===(coveragePage.value||c.current_page_key))})
+const coverageStatus:Record<string,string>={observed_transition:'实际发生页面变化',unexplored_safe:'安全导航待探索',selected:'当前选中',review_required:'待复核',not_present_in_latest_observation:'最新快照未呈现',action_failed:'动作失败',blocked_requests:'有请求被拦截',no_page_transition:'未观察到页面变化',render_unsettled:'渲染未稳定',replay_mismatch:'回访结果不一致'}
+const coverageReason:Record<string,string>={safe_candidate:'有导航依据',not_proven_navigation:'缺少安全导航依据',potential_side_effect:'可能有副作用',outside_origin:'非授权同源',disabled:'禁用',selected:'当前选中',unlabelled_control:'无可识别名称',offscreen:'视口外',outside_current_page:'不在当前页面',outside_panel_navigation:'不在面板导航组',panel_requires_review:'面板需确认',render_unsettled:'渲染未稳定',invalid_link:'无效链接',ambiguous_control_identity:'控件身份有歧义'}
+const discoveryStatus:Record<string,string>={observed:'已观察一次实际交互（非全站覆盖）',revisited:'已沿已观察路径回访页面',revisit_mismatch:'回访结果与原观察不一致，需复核',render_unsettled:'页面尚未稳定，请等待并重新截图。',budget_reached:'本会话达到探索预算，未证实完整覆盖。',coverage_budget_reached:'覆盖账本达到预算或扫描上限，需进一步复核。',panel_requires_review:'面板无可安全探索的导航组，需人工或视觉确认。',observed_frontier_exhausted:'已无可自动到达的待探索入口；检查账本中的未探索与待复核项目。',no_safe_candidate_on_current_page:'当前页无未探索的安全链接；仍需检查其他页面和交互。',action_failed:'实际动作失败，需复核。'}
+
 const sourceType=ref<'local'|'github'>('local'),sourceAddress=ref(''),sourceSubpath=ref(''),sourceBranch=ref(''),allowBuild=ref(false),sourceBusy=ref(false),runtimeId=ref(''),runtimeUrl=ref('')
 const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
 let timer:number|undefined, epoch=0
 const clearValues=()=>{for(const k of Object.keys(values))delete values[k]}
 function setState(s:any){ if(!s||s.session_id!==selected.value)return; if(state.value?.revision!==s.revision){clearValues();modulePreview.value=null;}state.value=s; }
 async function list(){try{const r=await api.browserSession(props.projectId,'/list');sessions.value=r.sessions||[]}catch(e:any){error.value=e.message}}
-async function attach(){const id=selected.value;const n=++epoch;state.value=null;vision.value='';clearValues();if(!id)return;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch(e:any){if(n===epoch)error.value=e.message}}
+async function attach(){const id=selected.value;const n=++epoch;state.value=null;coveragePage.value='';vision.value='';clearValues();if(!id)return;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch(e:any){if(n===epoch)error.value=e.message}}
 async function open(){if(busy.value||!url.value.trim())return
   if(allowWrites.value){try{await ElMessageBox.confirm('确认这是允许写入和恢复测试数据的隔离环境？','授权写请求',{type:'warning'})}catch{return}}
   busy.value=true;error.value='';const n=++epoch
-  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value,runtime_id:url.value.trim()===runtimeUrl.value?runtimeId.value:undefined});if(n!==epoch)return;selected.value=r.state.session_id;setState(r.state);vision.value='';allowWrites.value=false;await list()}
+  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value,runtime_id:url.value.trim()===runtimeUrl.value?runtimeId.value:undefined});if(n!==epoch)return;selected.value=r.state.session_id;coveragePage.value='';setState(r.state);vision.value='';allowWrites.value=false;await list()}
   catch(e:any){error.value=e.message}finally{busy.value=false}}
 async function launchSource(){
   if(sourceBusy.value||!sourceAddress.value.trim())return
@@ -120,9 +141,26 @@ async function stopSource(){
 }
 async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
   busy.value=true;error.value='';vision.value='';discoveryNote.value=''
-  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=r.discovery.status==='observed'?'已观察一次真实交互（非全站覆盖）':r.discovery.status==='render_unsettled'?'页面尚未稳定，请等待并重新截图。':r.discovery.status==='budget_reached'?'本会话探索达到预算，未证实完整覆盖。':r.discovery.status==='panel_requires_review'?'面板没有可安全探索的导航组，需人工或视觉复核。':'当前页无未探索的安全链接；仍需检查其他页面和交互。'}}
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=discoveryStatus[r.discovery.status]||r.discovery.status}}
   catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
   finally{busy.value=false}}
+async function exploreBatch(){
+  if(!state.value||busy.value||state.value.allow_writes)return
+  const id=selected.value,n=epoch;runningExplore.value=true;stopExplore.value=false;busy.value=true;error.value='';vision.value=''
+  try{
+    let step=0
+    for(;step<12&&!stopExplore.value&&n===epoch&&visible.value&&selected.value===id;step++){
+      const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:'explore',revision:state.value.revision})
+      if(n!==epoch||selected.value!==id)break
+      setState(r.state)
+      const status=r.discovery?.status||''
+      discoveryNote.value='本轮 '+(step+1)+' 步：'+(discoveryStatus[status]||status)
+      if(!['observed','revisited'].includes(status))return
+    }
+    if(n===epoch)discoveryNote.value=stopExplore.value?'已停止连续探索，可继续或查看账本。':'本轮有界探索结束，可继续；不代表完整覆盖。'
+  }catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
+  finally{busy.value=false;runningExplore.value=false}
+}
 function clickScreen(e:MouseEvent){if(!state.value||busy.value)return;const rect=(e.currentTarget as HTMLElement).getBoundingClientRect()
   void action('click_point',{x:Math.floor((e.clientX-rect.left)*state.value.viewport.width/rect.width),y:Math.floor((e.clientY-rect.top)*state.value.viewport.height/rect.height)})}
 function fill(id:string){const v=values[id]||'';delete values[id];void action('fill',{target:id,value:v})}
@@ -162,7 +200,7 @@ async function saveModules(){
 }
 async function close(){if(!selected.value||busy.value)return;busy.value=true
   try{await api.browserSession(props.projectId,'/'+selected.value+'/close');selected.value='';state.value=null;vision.value='';clearValues();await list()}catch(e:any){error.value=e.message}finally{busy.value=false}}
-function stop(){if(timer!==undefined)window.clearInterval(timer);timer=undefined;epoch++}
+function stop(){stopExplore.value=true;if(timer!==undefined)window.clearInterval(timer);timer=undefined;epoch++}
 watch(visible, async(v)=>{stop();if(!v)return;await list();if(!visible.value)return
   if(selected.value)await attach();timer=window.setInterval(async()=>{if(!visible.value||busy.value||!selected.value)return
     const id=selected.value,n=epoch;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch&&!busy.value)setState(r.state)}catch{}},2500)
@@ -176,6 +214,6 @@ onBeforeUnmount(stop)
 .bw-note{color:var(--ink-2);font-size:13px}.bw-bar span{font-size:12px;overflow-wrap:anywhere}
 .bw-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(290px,1fr);gap:14px}
 .bw-screen{border:1px solid var(--border);border-radius:8px;padding:8px}.bw-screen img{display:block;width:100%;height:auto;cursor:crosshair}.bw-screen img.disabled{opacity:.65;pointer-events:none}
-.bw-side{max-height:75vh;overflow:auto;padding:10px}.bw-controls{max-height:340px;overflow:auto}.bw-row{display:flex;gap:5px;align-items:center;border-bottom:1px solid var(--border);padding:6px 0}.bw-row>span{flex:1;font-size:12px;overflow-wrap:anywhere}.bw-row .el-input{max-width:108px}.bw-event{font-size:12px;margin:6px 0;color:var(--ink-2);overflow-wrap:anywhere}.bw-vision{white-space:pre-wrap}
+.bw-side{max-height:75vh;overflow:auto;padding:10px}.bw-controls{max-height:340px;overflow:auto}.bw-row{display:flex;gap:5px;align-items:center;border-bottom:1px solid var(--border);padding:6px 0}.bw-row>span{flex:1;font-size:12px;overflow-wrap:anywhere}.bw-row .el-input{max-width:108px}.bw-event{font-size:12px;margin:6px 0;color:var(--ink-2);overflow-wrap:anywhere}.bw-vision{white-space:pre-wrap}.bw-coverage{border:1px solid var(--border);padding:8px;border-radius:8px;margin-top:10px}.bw-coverage summary{cursor:pointer;font-weight:600}
 @media(max-width:800px){.bw-grid{grid-template-columns:1fr}.bw-side{max-height:none}}
 </style>

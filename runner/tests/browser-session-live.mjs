@@ -11,6 +11,15 @@ const target=http.createServer((req,res)=>{
   if(req.method==='POST'){writes++;res.end('write');return}
   if(req.url==='/delete'||req.url==='/download'){dangerousReads++;res.end('unsafe read');return}
   res.setHeader('Content-Type','text/html');
+  if(req.url==='/coverage-tabs'){res.end(`<h1>Workspace tabs</h1><div role="tablist"><button id="a" role="tab" aria-selected="true" aria-controls="area">A</button><button id="b" role="tab" aria-selected="false" aria-controls="area">B</button></div><div id="area">Overview</div><script>
+  const a=document.querySelector('#a'),b=document.querySelector('#b'),area=document.querySelector('#area');
+  a.onclick=()=>{a.setAttribute('aria-selected','true');b.setAttribute('aria-selected','false');area.textContent='Overview'};
+  b.onclick=()=>{a.setAttribute('aria-selected','false');b.setAttribute('aria-selected','true');area.innerHTML='<a href="/coverage-leaf">Detail</a>'};
+  </script>`);return;}
+  if(req.url==='/coverage-root'){res.end('<h1>Coverage root</h1><a href="/coverage-a">First branch</a><a href="/coverage-b">Second branch</a><button>Unknown operation</button>');return;}
+  if(req.url==='/coverage-a'){res.end('<h1>First branch</h1><a href="/coverage-leaf">Nested detail</a>');return;}
+  if(req.url==='/coverage-leaf'){res.end('<h1>Nested detail</h1><a href="/delete">Delete account</a>');return;}
+  if(req.url==='/coverage-b'){res.end('<h1>Second branch</h1><button>Unclassified control</button>');return;}
   if(req.url==='/custom-nav'){res.end(`<style>
     nav button{color:#444;background:#eee;border:1px solid #eee}.entry.selected{background:#126aa0;color:white}
     #panel,#multi{display:none;position:static;z-index:120;justify-content:center;align-items:center;width:95vw;height:65vh;background:#111c}
@@ -81,8 +90,47 @@ try{
   assert.equal((await go('discover')).discovery.status,'no_safe_candidate_on_current_page');
   await go('click',{target:s.controls.find(c=>c.label==='Done').id});assert.equal(s.page_observation.dialog,false);
 
+  // A leaf has no links back; verified browser history must return through two levels.
+  await go('navigate',{url:url+'/coverage-root'});
+  const rootKey=s.page_observation.page_key;
+  assert.equal(s.coverage.complete,false);
+  assert(s.coverage.entries.some(e=>e.page_key===rootKey&&e.label==='Unknown operation'&&e.status==='review_required'));
+  assert.equal((await go('explore')).discovery.status,'observed');assert(s.headings.includes('First branch'));
+  assert.equal((await go('explore')).discovery.status,'observed');assert(s.headings.includes('Nested detail'));
+  assert.equal((await go('explore')).discovery.status,'revisited');assert(s.headings.includes('First branch'));
+  assert.equal((await go('explore')).discovery.status,'revisited');assert(s.headings.includes('Coverage root'));
+  assert.equal((await go('explore')).discovery.status,'observed');assert(s.headings.includes('Second branch'));
+  assert(s.coverage.entries.some(e=>e.page_key===rootKey&&e.label==='First branch'&&e.status==='observed_transition'&&e.to_page_key));
+  assert(s.coverage.entries.some(e=>e.label==='Delete account'&&e.reason==='potential_side_effect'&&e.attempts===0));
+  assert(s.coverage.entries.some(e=>e.label==='Unclassified control'&&e.status==='review_required'));
+  assert.equal(s.coverage.complete,false);assert.equal(dangerousReads,0);
+  assert.equal((await request(p+'/action',{owner:'p1:u1',revision:s.revision-1,action:'explore'}))[0],409);
   assert.equal((await request(p+'/close',{owner:'p1:u1'}))[0],200);id=undefined;
   assert.equal((await request(p+'/latest',{owner:'p1:u1'}))[0],404);
+  let fresh=await request('/browser-sessions',{owner:'p1:u1',url:url+'/coverage-root'});
+  assert.equal(fresh[0],201);id=fresh[1].state.session_id;s=fresh[1].state;
+  const visitedPages=new Set([s.page_observation.page_key]);let stopStatus;
+  for(let i=0;i<12;i++){
+    const r=await request('/browser-sessions/'+id+'/action',{owner:'p1:u1',revision:s.revision,action:'explore'});
+    assert.equal(r[0],200);s=r[1].state;visitedPages.add(s.page_observation.page_key);stopStatus=r[1].discovery.status;
+    if(stopStatus==='observed_frontier_exhausted')break;
+  }
+  assert.equal(stopStatus,'observed_frontier_exhausted');assert.equal(visitedPages.size,4);assert.equal(s.coverage.unexplored_safe,0);assert.equal(s.coverage.complete,false);assert(s.coverage.review_required>0);
+  assert.equal((await request('/browser-sessions/'+id+'/close',{owner:'p1:u1'}))[0],200);id=undefined;
+  fresh=await request('/browser-sessions',{owner:'p1:u1',url:url+'/coverage-tabs'});
+  assert.equal(fresh[0],201);id=fresh[1].state.session_id;s=fresh[1].state;
+  const tabAction=async(action,extra={})=>{
+    const r=await request('/browser-sessions/'+id+'/action',{owner:'p1:u1',revision:s.revision,action,...extra});
+    assert.equal(r[0],200,JSON.stringify(r[1]).slice(0,200));s=r[1].state;return r[1];
+  };
+  await tabAction('click',{target:s.controls.find(c=>c.label==='B').id});
+  const bKey=s.page_observation.page_key;
+  await tabAction('click',{target:s.controls.find(c=>c.label==='A').id});
+  const replay=await tabAction('explore');assert.equal(replay.discovery.status,'revisited');assert.equal(replay.event.exploration_mode,'replay');
+  assert.equal(s.page_observation.page_key,bKey);assert.equal((await tabAction('explore')).discovery.status,'observed');
+  assert(s.headings.includes('Nested detail'));
+  assert.equal((await request('/browser-sessions/'+id+'/close',{owner:'p1:u1'}))[0],200);id=undefined;
+  console.log('PASS: coverage ledger, real two-level backtracking, exhausted observed frontier is not full coverage, unsafe links untouched');
   console.log('PASS: real session click, same-URL child, nested navigation, screenshot, stale action, cross-owner rejection, blocked POST, outside-origin, custom same-URL navigation and inline panel, closure');
 }finally{
   if(id)await request('/browser-sessions/'+id+'/close',{owner:'p1:u1'}).catch(()=>{});
