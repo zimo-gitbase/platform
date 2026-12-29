@@ -146,6 +146,12 @@
             <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
           </el-select>
         </el-form-item>
+        <el-form-item label="视觉模型">
+          <el-select v-model="llmForm.vision_model" filterable allow-create clearable default-first-option
+            placeholder="支持图片输入的模型；留空复用主模型" style="width:100%">
+            <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="llmSettingsOpen = false">取消</el-button>
@@ -275,7 +281,7 @@ const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
 const aiMasterOpen = ref(false)
 const llmSettingsOpen = ref(false)
-const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '' })
+const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '', vision_model: '' })
 const llmModelOptions = ref<string[]>(['deepseek-v4.1-flash', 'gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'deepseek-reasoner'])
 const llmModelsLoading = ref(false)
 const canFetchLlmModels = computed(() => Boolean(llmForm.value.api_base.trim() && llmForm.value.api_key.trim()))
@@ -296,6 +302,8 @@ async function openLlmSettings() {
       llmForm.value.api_base = d.config.api_base || llmForm.value.api_base
       llmForm.value.model = d.config.model || llmForm.value.model
       llmForm.value.strong_model = d.config.strong_model || ''
+      llmForm.value.vision_model = d.config.vision_model || ''
+      llmForm.value.api_key = ''
       if (llmForm.value.model && !llmModelOptions.value.includes(llmForm.value.model)) {
         llmModelOptions.value = [llmForm.value.model, ...llmModelOptions.value]
       }
@@ -342,7 +350,7 @@ async function saveLlmSettings() {
     const r = await fetch('/api/settings/llm/', {
       method: 'POST',
       headers: llmHeaders(),
-      body: JSON.stringify(llmForm.value),
+      body: JSON.stringify({...llmForm.value,api_key:llmForm.value.api_key.trim()||undefined}),
     })
     if (!r.ok) {
       ElMessage.error(`保存失败（HTTP ${r.status}）`)

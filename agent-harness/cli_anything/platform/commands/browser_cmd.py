@@ -62,6 +62,27 @@ def visual(ctx,session_id,revision,question,consent):
         raise click.ClickException("需要 --consent 明确确认截图传输")
     return _api(ctx,f"/{session_id}/visual",{"revision":revision,"question":question,"consent":True})
 
+@browser_group.command("vision-probe")
+@click.argument("session_id")
+@click.option("--revision",type=int,required=True)
+@click.option("--consent",is_flag=True,help="授权一次模型能力检测；不发送业务截图")
+@click.pass_context
+def vision_probe(ctx,session_id,revision,consent):
+    if not consent:raise click.ClickException("需要 --consent 确认模型调用")
+    return _api(ctx,f"/{session_id}/vision-probe",{"revision":revision,"consent":True})
+
+@browser_group.command("visual-next")
+@click.argument("session_id")
+@click.option("--revision",type=int,required=True)
+@click.option("--goal",default="探索当前页面的下一处真实导航")
+@click.option("--consent",is_flag=True,help="授权向配置模型发送当前截图")
+@click.option("--execute-safe",is_flag=True,help="仅自动执行 Runner 二次校验的安全导航")
+@click.option("--probe-proof",default="",help="视觉能力自检通过后返回的本会话凭据")
+@click.pass_context
+def visual_next(ctx,session_id,revision,goal,consent,execute_safe,probe_proof):
+    if not consent:raise click.ClickException("需要 --consent 确认截图传输")
+    return _api(ctx,f"/{session_id}/visual-next",{"revision":revision,"consent":True,"goal":goal,"execute_safe":execute_safe,"probe_proof":probe_proof})
+
 @browser_group.command("close")
 @click.argument("session_id")
 @click.pass_context

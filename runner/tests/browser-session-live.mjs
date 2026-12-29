@@ -43,6 +43,8 @@ try{
   const go=async(action,extra={})=>{let r=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action,...extra});assert.equal(r[0],200,JSON.stringify(r[1]).slice(0,250));s=r[1].state;return r[1]};
   assert.equal((await request(p+'/latest',{owner:'p2:u1'}))[0],404);
   assert.equal((await request(p+'/action',{owner:'p1:u1',revision:0,action:'click',target:'e0'}))[0],409);
+  const deniedTarget=await request(p+'/action',{owner:'p1:u1',revision:s.revision,action:'discover',target:s.controls.find(c=>c.label==='Write').id});
+  assert.equal(deniedTarget[0],409);assert.equal(writes,0);
   const before=s.screenshot_sha256;
   await go('click',{target:s.controls.find(c=>c.label==='Write').id});
   assert.equal(writes,0);assert(s.blocked.some(x=>x.reason==='read_only'));

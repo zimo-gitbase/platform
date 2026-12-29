@@ -19,6 +19,14 @@ HIGH_RISK_TOOLS = {
         "impact": "读取已授权源码并启动隔离的前端预览；明确允许构建时可能执行仓库构建脚本并下载依赖。",
         "consequence_if_denied": "不会拉取或运行目标源码。",
     },
+    "browser_vision_probe": {
+        "impact": "向配置的模型服务发起一次随机像素能力测试（不发送被测产品页面或业务数据，可能消耗模型额度）。",
+        "consequence_if_denied": "不调用模型，视觉能力维持未验证。",
+    },
+    "browser_visual_next": {
+        "impact": "将当前真实截图发送至配置的视觉模型；如授权安全执行，仅点击 Runner 对同一快照验证通过的导航控件。",
+        "consequence_if_denied": "不发送截图，也不执行视觉建议。",
+    },
     "browser_visual": {
         "impact": "将当前浏览器真实截图发送至平台配置的视觉模型服务，截图可能包含业务数据。",
         "consequence_if_denied": "仅保留浏览器结构化快照，不调用外部视觉模型。",

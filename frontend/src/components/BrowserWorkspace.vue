@@ -39,6 +39,8 @@
         <el-button :disabled="busy||state.allow_writes||(state.page_observation?.dialog&&!state.page_observation?.panel_key)" size="small" data-testid="browser-discover" @click="action('discover')">探索下一页面</el-button>
         <small v-if="discoveryNote">{{discoveryNote}}</small>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
+        <el-button :disabled="busy" size="small" @click="visionProbe">视觉能力自检</el-button>
+        <el-button :disabled="busy||state.allow_writes" size="small" @click="visionNext">视觉探索一步</el-button>
         <el-button :disabled="busy" size="small" data-testid="browser-module-preview" @click="previewModules">捕获页面模块</el-button>
         <el-button :disabled="busy" size="small" type="danger" plain data-testid="browser-close" @click="close">关闭会话</el-button>
       </div>
@@ -129,6 +131,25 @@ async function recognize(){if(!state.value||busy.value)return;const id=selected.
   busy.value=true;error.value=''
   try{const r=await api.browserSession(props.projectId,'/'+id+'/visual',{revision,consent:true,question:'识别当前页面及可见导航、模块和异常，未知请标明'});if(selected.value===id)vision.value=r.analysis}
   catch(e:any){error.value=e.message}finally{busy.value=false}}
+const visionProof=ref<{session:string,proof:string}|null>(null)
+async function visionProbe(){
+  if(!state.value||busy.value)return;const id=selected.value,revision=state.value.revision
+  try{await ElMessageBox.confirm('发送无业务数据的随机图形图片，检测所配置模型能否真正识图，可能消耗少量模型额度。','视觉能力自检',{type:'warning'})}catch{return}
+  busy.value=true;error.value='';visionProof.value=null
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/vision-probe',{revision,consent:true})
+    if(selected.value===id){vision.value=r.passed?('视觉自检通过：'+r.correct_quadrants+'/'+r.total_quadrants):('视觉自检未通过：'+r.correct_quadrants+'/'+r.total_quadrants);if(r.passed&&r.probe_proof)visionProof.value={session:id,proof:r.probe_proof}}
+  }catch(e:any){error.value=e.message}finally{busy.value=false}
+}
+async function visionNext(){
+  if(!state.value||busy.value)return;const id=selected.value,revision=state.value.revision
+  const proof=visionProof.value?.session===id?visionProof.value.proof:''
+  if(!proof){error.value='请先运行视觉能力自检并通过。';return}
+  try{await ElMessageBox.confirm('发送当前真实截图，模型选择一处导航，只有当前快照中通过二次安全校验的导航控件会被点击。请确认画面不含敏感数据。','授权视觉探索',{type:'warning'})}catch{return}
+  busy.value=true;error.value=''
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/visual-next',{revision,consent:true,goal:'探索未访问的真实页面或子视图',execute_safe:true,probe_proof:proof})
+    if(selected.value===id){if(r.state)setState(r.state);vision.value=(r.executed?'已实际操作：':r.requires_confirmation?'建议待人工确认：':'未执行：')+(r.label||'')+' '+(r.reason||'')}
+  }catch(e:any){error.value=e.message}finally{busy.value=false}
+}
 async function previewModules(){
   if(!state.value||busy.value)return;busy.value=true;error.value=''
   try{modulePreview.value=await api.changeProductModules(props.projectId,{action:'preview',session_id:selected.value})}

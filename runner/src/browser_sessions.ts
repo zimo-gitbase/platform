@@ -348,9 +348,10 @@ async function act(s:Session,body:Json){
       if(c.href)return c.href.startsWith(s.origin+'/')&&!visited.has(c.href);
       return !c.selected&&!!c.box&&(c.role==='tab'||!!c.inferred_nav_group&&!visitedNav.has(discoveryKey(c)));
     }).sort((a,b)=>Number(!!b.box)-Number(!!a.box));
+    if(body.target!==undefined&&!choices.some(c=>c.id===body.target))throw new InputError(409,'requested navigation target is not an eligible current candidate');
     if(!choices.length)return {ok:true,state:s.latest,discovery:{status:'no_safe_candidate_on_current_page',attempted:s.explored.size,complete:false,
       reason:'Only bounded rendered links, explicit tabs and evidenced navigation groups are eligible; other pages, unscanned/offscreen controls and unknown interactions require further exploration.'}};
-    const selected=choices[0];s.explored.add(discoveryKey(selected));action='click';body={...body,target:selected.id};
+    const selected=body.target!==undefined?choices.find(c=>c.id===body.target)!:choices[0];s.explored.add(discoveryKey(selected));action='click';body={...body,target:selected.id};
   }
   s.busy=true;s.touched=Date.now();const before=s.latest;
   let target='',error='',started=Date.now(),settled=true;s.sequence++;
