@@ -1,0 +1,98 @@
+<template>
+  <details class="source-trace" data-testid="source-trace" @toggle="toggle">
+    <summary>从操作定位源码</summary>
+    <p>仅核对授权目录或本项目已有的代码缓存。按实际脚本内容定位，不调用模型。</p>
+    <el-select v-model="selected" multiple placeholder="选择已关联的仓库源" size="small" style="width:100%">
+      <el-option v-for="s in sources" :key="s.id" :value="s.id" :disabled="s.id===sourceId"
+        :label="'#'+s.id+' '+(s.name||s.role)+' · '+s.source_type"/>
+    </el-select>
+    <el-button size="small" :disabled="disabled" :loading="busy" @click="resolve" data-testid="resolve-trace">核对快照 {{revision}}</el-button>
+    <el-alert v-if="error" :title="error" type="warning" :closable="false"/>
+    <template v-if="result">
+      <div v-for="d in result.snapshots" :key="d.source_id">
+        源 #{{d.source_id}} · {{d.files}} 个文件 · 快照 {{d.version.slice(0,12)}}
+      </div>
+      <div v-for="(g,i) in result.gaps" :key="i" class="gap">{{gapText(g.reason)}} {{g.count||''}}</div>
+      <p v-if="!result.actions.length">还没有控件操作。请在真实页面操作后重新核对。</p>
+      <div class="locations">
+        <article v-for="a in result.actions" :key="a.sequence">
+          <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b>
+          <div v-if="!a.handlers.length">未定位事件处理函数</div>
+          <TraceFrame v-for="(frame,i) in a.handlers" :key="i" :frame="frame"/>
+          <div v-for="q in a.requests" :key="q.request_id">
+            <b>{{q.method}} {{q.path}} · 请求 {{q.request_id}}</b>
+            <TraceFrame v-for="(frame,i) in [...q.stack].reverse()" :key="i" :frame="frame"/>
+          </div>
+        </article>
+      </div>
+    </template>
+  </details>
+</template>
+
+<script setup lang="ts">
+import {defineComponent, h, ref, watch} from 'vue'
+import {api} from '../api'
+
+const props=defineProps<{projectId:number; sessionId:string; revision:number; sourceId?:number; disabled:boolean}>()
+const selected=ref<number[]>([]),sources=ref<any[]>([]),result=ref<any>(null),error=ref(''),busy=ref(false)
+const gapText=(reason:string)=>({
+  local_not_authorized:'本地目录未授权或不可用',cache_missing:'缺少本地缓存，请先在项目中同步源码',
+  script_digest_unmatched:'没有与运行脚本内容相符的版本',ambiguous_script:'多份相同脚本，无法确定来源',
+  source_unavailable:'没有可读的项目源码',source_budget:'文件超过读取预算',trace_budget:'采集预算已用完',
+  trace_unavailable:'缺少可信事件记录',source_map_missing:'缺少源码映射文件',invalid_source_map:'源码映射无法解析',
+  nonlocal_source_map:'只解析本地映射',source_map_mismatch:'打包文件与映射不符',unmapped_segment:'这段代码没有映射',
+  mapped_source_missing:'映射对应的原文件不可用',mapped_source_changed:'原文件和构建时内容不一致',
+  invalid_coordinates:'行列位置无效',unsafe_file:'跳过不安全路径',unreadable:'文件无法读取',
+  source_changed_or_binary:'文件有变化或不是文本'
+} as Record<string,string>)[reason]||reason
+const TraceFrame=defineComponent({
+  props:{frame:{type:Object,required:true}},
+  setup(p){
+    return ()=>{
+      const {runtime:r,source:s,gap}=p.frame
+      const label=s ? '#'+s.source_id+' '+s.file+':'+s.line+':'+s.column : r.path+':'+r.line+':'+r.column
+      return h('div',{class:'frame'},[
+        h('div',r.symbol+' · '+label),
+        s?h('small',{title:s.sha256},(s.commit?'Git '+s.commit.slice(0,12)+' · ':'')+'SHA256 '+s.sha256.slice(0,12)):null,
+        s?.generated?h('div','来自构建映射 · '+s.generated.file+':'+r.line+':'+r.column):null,
+        gap?h('div',{class:'gap'},gapText(gap)):null
+      ])
+    }
+  }
+})
+let epoch=0
+watch(()=>[props.projectId,props.sessionId],()=>{
+  selected.value=props.sourceId?[props.sourceId]:[]
+  sources.value=[];error.value='';result.value=null;busy.value=false;epoch++
+},{immediate:true})
+watch(()=>[props.revision,...selected.value],()=>{result.value=null;busy.value=false;epoch++})
+async function toggle(e:Event){
+  if(!(e.target as HTMLDetailsElement).open)return
+  const session=props.sessionId
+  try{
+    const r=await api.requirementDiscovery(props.projectId,'sources')
+    if(props.sessionId===session)sources.value=r.sources
+  }catch(err:any){if(props.sessionId===session)error.value=err.message}
+}
+async function resolve(){
+  const seq=++epoch
+  busy.value=true;error.value='';result.value=null
+  try{
+    const r=await api.requirementDiscovery(props.projectId,'trace',{
+      session_id:props.sessionId,revision:props.revision,source_ids:selected.value
+    })
+    if(epoch===seq)result.value=r
+  }catch(err:any){if(epoch===seq)error.value=err.message}
+  finally{if(epoch===seq)busy.value=false}
+}
+</script>
+
+<style scoped>
+.source-trace{margin:10px 0;font-size:13px;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:600}
+.el-button{margin:8px 0}
+.locations{max-height:310px;overflow:auto}
+article{padding:8px 0;border-bottom:1px solid var(--el-border-color)}
+.frame{margin:5px 0;padding-left:8px;border-left:2px solid var(--el-color-primary)}
+.gap{color:var(--el-color-warning-dark-2)}
+</style>

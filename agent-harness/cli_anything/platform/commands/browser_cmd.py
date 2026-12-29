@@ -111,3 +111,21 @@ def source_list(ctx):
 @click.pass_context
 def source_close(ctx,runtime_id):
     return render(ctx,call(ctx,"POST",f"/api/projects/{project_id(ctx)}/source-previews/{runtime_id}/close",data={}))
+
+
+@browser_group.command("sources")
+@click.pass_context
+def available_sources(ctx):
+    """列出当前项目可选的源码登记项。"""
+    return render(ctx, call(ctx, "POST", f"/api/projects/{project_id(ctx)}/requirement-discovery/sources", data={}))
+
+
+@browser_group.command("trace")
+@click.argument("session_id")
+@click.option("--revision", type=int, required=True, help="待核对的浏览器快照版本")
+@click.option("--source-id", type=int, multiple=True, help="本项目已授权的代码源，可重复指定")
+@click.pass_context
+def trace(ctx, session_id, revision, source_id):
+    """用运行脚本指纹定位源码和构建映射，不把时间窗口认作调用证据。"""
+    return render(ctx, call(ctx, "POST", f"/api/projects/{project_id(ctx)}/requirement-discovery/trace",
+                            data={"session_id": session_id, "revision": revision, "source_ids": list(source_id)}))

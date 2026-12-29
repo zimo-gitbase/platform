@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path
 from apps.projects import views as project_views
 from apps.requirements_mgmt import views as req_views
+from apps.requirements_mgmt.discovery.views import discovery_view
 from apps.testcases import views as case_views
 from apps.traceability import views as trace_views
 from apps.codegen import views as code_views
@@ -172,6 +173,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/elements/generate-case", element_views.generate_case_from_elements),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/delete", element_views.delete_page_view),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/screenshot", element_views.page_screenshot),
+    path("api/projects/<int:project_id>/requirement-discovery/<str:command>", discovery_view),
     path("api/projects/<int:project_id>/source-previews", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),
     path("api/projects/<int:project_id>/source-previews/list", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view, {"command":"list"}),
     path("api/projects/<int:project_id>/source-previews/<str:runtime_id>/<str:command>", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),

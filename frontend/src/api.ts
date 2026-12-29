@@ -77,6 +77,8 @@ async function reqForm(path: string, form: FormData) {
 export const api = {
   sourcePreview: (pid:number,suffix='',body:any={}) => req(`/api/projects/${pid}/source-previews${suffix}`, {method:'POST',body:JSON.stringify(body)}),
 
+  requirementDiscovery: (pid: number, command: string, body: any = {}) =>
+    req(`/api/projects/${pid}/requirement-discovery/${command}`, {method:'POST', body:JSON.stringify(body)}),
   productModules: (pid: number) => req(`/api/projects/${pid}/product-modules`),
   changeProductModules: (pid: number, body: any) => req(`/api/projects/${pid}/product-modules`, {method:'POST',body:JSON.stringify(body)}),
 

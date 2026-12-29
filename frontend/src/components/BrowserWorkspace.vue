@@ -88,6 +88,8 @@
               </div>
             </div>
           </details>
+          <SourceTrace :project-id="projectId" :session-id="state.session_id" :revision="state.revision"
+            :source-id="state.source_snapshot?.source_id" :disabled="busy" />
           <h4>可操作元素</h4>
           <div class="bw-controls">
             <div v-for="c in state.controls" :key="c.id" class="bw-row">
@@ -119,6 +121,7 @@
 import {computed,onBeforeUnmount,reactive,ref,watch} from 'vue'
 import {ElMessageBox} from 'element-plus'
 import {api} from '../api'
+import SourceTrace from './SourceTrace.vue'
 const props=defineProps<{modelValue:boolean;projectId:number}>()
 const emit=defineEmits<{(e:'update:modelValue',value:boolean):void;(e:'modules-changed'):void}>()
 const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue',v)})
