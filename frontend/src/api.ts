@@ -75,6 +75,9 @@ async function reqForm(path: string, form: FormData) {
   return data
 }
 export const api = {
+  productModules: (pid: number) => req(`/api/projects/${pid}/product-modules`),
+  changeProductModules: (pid: number, body: any) => req(`/api/projects/${pid}/product-modules`, {method:'POST',body:JSON.stringify(body)}),
+
   browserSession: (pid: number, suffix = '', body: any = {}) =>
     req(`/api/projects/${pid}/browser-sessions${suffix}`, { method: 'POST', body: JSON.stringify(body) }),
 
@@ -248,8 +251,8 @@ export const api = {
     req(`/api/projects/${pid}/defects/${toQuery(params)}`),
   createDefect: (pid: number, body: { title: string; severity?: string; description?: string; reproduce_steps?: string[] | string; module?: string }) =>
     req(`/api/projects/${pid}/defects/`, { method: 'POST', body: JSON.stringify(body) }),
-  setAssetModule: (pid: number, kind: 'requirement' | 'testcase' | 'defect', id: number, module: string) =>
-    req(`/api/projects/${pid}/set-module`, { method: 'POST', body: JSON.stringify({ kind, id, module }) }),
+  setAssetModule: (pid: number, kind: 'requirement' | 'testcase' | 'defect', id: number, module: string, moduleId?: number) =>
+    req(`/api/projects/${pid}/set-module`, { method: 'POST', body: JSON.stringify({ kind, id, module, module_id: moduleId }) }),
   updateDefectStatus: (defectId: number, status: string, note = '') =>
     req(`/api/defects/${defectId}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   listPipelineRuns: (pid: number) => req(`/api/projects/${pid}/pipeline-runs`),

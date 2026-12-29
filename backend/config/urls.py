@@ -172,6 +172,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/elements/generate-case", element_views.generate_case_from_elements),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/delete", element_views.delete_page_view),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/screenshot", element_views.page_screenshot),
+    path("api/projects/<int:project_id>/product-modules", __import__("apps.projects.module_catalog", fromlist=["module_catalog_view"]).module_catalog_view),
     path("api/projects/<int:project_id>/browser-sessions", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view),
     path("api/projects/<int:project_id>/browser-sessions/list", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view, {"command": "list"}),
     path("api/projects/<int:project_id>/browser-sessions/<str:session_id>/<str:command>", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view),

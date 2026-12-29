@@ -10,7 +10,7 @@ type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
   latest: Json; controls: Map<string, ElementHandle>; blocked: Json[]; traffic: Json[];
-  events: Json[]; sequence: number; closed: boolean;
+  events: Json[]; sequence: number; closed: boolean; root?: Json; blockedTotal:number;
 };
 const sessions = new Map<string, Session>();
 const MAX_SESSIONS = 6;
@@ -80,12 +80,18 @@ async function snapshot(s:Session):Promise<Json>{
     const text=(el:Element)=>(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,120);
     return {headings:Array.from(document.querySelectorAll('h1,h2,h3,[role=heading]')).filter(safe).map(text).filter(Boolean).slice(0,24),
       breadcrumbs:Array.from(document.querySelectorAll('[aria-label*=breadcrumb i],.el-breadcrumb,[role=navigation][aria-label*=path i]')).filter(safe).map(text).filter(Boolean).slice(0,8),
-      dialogs:Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe).map(text).filter(Boolean).slice(0,5)};
+      dialogs:Array.from(document.querySelectorAll('[role=dialog],dialog[open]')).filter(safe).map(text).filter(Boolean).slice(0,5),
+      active:Array.from(document.querySelectorAll('[aria-current=page],[role=tab][aria-selected=true]')).filter(safe).map(text).filter(Boolean).slice(0,10)};
   });
   const image=await p.screenshot({type:'jpeg',quality:65,timeout:8000});
   const url=cleanUrl(p.url(),s.origin);
   const fingerprint=crypto.createHash('sha256').update(JSON.stringify([url,semantic,rows.map(c=>[c.tag,c.label,c.role,c.region,c.href])])).digest('hex').slice(0,24);
-  s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title:(await p.title()).slice(0,160),viewport,
+  const title=(await p.title()).slice(0,160);
+  const pageKey=crypto.createHash('sha256').update(JSON.stringify([url,semantic.headings,semantic.breadcrumbs,semantic.active.map(t=>t.replace(/\s*[（(]\d+[）)]$/,'').trim())])).digest('hex').slice(0,24);
+  const observation={page_key:pageKey,url,title,headings:semantic.headings,breadcrumbs:semantic.breadcrumbs,
+    active:semantic.active,dialog:semantic.dialogs.length>0,revision:s.rev};
+  if(!s.root)s.root=observation;
+  s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
     screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex'),captured_at:new Date().toISOString(),allow_writes:s.allowWrites,
     blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60)};
@@ -101,14 +107,14 @@ async function open(body:Json){
     const context=await browser.newContext({viewport,acceptDownloads:false,serviceWorkers:'block'});
     const page=await context.newPage();
     s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,browser,context,page,
-      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],sequence:0,closed:false};
+      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],sequence:0,closed:false,blockedTotal:0};
     const active=s;
     await context.context.route('**/*',async route=>{
       const req=route.request();let allowed=false;
       try{allowed=new URL(req.url()).origin===active.origin;}catch{/* blocked */}
       const method=req.method().toUpperCase();
       if(!allowed||(!active.allowWrites&&!['GET','HEAD','OPTIONS'].includes(method))){
-        note(active.blocked,{method,url:cleanUrl(req.url(),active.origin),reason:allowed?'read_only':'outside_origin'});await route.abort();
+        active.blockedTotal++;note(active.blocked,{method,url:cleanUrl(req.url(),active.origin),reason:allowed?'read_only':'outside_origin'});await route.abort();
       }else await route.continue();
     });
     await context.context.routeWebSocket('**/*',ws=>{
@@ -116,7 +122,7 @@ async function open(body:Json){
       if(active.allowWrites&&allowed)ws.connectToServer();else ws.close();
     });
     context.context.on('page',p=>{if(p!==page)void p.close().catch(()=>undefined);});
-    page.on('download',d=>{note(active.blocked,{reason:'download'});void d.cancel().catch(()=>undefined);});
+    page.on('download',d=>{active.blockedTotal++;note(active.blocked,{reason:'download'});void d.cancel().catch(()=>undefined);});
     page.on('dialog',d=>void d.dismiss().catch(()=>undefined));
     page.on('response',r=>{const q=r.request();if(['xhr','fetch','document'].includes(q.resourceType()))
       note(active.traffic,{method:q.method(),url:cleanUrl(r.url(),active.origin),status:r.status(),action_sequence:active.sequence,association:'time_window_only'});});
@@ -137,18 +143,21 @@ async function act(s:Session,body:Json){
   if(action!=='snapshot')check(Number.isInteger(body.revision)&&body.revision===s.rev,409,'stale snapshot; refresh first');
   s.busy=true;s.touched=Date.now();const before=s.latest;
   let target='',error='',started=Date.now();s.sequence++;
-  const blockStart=s.blocked.length;
+  const blockStart=s.blockedTotal;let control:Json|undefined;
   try{
     if(action==='click'||action==='fill'||action==='press'){
       const h=s.controls.get(String(body.target||''));check(h,400,'target not in current snapshot');
-      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;
+      const c=(before.controls as Control[]).find(x=>x.id===body.target)!;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href};
       check(!c.disabled,400,'control disabled');
       if(action==='click')await h!.click({timeout:5000});
       else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout:5000});}
       else{check(['Enter','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(body.key),400,'unsupported key');await h!.press(body.key,{timeout:5000});}
     }else if(action==='click_point'){
       check(Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.x>=0&&body.x<viewport.width&&body.y>=0&&body.y<viewport.height,400,'outside viewport');
-      target='pixel';await s.page.mouse.click(body.x,body.y);
+      target='pixel';
+      const hits=(before.controls as Control[]).filter(c=>c.box&&body.x>=c.box.x&&body.x<c.box.x+c.box.width&&body.y>=c.box.y&&body.y<c.box.y+c.box.height);
+      if(hits.length===1){const c=hits[0];control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href};}
+      await s.page.mouse.click(body.x,body.y);
     }else if(action==='navigate'){const u=urlFor(body.url,s.origin);target=cleanUrl(u.href,s.origin);await s.page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});}
     else if(action==='back')await s.page.goBack({waitUntil:'domcontentloaded',timeout:10000});
     else if(action==='scroll'){check(Number.isFinite(body.delta)&&Math.abs(body.delta)<=1800,400,'invalid scroll delta');await s.page.mouse.wheel(0,body.delta);}
@@ -158,7 +167,7 @@ async function act(s:Session,body:Json){
   try{
     const state=await snapshot(s);
     const event={sequence:s.sequence,action,target,from_view:before.view_id,to_view:state.view_id,from_url:before.url,to_url:state.url,
-      from_revision:before.revision,to_revision:state.revision,status:error?'failed':s.blocked.length>blockStart?'blocked_requests':'performed',
+      from_revision:before.revision,to_revision:state.revision,from_page:before.page_observation,to_page:state.page_observation,control,status:error?'failed':s.blockedTotal>blockStart?'blocked_requests':'performed',
       error,latency_ms:Date.now()-started,assertion_result:'not_checked'};
     note(s.events,event);state.events=s.events.slice(-60);return {ok:!error,state,event};
   }catch{await dispose(s);throw new InputError(502,'browser snapshot failed; session closed');}

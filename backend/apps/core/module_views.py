@@ -4,9 +4,9 @@ from __future__ import annotations
 from django.shortcuts import get_object_or_404
 from django.views.decorators.csrf import csrf_exempt
 
-from apps.core.api import current_operator, fail, ok, parse_body
+from apps.core.api import current_operator, can_write_project, fail, ok, parse_body
 from apps.core.audit import log_audit
-from apps.projects.models import Project
+from apps.projects.models import Project, ProductModule
 
 
 def normalize_module(raw) -> str:
@@ -23,10 +23,19 @@ def set_asset_module_view(request, project_id: int):
     if request.method != "POST":
         return fail("仅支持 POST", status=405)
     project = get_object_or_404(Project, id=project_id)
+    if not can_write_project(current_operator(request),project):
+        return fail("无项目写权限",403)
     data = parse_body(request)
     kind = str(data.get("kind") or "").strip().lower()
     obj_id = data.get("id")
     module = normalize_module(data.get("module"))
+    node = None
+    if data.get("module_id") is not None:
+        node=ProductModule.objects.filter(project=project,pk=data["module_id"]).first()
+        if not node:return fail("模块不属于当前项目",400)
+        module=node.path
+    elif module:
+        node=ProductModule.objects.filter(project=project,path=module).first()
 
     if kind == "requirement":
         from apps.requirements_mgmt.models import Requirement
@@ -42,7 +51,8 @@ def set_asset_module_view(request, project_id: int):
 
     old_module = obj.module
     obj.module = module
-    obj.save(update_fields=["module", "updated_at"])
+    obj.module_node=node
+    obj.save(update_fields=["module","module_node","updated_at"])
     log_audit(
         current_operator(request),
         f"{kind}.set_module",
@@ -50,4 +60,4 @@ def set_asset_module_view(request, project_id: int):
         obj.id,
         {"project_id": project.id, "from": old_module, "to": module},
     )
-    return ok({"kind": kind, "id": obj.id, "module": obj.module})
+    return ok({"kind": kind, "id": obj.id, "module": obj.module,"module_id":obj.module_node_id})

@@ -55,7 +55,8 @@
     <div class="tm-split">
       <aside class="card tm-mod-side" data-testid="tm-module-sidebar">
         <div class="mod-head">
-          <span class="mod-title">功能模块</span>
+          <span class="mod-title">共享业务模块</span>
+          <el-button size="small" text v-if="catalogByPath.has(selectedModule)" @click="renameSelectedModule">重命名</el-button>
           <el-button size="small" text type="primary" data-testid="tm-add-module-btn" @click="openAddModuleDialog">
             <el-icon><Plus /></el-icon>新建
           </el-button>
@@ -113,7 +114,7 @@
             </button>
             <span v-else class="mod-caret-spacer"></span>
             <el-icon class="mod-ico"><Folder /></el-icon>
-            <span class="mod-name" :title="node.path">{{ node.label }}</span>
+            <span class="mod-name" :title="node.path">{{ node.label }} <small v-if="node.kind==='technical'">技术</small><small v-if="node.kind==='pending'">待确认</small></span>
             <span class="mod-count">{{ node.count }}</span>
           </div>
 
@@ -545,7 +546,7 @@
     </div>
 
     <!-- 双源深度需求挖掘 & PRD 逆向工作台 -->
-    <BrowserWorkspace v-model="browserWorkspaceOpen" :project-id="projectId" />
+    <BrowserWorkspace v-model="browserWorkspaceOpen" :project-id="projectId" @modules-changed="loadAll" />
     <RequirementMiningModal
       v-model="miningModalOpen"
       :project-id="projectId"
@@ -605,6 +606,7 @@
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="模块名称（支持用 / 表示层级，如：账号认证/登录）" required>
           <el-input v-model="newModuleInput" placeholder="例如：账号认证/登录" @keyup.enter="confirmAddModule" />
+          <el-radio-group v-model="newModuleKind"><el-radio value="manual">人工业务模块</el-radio><el-radio value="technical">技术模块</el-radio><el-radio value="pending">待确认</el-radio></el-radio-group>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -751,7 +753,7 @@ function normalizeModulePath(raw: string): string {
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import TableEmpty from '../components/TableEmpty.vue'
 import ReverseRequirements from '../components/ReverseRequirements.vue'
@@ -811,28 +813,19 @@ watch(selectedModule, (v) => {
 })
 watch(defectViewMode, (v) => { cachedState.defectViewMode = v })
 
-// 自定义新建模块持久化在 localStorage（与后端记录中已有模块自动合并去重）
-const customModulesKey = computed(() => `platform_custom_modules_p${projectId.value}`)
-function loadCustomModules(): string[] {
-  try {
-    const raw = localStorage.getItem(customModulesKey.value)
-    const parsed = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed) ? parsed.map(normalizeModulePath).filter(Boolean) : []
-  } catch {
-    return []
-  }
-}
-const customModules = ref<string[]>(loadCustomModules())
-function saveCustomModule(mod: string) {
+// Central server-backed catalog. Existing text-only assets remain visible as legacy
+// labels, but do not create or mutate the catalog implicitly.
+const moduleCatalog = ref<any[]>([])
+const catalogByPath = computed(() => new Map(moduleCatalog.value.map(m=>[m.path,m])))
+const catalogById = computed(() => new Map(moduleCatalog.value.map(m=>[m.id,m])))
+function effectiveModule(row:any):string { return catalogById.value.get(row.module_id)?.path || '' }
+async function saveCustomModule(mod: string, kind = 'manual') {
   const clean = normalizeModulePath(mod)
   if (!clean) return ''
-  if (!customModules.value.includes(clean)) {
-    customModules.value = [...customModules.value, clean]
-    try {
-      localStorage.setItem(customModulesKey.value, JSON.stringify(customModules.value))
-    } catch {
-      /* ignore */
-    }
+  if (!catalogByPath.value.has(clean)) {
+    await api.changeProductModules(projectId.value,{action:'create_path',path:clean,kind})
+    const r=await api.productModules(projectId.value)
+    moduleCatalog.value=r.modules||[]
   }
   return clean
 }
@@ -882,24 +875,18 @@ const allModulePaths = computed<string[]>(() => {
       set.add(parts.slice(0, i).join('/'))
     }
   }
-  const reqPool = activeTab.value === 'requirements' ? sidebarRequirements.value : requirements.value
-  reqPool.forEach((r) => collect(r.module))
-  if (activeTab.value !== 'requirements') {
-    testcases.value.forEach((c) => collect(c.module))
-    defects.value.forEach((d) => collect(d.module))
-  }
-  customModules.value.forEach(collect)
+  moduleCatalog.value.forEach(m=>collect(m.path))
   return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'))
 })
 
-function matchesModule(rowModule: string, target: string): boolean {
-  const clean = normalizeModulePath(rowModule)
+function matchesModule(row: any, target: string): boolean {
+  const clean = effectiveModule(row)
   if (target === ALL_MODULES) return true
   if (target === UNASSIGNED_MODULE) return !clean
   return clean === target || clean.startsWith(`${target}/`)
 }
 
-const unassignedCount = computed(() => activeList.value.filter((r) => !normalizeModulePath(r.module)).length)
+const unassignedCount = computed(() => activeList.value.filter((r) => !effectiveModule(r)).length)
 
 interface ModuleTreeNode {
   path: string
@@ -907,6 +894,7 @@ interface ModuleTreeNode {
   depth: number
   hasChildren: boolean
   count: number
+  kind?: string
 }
 
 const moduleTreeNodes = computed<ModuleTreeNode[]>(() => {
@@ -917,12 +905,12 @@ const moduleTreeNodes = computed<ModuleTreeNode[]>(() => {
     const parts = p.split('/')
     const parent = parts.length > 1 ? parts.slice(0, -1).join('/') : ''
     const hasChildren = paths.some((other) => other.startsWith(`${p}/`))
-    const count = activeList.value.filter((item) => matchesModule(item.module, p)).length
+    const count = activeList.value.filter((item) => matchesModule(item, p)).length
     // 确保新模块默认展开父节点便于直观查看
     if (parent && pathSet.has(parent) && !cachedState.expandedModules.includes(parent) && !expandedSet.value.has(parent)) {
       // 保持默认展开：只在用户手动点击折叠后才收起
     }
-    nodes.push({ path: p, label: parts[parts.length - 1], depth: parts.length - 1, hasChildren, count })
+    nodes.push({ path: p, label: parts[parts.length - 1], depth: parts.length - 1, hasChildren, count, kind: catalogByPath.value.get(p)?.kind })
   }
   return nodes
 })
@@ -959,9 +947,9 @@ const selectedModuleLabel = computed(() => {
 })
 
 // 按左侧所选模块先切片（需求 Tab 同时联动启用/归档视图）
-const scopedRequirements = computed(() => sidebarRequirements.value.filter((r) => matchesModule(r.module, selectedModule.value)))
-const scopedTestcases = computed(() => testcases.value.filter((c) => matchesModule(c.module, selectedModule.value)))
-const scopedDefects = computed(() => defects.value.filter((d) => matchesModule(d.module, selectedModule.value)))
+const scopedRequirements = computed(() => sidebarRequirements.value.filter((r) => matchesModule(r, selectedModule.value)))
+const scopedTestcases = computed(() => testcases.value.filter((c) => matchesModule(c, selectedModule.value)))
+const scopedDefects = computed(() => defects.value.filter((d) => matchesModule(d, selectedModule.value)))
 
 const currentKeyword = computed({
   get() {
@@ -1321,32 +1309,47 @@ async function confirmBlackboxDiscover() {
 // ---------- 模块归类与新建模块 ----------
 const modDialogOpen = ref(false)
 const newModuleInput = ref('')
+const newModuleKind = ref('manual')
 
 function openAddModuleDialog() {
   newModuleInput.value =
     selectedModule.value !== ALL_MODULES && selectedModule.value !== UNASSIGNED_MODULE
       ? `${selectedModule.value}/`
       : ''
+  newModuleKind.value='manual'
   modDialogOpen.value = true
 }
 
-function confirmAddModule() {
-  const clean = saveCustomModule(newModuleInput.value)
+async function confirmAddModule() {
+  try {
+  const clean = await saveCustomModule(newModuleInput.value,newModuleKind.value)
   if (!clean) return ElMessage.warning('请输入有效的模块名称')
   selectedModule.value = clean
   modDialogOpen.value = false
   ElMessage.success(`已添加模块「${clean}」`)
+  } catch(e:any){ElMessage.error(e.message||'模块创建失败')}
+}
+
+async function renameSelectedModule(){
+  const node=catalogByPath.value.get(selectedModule.value)
+  if(!node)return
+  try{
+    const result=await ElMessageBox.prompt('修改模块名称，需求、用例、缺陷的模块ID保持不变','重命名',{inputValue:node.name})
+    const renamed=await api.changeProductModules(projectId.value,{action:'rename',id:node.id,name:result.value})
+    await loadAll();selectedModule.value=renamed.module.path
+  }catch(e:any){if(e!=='cancel'&&e!=='close')ElMessage.error(e?.message||'重命名失败')}
 }
 
 async function changeRowModule(kind: 'requirement' | 'testcase' | 'defect', row: any, nextRaw: string) {
   const clean = normalizeModulePath(nextRaw || '')
-  if ((row.module || '') === clean) return
+  if (effectiveModule(row) === clean && (clean || !row.module)) return
   const key = `${kind}:${row.id}`
   moduleBusyKey.value = key
   try {
-    const res: any = await api.setAssetModule(projectId.value, kind, row.id, clean)
+    if (clean&&!catalogByPath.value.has(clean)) await saveCustomModule(clean)
+    const res: any = await api.setAssetModule(projectId.value, kind, row.id, clean, catalogByPath.value.get(clean)?.id)
     row.module = res.module || ''
-    if (row.module) saveCustomModule(row.module)
+    row.module_id=res.module_id
     ElMessage.success(`${row.code} 已归入「${row.module || '未归类'}」`)
   } catch (e: any) {
     ElMessage.error('归类失败：' + (e?.message || e))
@@ -1407,8 +1410,8 @@ async function submitCreateRequirement() {
   if (!reqForm.title.trim()) return ElMessage.warning('请填写需求标题')
   createBusy.value = true
   try {
+    if (reqForm.module&&!catalogByPath.value.has(reqForm.module)) await saveCustomModule(reqForm.module)
     const r = await api.createRequirement(projectId.value, reqForm)
-    if (r.module) saveCustomModule(r.module)
     ElMessage.success(`已创建需求 ${r.code}`)
     reqDialogOpen.value = false
     await loadAll()
@@ -1423,8 +1426,8 @@ async function submitCreateCase() {
   if (!caseForm.title.trim()) return ElMessage.warning('请填写用例标题')
   createBusy.value = true
   try {
+    if (caseForm.module&&!catalogByPath.value.has(caseForm.module)) await saveCustomModule(caseForm.module)
     const r = await api.createTestcase(projectId.value, caseForm)
-    if (r.module) saveCustomModule(r.module)
     ElMessage.success(`已创建用例 ${r.code}`)
     caseDialogOpen.value = false
     await loadAll()
@@ -1439,8 +1442,8 @@ async function submitCreateDefect() {
   if (!defectForm.title.trim()) return ElMessage.warning('请填写缺陷标题')
   createBusy.value = true
   try {
+    if (defectForm.module&&!catalogByPath.value.has(defectForm.module)) await saveCustomModule(defectForm.module)
     const r = await api.createDefect(projectId.value, defectForm)
-    if (r.module) saveCustomModule(r.module)
     ElMessage.success(`已提交缺陷 ${r.code}`)
     defectDialogOpen.value = false
     await loadAll()
@@ -1471,15 +1474,17 @@ async function loadAll() {
   loading.value = true
   loadError.value = ''
   try {
-    const [rq, tc, df] = await Promise.all([
+    const [rq, tc, df, catalog] = await Promise.all([
       api.listRequirements(pid),
       fetchAll(pid, 'testcases'),
       fetchAll(pid, 'defects'),
+      api.productModules(pid),
     ])
     if (pid !== projectId.value) return
     requirements.value = Array.isArray(rq?.requirements) ? rq.requirements : []
     testcases.value = tc
     defects.value = df
+    moduleCatalog.value=catalog.modules||[]
     // 若项目同时存在启用与归档需求（如已完成新基线替换），默认切到「启用」以与当前 PRD 1:1 对应
     if (!cachedState.reqStatusTouched) {
       const hasActive = requirements.value.some((r) => r.status === 'active')
@@ -1506,7 +1511,7 @@ watch(reqFilter, () => { pages.requirements = 1 }, { deep: true })
 watch(caseFilter, () => { pages.testcases = 1 }, { deep: true })
 watch(defectFilter, () => { pages.defects = 1 }, { deep: true })
 watch(projectId, () => {
-  customModules.value = loadCustomModules()
+  moduleCatalog.value = []
   normalizeTab()
   loadAll()
 })

@@ -113,6 +113,19 @@ def main():
                 page.wait_for_function("() => document.querySelector('.bw-bar')?.innerText.includes('/defects')",timeout=25000)
                 final=master("browser_latest",{"session_id":sid})["state"]
                 assert "/defects" in final["url"] and final["session_id"]==sid
+                page.get_by_test_id("browser-module-preview").click()
+                expect(page.get_by_test_id("browser-module-save")).to_be_visible(timeout=20000)
+                page.get_by_test_id("browser-module-save").click()
+                api=requests
+                catalog=[]
+                for _ in range(30):
+                    catalog=api.get(base+f"/api/projects/{pid}/product-modules",timeout=5).json()["modules"]
+                    if any("测试用例" in m["name"] for m in catalog) and any("缺陷管理" in m["name"] for m in catalog):break
+                    time.sleep(.2)
+                case_node=next(m for m in catalog if "测试用例" in m["name"])
+                defect_node=next(m for m in catalog if "缺陷管理" in m["name"])
+                assert case_node["parent_id"]==defect_node["parent_id"],catalog
+                print(json.dumps({"captured_tree":[{"id":m["id"],"parent_id":m["parent_id"],"name":m["name"],"kind":m["kind"]} for m in catalog]},ensure_ascii=False),flush=True)
                 assert not errors, errors
                 page.get_by_test_id("browser-close").click()
                 expect(screen).not_to_be_visible(timeout=20000)

@@ -16,6 +16,7 @@ class Requirement(TimeStampedModel):
     code = models.CharField(max_length=32)  # REQ-102，项目内唯一
     title = models.CharField(max_length=300)
     module = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    module_node = models.ForeignKey("projects.ProductModule",null=True,blank=True,on_delete=models.SET_NULL,related_name="requirement_assets")
     origin_key = models.CharField(max_length=160, blank=True, default="", db_index=True)
     confidence = models.CharField(
         max_length=10,

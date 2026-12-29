@@ -44,7 +44,7 @@ def create_requirement_view(request, project_id: int):
             "id": r.id,
             "code": r.code,
             "title": r.title,
-            "module": r.module or "",
+            "module": r.module or "", "module_id": r.module_node_id,
             "origin_key": r.origin_key or "",
             "confidence": r.confidence or "",
             "current_version": r.current_version,

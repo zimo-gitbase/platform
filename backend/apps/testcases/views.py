@@ -38,7 +38,7 @@ def create_testcase_view(request, project_id: int):
                 "code": c.code,
                 "title": c.title,
                 "kind": c.kind,
-                "module": c.module or "",
+                "module": c.module or "", "module_id": c.module_node_id,
                 "priority": c.priority,
                 "origin": c.origin,
                 "tags": c.tags or [],

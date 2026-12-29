@@ -21,6 +21,7 @@
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:-550})">向上</el-button>
         <el-button :disabled="busy" size="small" @click="action('scroll',{delta:550})">向下</el-button>
         <el-button :disabled="busy" size="small" @click="recognize">视觉识别</el-button>
+        <el-button :disabled="busy" size="small" data-testid="browser-module-preview" @click="previewModules">捕获页面模块</el-button>
         <el-button :disabled="busy" size="small" type="danger" plain data-testid="browser-close" @click="close">关闭会话</el-button>
       </div>
       <div class="bw-grid">
@@ -50,6 +51,11 @@
             {{e.sequence}} · {{e.action}} {{e.target}} · {{e.status}}<br/>{{e.to_url}}
           </div>
           <p>本次拦截记录：{{state.blocked?.length || 0}}（最近记录）</p>
+          <div v-if="modulePreview" class="bw-vision">
+            <b>页面模块候选（按实际导航）</b>
+            <div v-for="m in modulePreview.candidates" :key="m.stable_key">{{m.name}} · {{m.kind==='pending'?'待确认':'页面'}}<small v-if="m.parent_key"> · 上级 {{modulePreview.candidates.find((x:any)=>x.stable_key===m.parent_key)?.name||'待确认'}}</small></div>
+            <el-button type="primary" :disabled="busy" data-testid="browser-module-save" @click="saveModules">保存到共享模块目录</el-button>
+          </div>
           <div v-if="vision" class="bw-vision"><b>视觉观察（待核实）</b><p>{{vision}}</p></div>
         </aside>
       </div>
@@ -61,14 +67,15 @@ import {computed,onBeforeUnmount,reactive,ref,watch} from 'vue'
 import {ElMessageBox} from 'element-plus'
 import {api} from '../api'
 const props=defineProps<{modelValue:boolean;projectId:number}>()
-const emit=defineEmits<{(e:'update:modelValue',value:boolean):void}>()
+const emit=defineEmits<{(e:'update:modelValue',value:boolean):void;(e:'modules-changed'):void}>()
 const visible=computed({get:()=>props.modelValue,set:v=>emit('update:modelValue',v)})
 const url=ref(''), selected=ref(''), sessions=ref<any[]>([]),state=ref<any>(null),busy=ref(false),error=ref(''),allowWrites=ref(false),vision=ref('')
 const values=reactive<Record<string,string>>({})
+const modulePreview=ref<any>(null)
 const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
 let timer:number|undefined, epoch=0
 const clearValues=()=>{for(const k of Object.keys(values))delete values[k]}
-function setState(s:any){ if(!s||s.session_id!==selected.value)return; if(state.value?.revision!==s.revision)clearValues();state.value=s; }
+function setState(s:any){ if(!s||s.session_id!==selected.value)return; if(state.value?.revision!==s.revision){clearValues();modulePreview.value=null;}state.value=s; }
 async function list(){try{const r=await api.browserSession(props.projectId,'/list');sessions.value=r.sessions||[]}catch(e:any){error.value=e.message}}
 async function attach(){const id=selected.value;const n=++epoch;state.value=null;vision.value='';clearValues();if(!id)return;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch(e:any){if(n===epoch)error.value=e.message}}
 async function open(){if(busy.value||!url.value.trim())return
@@ -89,6 +96,16 @@ async function recognize(){if(!state.value||busy.value)return;const id=selected.
   busy.value=true;error.value=''
   try{const r=await api.browserSession(props.projectId,'/'+id+'/visual',{revision,consent:true,question:'识别当前页面及可见导航、模块和异常，未知请标明'});if(selected.value===id)vision.value=r.analysis}
   catch(e:any){error.value=e.message}finally{busy.value=false}}
+async function previewModules(){
+  if(!state.value||busy.value)return;busy.value=true;error.value=''
+  try{modulePreview.value=await api.changeProductModules(props.projectId,{action:'preview',session_id:selected.value})}
+  catch(e:any){error.value=e.message}finally{busy.value=false}
+}
+async function saveModules(){
+  if(!modulePreview.value||busy.value)return;busy.value=true;error.value=''
+  try{await api.changeProductModules(props.projectId,{action:'capture',session_id:selected.value,revision:modulePreview.value.revision,confirm:true});modulePreview.value=null;emit('modules-changed')}
+  catch(e:any){error.value=e.message}finally{busy.value=false}
+}
 async function close(){if(!selected.value||busy.value)return;busy.value=true
   try{await api.browserSession(props.projectId,'/'+selected.value+'/close');selected.value='';state.value=null;vision.value='';clearValues();await list()}catch(e:any){error.value=e.message}finally{busy.value=false}}
 function stop(){if(timer!==undefined)window.clearInterval(timer);timer=undefined;epoch++}

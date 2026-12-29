@@ -15,6 +15,23 @@ class Project(TimeStampedModel):
     gate_min_coverage = models.FloatField(default=0.8)
     last_gate_at = models.DateTimeField(null=True, blank=True)
 
+class ProductModule(TimeStampedModel):
+    """One project-level, page-oriented directory shared by all test assets."""
+    project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="product_modules")
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
+    name = models.CharField(max_length=80)
+    stable_key = models.CharField(max_length=100)
+    kind = models.CharField(max_length=12, choices=[("page","业务页面"),("technical","技术模块"),("pending","待确认"),("manual","人工模块")], default="manual")
+    path = models.CharField(max_length=120, db_index=True)
+    evidence = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["project","stable_key"],name="product_module_key_unique"),
+            models.UniqueConstraint(fields=["project","path"],name="product_module_path_unique"),
+        ]
+
+
 class Iteration(TimeStampedModel):
     """迭代/版本：需求、用例、BUG、代码版本共同挂靠的迭代维度。"""
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="iterations")

@@ -9,6 +9,7 @@ class TestCase(TimeStampedModel):
     title = models.CharField(max_length=300)
     kind = models.CharField(max_length=10, choices=KIND)
     module = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    module_node = models.ForeignKey("projects.ProductModule",null=True,blank=True,on_delete=models.SET_NULL,related_name="case_assets")
     maintainer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="maintained_cases")
     iteration = models.ForeignKey("projects.Iteration", null=True, blank=True, on_delete=models.SET_NULL)
     current_version = models.PositiveIntegerField(default=1)

@@ -8,6 +8,7 @@ class Defect(TimeStampedModel):
     code = models.CharField(max_length=32)  # BUG-301
     title = models.CharField(max_length=300)
     module = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    module_node = models.ForeignKey("projects.ProductModule",null=True,blank=True,on_delete=models.SET_NULL,related_name="defect_assets")
     severity = models.CharField(max_length=20, default="major")
     # 缺陷来源结构化：execution/fuzz/exploratory/security/perf/taskcheck/manual
     source = models.CharField(max_length=20, default="manual")

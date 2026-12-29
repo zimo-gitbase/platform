@@ -1,0 +1,215 @@
+"""Page-oriented project module directory; no route/file/table naming heuristics."""
+from __future__ import annotations
+
+import hashlib
+import re
+from django.db import transaction
+from django.http import JsonResponse
+from django.views.decorators.csrf import csrf_exempt
+
+from apps.core.api import current_operator, can_write_project, parse_body
+from .models import Project, ProductModule
+
+_KEY=re.compile(r"^[0-9a-f]{24}$")
+
+def _err(msg,status=400):return JsonResponse({"ok":False,"error":msg},status=status)
+
+def _name(raw):
+    if not isinstance(raw,str):raise ValueError("模块名称无效")
+    name=" ".join(raw.split()).strip()
+    if not name or len(name)>80 or any(c in name for c in "/\\"):
+        raise ValueError("模块名称必须为 1–80 字且不能包含斜杠")
+    return name
+
+def _path(parent,name):
+    value=f"{parent.path}/{name}" if parent else name
+    if len(value)>120:raise ValueError("模块层级路径超过120字符")
+    return value
+
+def serialize(node):
+    return {"id":node.pk,"parent_id":node.parent_id,"name":node.name,"path":node.path,
+            "kind":node.kind,"stable_key":node.stable_key,"evidence":node.evidence}
+
+def node_for_path(project_id,path):
+    return ProductModule.objects.filter(project_id=project_id,path=path).first() if path else None
+
+def _asset_models():
+    from apps.requirements_mgmt.models import Requirement
+    from apps.testcases.models import TestCase
+    from apps.defects.models import Defect
+    return Requirement,TestCase,Defect
+
+@transaction.atomic
+def create_manual(project,name,parent_id=None,kind="manual"):
+    Project.objects.select_for_update().get(pk=project.pk)
+    parent=None
+    if parent_id is not None:
+        parent=ProductModule.objects.filter(project=project,pk=parent_id).first()
+        if not parent:raise ValueError("父模块不属于当前项目")
+    name=_name(name)
+    if kind not in ("manual","technical","pending"):raise ValueError("类型无效")
+    path=_path(parent,name)
+    old=ProductModule.objects.filter(project=project,path=path).first()
+    if old:return old
+    import uuid
+    return ProductModule.objects.create(project=project,parent=parent,name=name,path=path,kind=kind,
+        stable_key="manual:"+uuid.uuid4().hex)
+
+@transaction.atomic
+def rename_module(project,node_id,name):
+    Project.objects.select_for_update().get(pk=project.pk)
+    n=ProductModule.objects.select_for_update().filter(project=project,pk=node_id).first()
+    if not n:raise ValueError("模块不存在")
+    name=_name(name);old=n.path;new=_path(n.parent,name)
+    if new==old:return n
+    descendants=list(ProductModule.objects.select_for_update().filter(project=project,path__startswith=old+"/"))
+    ids={x.pk for x in descendants}|{n.pk}
+    proposed={n.pk:new,**{x.pk:new+x.path[len(old):] for x in descendants}}
+    if any(len(p)>120 for p in proposed.values()):raise ValueError("子模块路径超过长度限制")
+    if ProductModule.objects.filter(project=project,path__in=proposed.values()).exclude(pk__in=ids).exists():
+        raise ValueError("模块名称与现有目录冲突")
+    # No asset identity changes. Text path is maintained as a compatibility projection.
+    n.name=name;n.path=new;n.save(update_fields=["name","path","updated_at"])
+    for d in descendants:
+        d.path=proposed[d.pk];d.save(update_fields=["path","updated_at"])
+    for cls in _asset_models():
+        for pk,path in proposed.items():
+            cls.objects.filter(project=project,module_node_id=pk).update(module=path)
+    return n
+
+def page_candidates(state):
+    """Only observed page transitions. Unknown same-page states/dialogs remain pending."""
+    candidates={}
+    def add(obs,parent=None,label="",kind="page",cause=None):
+        if not isinstance(obs,dict):return None
+        key=obs.get("page_key")
+        if not isinstance(key,str) or not _KEY.fullmatch(key):return None
+        key="page:"+key
+        headings=obs.get("headings") or []
+        label=label or (headings[0] if headings else obs.get("title")) or "未命名页面"
+        label=" ".join(str(label).replace("/","／").replace("\\","／").split())[:80] or "未命名页面"
+        if key in candidates:
+            existing=candidates[key]
+            if parent and parent!=existing["parent_key"] and parent!=key and parent not in existing["alternate_parents"]:
+                existing["alternate_parents"].append(parent)
+            return key
+        candidates[key]={"stable_key":key,"parent_key":parent if parent!=key else None,"name":label,
+            "kind":kind,"alternate_parents":[],"evidence":{"observation":obs,"transition":cause,"assertion_result":"not_checked"}}
+        return key
+    root=state.get("root_observation")
+    if isinstance(root,dict):
+        add(root,kind="pending" if root.get("dialog") else "page")
+    for event in state.get("events",[]):
+        if not isinstance(event,dict) or event.get("status") not in ("performed","blocked_requests") or event.get("action") not in ("click","click_point","press","back","navigate"):
+            continue
+        before,after=event.get("from_page"),event.get("to_page")
+        if not isinstance(before,dict) or not isinstance(after,dict) or before.get("page_key")==after.get("page_key"):
+            continue
+        bk=add(before,kind="pending" if before.get("dialog") else "page")
+        # Back/explicit URL navigation shows a page but not its parent. A new unknown
+        # entry is a pending candidate, not fabricated as child of previous page.
+        if event["action"] in ("back","navigate"):
+            add(after,kind="pending",cause=event)
+            continue
+        control=event.get("control") or {}
+        root_nav=control.get("region") in ("nav","navigation","aside","header") and control.get("tag")=="a"
+        parent=None if root_nav else bk
+        if control.get("role")=="tab" and bk in candidates:
+            prior=candidates[bk]
+            prior_control=(prior["evidence"].get("transition") or {}).get("control") or {}
+            if prior_control.get("role")=="tab" and prior.get("parent_key"):
+                parent=prior["parent_key"]
+        changed_route=before.get("url")!=after.get("url")
+        changed_semantic=(before.get("headings")!=after.get("headings") or before.get("breadcrumbs")!=after.get("breadcrumbs") or before.get("active")!=after.get("active"))
+        # Dialogs and pixel-only/no-semantic transitions are not auto-classified as modules.
+        pending=after.get("dialog") or not (changed_route or changed_semantic) or not control
+        label=control.get("label") if control.get("label") and (root_nav or control.get("role")=="tab") else ""
+        if control.get("role")=="tab":
+            label=re.sub(r"\s*[（(]\d+[）)]$","",label).strip()
+        add(after,parent,label,"pending" if pending else "page",event)
+    if not candidates and state.get("page_observation"):
+        add(state["page_observation"],kind="pending")
+    return list(candidates.values())
+
+@transaction.atomic
+def save_candidates(project,candidates):
+    Project.objects.select_for_update().get(pk=project.pk)
+    saved={n.stable_key:n for n in ProductModule.objects.filter(project=project)}
+    out=[]
+    pending_root=None
+    for c in candidates:
+        key=c["stable_key"]
+        if key in saved:
+            n=saved[key]
+            # Keep user-managed parent/name and existing asset identity; append current observation.
+            evidence={**n.evidence,"latest":c["evidence"],"alternate_parents":c["alternate_parents"]}
+            n.evidence=evidence;n.save(update_fields=["evidence","updated_at"])
+            out.append(n);continue
+        parent=saved.get(c.get("parent_key"))
+        if c["kind"]=="pending":
+            if pending_root is None:
+                pending_root=saved.get("system:pending")
+                if pending_root is None:
+                    path="待确认页面"
+                    occupied=ProductModule.objects.filter(project=project,path=path).first()
+                    if occupied:path="待确认页面（自动捕获）"
+                    pending_root=ProductModule.objects.create(project=project,name=path,path=path,
+                        kind="pending",stable_key="system:pending")
+                    saved[pending_root.stable_key]=pending_root
+            parent=pending_root
+        name=_name(c["name"])
+        path=_path(parent,name)
+        if ProductModule.objects.filter(project=project,path=path).exists():
+            name=name[:68]+" · "+key[-8:]
+            path=_path(parent,name)
+        n=ProductModule.objects.create(project=project,parent=parent,stable_key=key,kind=c["kind"],
+            name=name,path=path,evidence={**c["evidence"],"alternate_parents":c["alternate_parents"]})
+        saved[key]=n;out.append(n)
+    return out
+
+@csrf_exempt
+def module_catalog_view(request,project_id):
+    project=Project.objects.filter(pk=project_id).first()
+    if not project:return _err("项目不存在",404)
+    user=current_operator(request)
+    if project.owner_id!=user.pk and not project.members.filter(user=user).exists():
+        return _err("无项目访问权限",403)
+    if request.method=="GET":
+        return JsonResponse({"ok":True,"modules":[serialize(n) for n in ProductModule.objects.filter(project=project).order_by("path")]})
+    if request.method!="POST":return _err("仅支持 GET / POST",405)
+    if not can_write_project(user,project):return _err("无项目写权限",403)
+    data=parse_body(request)
+    if not isinstance(data,dict):return _err("无效请求")
+    try:
+        action=data.get("action","create")
+        if action=="create":
+            node=create_manual(project,data.get("name"),data.get("parent_id"),data.get("kind","manual"))
+            return JsonResponse({"ok":True,"module":serialize(node)},status=201)
+        if action=="create_path":
+            raw=data.get("path")
+            if not isinstance(raw,str) or len(raw)>120:return _err("模块路径超出限制")
+            parts=[_name(x) for x in raw.split("/") if x.strip()]
+            if not parts:return _err("模块路径不能为空")
+            with transaction.atomic():
+                parent=None
+                for pos,part in enumerate(parts):
+                    parent=create_manual(project,part,parent.pk if parent else None,data.get("kind","manual") if pos==len(parts)-1 else "manual")
+            return JsonResponse({"ok":True,"module":serialize(parent)},status=201)
+        if action=="rename":
+            node=rename_module(project,data.get("id"),data.get("name"))
+            return JsonResponse({"ok":True,"module":serialize(node)})
+        if action in ("preview","capture"):
+            from apps.elements.browser_sessions import browser_command
+            result,status=browser_command(project.pk,user.pk,"latest",session_id=data.get("session_id",""))
+            if status!=200:return JsonResponse(result,status=status)
+            candidates=page_candidates(result["state"])
+            if action=="preview":
+                return JsonResponse({"ok":True,"candidates":candidates,"revision":result["state"]["revision"]})
+            if data.get("revision")!=result["state"]["revision"]:
+                return _err("浏览器快照已更新，请重新预览模块",409)
+            if data.get("confirm") is not True:return _err("请明确确认保存页面模块")
+            # Only the exact current observation is accepted; client cannot fabricate nodes.
+            nodes=save_candidates(project,candidates)
+            return JsonResponse({"ok":True,"modules":[serialize(n) for n in nodes]},status=201)
+        return _err("未知操作")
+    except (ValueError,TypeError) as exc:return _err(str(exc))
