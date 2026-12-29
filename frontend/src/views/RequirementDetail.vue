@@ -14,7 +14,8 @@
         <details v-if="currentVersion" open>
           <summary>需求正文与验收标准</summary>
           <pre>{{ currentVersion.content || '暂无正文' }}</pre>
-          <pre v-if="currentVersion.acceptance_criteria">{{ currentVersion.acceptance_criteria }}</pre>
+          <b>验收标准</b>
+          <pre>{{ currentVersion.acceptance_criteria || '尚未填写，需人工核对补充' }}</pre>
         </details>
       </div>
       <RequirementQualityPanel :requirement-id="r.id" />
@@ -146,7 +147,7 @@ const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(fals
 const route = useRoute()
 const router = useRouter()
 const reviewFirst = computed(() => route.hash === '#review')
-const currentVersion = computed(() => r.value.versions.find((v: any) => v.version_no === r.value.current_version))
+const currentVersion = computed(() => r.value?.versions?.find((v: any) => v.version_no === r.value.current_version))
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
 async function createCase() {
   if (!caseTitle.value.trim()) { caseMsg.value = '先填一个用例标题'; return }

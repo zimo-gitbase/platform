@@ -1,13 +1,14 @@
 <template>
   <div class="tm-page">
     <PageHeader title="测试管理">
-      <el-button :icon="Refresh" :loading="loading" data-testid="tm-refresh" @click="loadAll">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading" data-testid="tm-refresh" @click="refreshPage">刷新</el-button>
       <RequirementTools
         v-if="activeTab === 'requirements'"
-        :can-write="store.canWrite"
+        :can-write="projectCanWrite"
         :show-browser="!showStart"
         :opening="prdOpening || bbLoading"
         :generating="!!reverse?.running"
+        :generation-known="!!reverse?.statusKnown && !reverse?.checking"
         @browse="browserWorkspaceOpen = true"
         @mine="miningModalOpen = true"
         @generate="reverse?.openDialog()"
@@ -16,10 +17,10 @@
         @matrix="router.push(contextAction.to)"
       />
       <template v-else>
-        <el-button v-if="store.canWrite" data-testid="tm-browser-workspace" @click="browserWorkspaceOpen = true">被测产品浏览器</el-button>
+        <el-button v-if="projectCanWrite" data-testid="tm-browser-workspace" @click="browserWorkspaceOpen = true">被测产品浏览器</el-button>
         <el-button @click="router.push(contextAction.to)">{{ contextAction.label }}<el-icon class="el-icon--right"><ArrowRight /></el-icon></el-button>
       </template>
-      <el-button v-if="store.canWrite" type="primary" :plain="activeTab === 'requirements'" :icon="Plus" data-testid="tm-create-btn" @click="openCreateDialog">
+      <el-button v-if="projectCanWrite" type="primary" :plain="activeTab === 'requirements'" :icon="Plus" data-testid="tm-create-btn" @click="openCreateDialog">
         {{ createActionLabel }}
       </el-button>
     </PageHeader>
@@ -36,16 +37,18 @@
       </el-tabs>
     </div>
 
-    <RequirementNextStep v-if="nextStep" :item="nextStep" :disabled="loading" @go="followStep" />
-    <ReverseRequirements v-if="activeTab === 'requirements'" ref="reverse" :project-id="projectId" :can-write="store.canWrite" @done="loadAll" />
+    <RequirementNextStep v-if="nextStep" :key="projectId" :item="nextStep" :disabled="loading" @go="followStep" />
+    <el-alert v-else-if="guideUnavailable" data-testid="tm-guide-unavailable" class="tm-alert"
+      type="info" :closable="false" show-icon :title="guideUnavailable" />
+    <ReverseRequirements v-if="activeTab === 'requirements'" ref="reverse" :project-id="projectId" :can-write="projectCanWrite" @done="loadAll" />
 
     <!-- 只有项目需求确实为空时才展示起步指引。模块和筛选结果不决定项目进度。 -->
     <div v-if="dataReady" class="tm-split" :class="{ 'tm-first': showStart && !moduleCatalog.length }">
       <aside v-if="!showStart || moduleCatalog.length" class="card tm-mod-side" data-testid="tm-module-sidebar">
         <div class="mod-head">
           <span class="mod-title">共享业务模块</span>
-          <el-button size="small" text v-if="store.canWrite && catalogByPath.has(selectedModule)" @click="renameSelectedModule">重命名</el-button>
-          <el-button size="small" text type="primary" v-if="store.canWrite" data-testid="tm-add-module-btn" @click="openAddModuleDialog">
+          <el-button size="small" text v-if="projectCanWrite && catalogByPath.has(selectedModule)" @click="renameSelectedModule">重命名</el-button>
+          <el-button size="small" text type="primary" v-if="projectCanWrite" data-testid="tm-add-module-btn" @click="openAddModuleDialog">
             <el-icon><Plus /></el-icon>新建
           </el-button>
         </div>
@@ -107,7 +110,7 @@
           </div>
 
           <p v-if="!allModulePaths.length" class="mod-empty">
-            暂无自定义模块<template v-if="store.canWrite">，点上方「新建」添加（支持 <code>父/子</code> 分层）</template>
+            暂无自定义模块<template v-if="projectCanWrite">，点上方「新建」添加（支持 <code>父/子</code> 分层）</template>
           </p>
         </div>
       </aside>
@@ -561,7 +564,7 @@
     />
 
     <!-- 黑盒发掘需求预览与确认弹窗 -->
-    <el-dialog v-model="bbDialogOpen" title="黑盒逆向发掘需求" width="680px" data-testid="tm-blackbox-dialog">
+    <el-dialog v-model="bbDialogOpen" title="黑盒逆向发掘需求" width="min(680px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog" data-testid="tm-blackbox-dialog">
       <p class="bb-tip">
         基于当前项目已采集的 <b>{{ bbPreview.total_pages }}</b> 个页面与 <b>{{ bbPreview.total_apis }}</b> 个接口，
         按功能模块聚合生成需求与黑盒证据链（<code>blackbox:page/api</code>，置信度 <code>medium</code>）。重复项自动跳过。
@@ -599,7 +602,7 @@
     </el-dialog>
 
     <!-- 新建功能模块弹窗 -->
-    <el-dialog v-model="modDialogOpen" title="新建功能模块" width="420px">
+    <el-dialog v-model="modDialogOpen" title="新建功能模块" width="min(420px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
       <el-form label-position="top" @submit.prevent>
         <el-form-item label="模块名称（支持用 / 表示层级，如：账号认证/登录）" required>
           <el-input v-model="newModuleInput" placeholder="例如：账号认证/登录" @keyup.enter="confirmAddModule" />
@@ -613,7 +616,7 @@
     </el-dialog>
 
     <!-- 新建需求弹窗 -->
-    <el-dialog v-model="reqDialogOpen" title="新建需求" width="520px">
+    <el-dialog v-model="reqDialogOpen" title="新建需求" width="min(520px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
       <el-form label-position="top">
         <el-form-item label="需求标题" required>
           <el-input v-model="reqForm.title" placeholder="例如：用户支持手机号验证码登录" />
@@ -637,7 +640,7 @@
     </el-dialog>
 
     <!-- 新建用例弹窗 -->
-    <el-dialog v-model="caseDialogOpen" title="新建测试用例" width="520px">
+    <el-dialog v-model="caseDialogOpen" title="新建测试用例" width="min(520px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
       <el-form label-position="top">
         <el-form-item label="用例标题" required>
           <el-input v-model="caseForm.title" placeholder="例如：正确账号密码登录成功并跳转工作台" />
@@ -671,7 +674,7 @@
     </el-dialog>
 
     <!-- 手工提 BUG 弹窗 -->
-    <el-dialog v-model="defectDialogOpen" title="手工提交缺陷" width="520px">
+    <el-dialog v-model="defectDialogOpen" title="手工提交缺陷" width="min(520px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
       <el-form label-position="top">
         <el-form-item label="缺陷标题" required>
           <el-input v-model="defectForm.title" placeholder="例如：登录页窄屏下提交按钮被遮挡" />
@@ -770,14 +773,21 @@ const route = useRoute()
 const router = useRouter()
 const store = usePlatformStore()
 
-const projectId = computed(() => Number(route.params.projectId) || store.currentId || 1)
+const projectId = computed(() => Number(route.params.projectId) || store.currentId || 0)
+// The route's project, not a stale or absent global selection, controls the
+// new entry points. An unverified project never defaults to owner.
+const projectCanWrite = computed(() => {
+  if (!store.projectsLoaded) return false
+  const p = store.projects.find(row => row.id === projectId.value)
+  return !!p && (typeof p.can_write === 'boolean' ? p.can_write : ['owner', 'admin', 'tester'].includes(p.role))
+})
 const emptySub = computed(() => {
   if (activeTab.value === 'requirements' && requirements.value.length) {
     return selectedModule.value === ALL_MODULES
       ? '没有符合当前筛选条件的需求，请调整搜索词或筛选条件。'
       : '当前模块下没有匹配的需求，可查看全部模块或调整筛选条件。'
   }
-  if (!store.canWrite) return '当前项目为只读，可切换模块或调整筛选条件。'
+  if (!projectCanWrite.value) return '当前项目为只读，可切换模块或调整筛选条件。'
   if (activeTab.value === 'testcases' && !testcases.value.length) return '可从需求管理关联用例，也可直接新建用例。'
   if (activeTab.value === 'defects' && !defects.value.length) return '发现问题后可手工提交缺陷，在这里跟踪处理进度。'
   return '可切换模块、调整筛选条件或点击右上角新建。'
@@ -1206,11 +1216,23 @@ const severityType = (s: string) => (['blocker', 'critical'].includes(s) ? 'dang
 // ---------- 双源深度挖掘 PRD & 平台内 PRD 预览 ----------
 const reverse = ref<InstanceType<typeof ReverseRequirements> | null>(null)
 const canGuide = computed(() =>
-  activeTab.value === 'requirements' && dataReady.value && !loadError.value && store.canWrite && !reverse.value?.running,
+  activeTab.value === 'requirements' && dataReady.value && !loading.value && !loadError.value && projectCanWrite.value &&
+  !!reverse.value?.statusKnown && !reverse.value?.checking && !reverse.value?.running,
 )
 const showStart = computed(() => canGuide.value && !requirements.value.length)
 const nextStep = computed(() => canGuide.value ? nextRequirementStep(requirements.value, testcases.value) : null)
 const pageModuleCount = computed(() => moduleCatalog.value.filter(m => m.kind === 'page').length)
+const guideUnavailable = computed(() => {
+  if (activeTab.value !== 'requirements' || !dataReady.value || loading.value || !projectCanWrite.value || reverse.value?.running) return ''
+  if (!reverse.value?.statusKnown || reverse.value?.checking) return reverse.value?.checking
+    ? '正在核对源码生成任务状态，其他需求工具仍可使用。'
+    : '源码生成任务状态未确认，请重新检查。暂不推荐下一步，其他需求工具仍可使用。'
+  if (requirements.value.length && !nextStep.value) return '当前版本关联或执行信息不完整，暂不能判断下一步。请刷新，确认前后端均已更新；也可手动使用需求工具。'
+  return ''
+})
+async function refreshPage() {
+  await Promise.all([loadAll(), reverse.value?.refresh()])
+}
 const browserWorkspaceOpen = ref(false)
 const miningModalOpen = ref(false)
 const prdDrawerOpen = ref(false)
@@ -1330,6 +1352,7 @@ const newModuleInput = ref('')
 const newModuleKind = ref('manual')
 
 function openAddModuleDialog() {
+  if (!projectCanWrite.value) return
   newModuleInput.value =
     selectedModule.value !== ALL_MODULES && selectedModule.value !== UNASSIGNED_MODULE
       ? `${selectedModule.value}/`
@@ -1411,7 +1434,7 @@ function defaultModuleForNew(): string {
 }
 
 function followStep(action: Recommendation['action'], id?: number) {
-  if (loading.value || nextStep.value?.action !== action) return
+  if (loading.value || !projectCanWrite.value || nextStep.value?.action !== action) return
   if (action === 'archive') {
     resetReqFilter()
     onReqStatusChange('archived')
@@ -1437,6 +1460,7 @@ function openCaseDialog(requirementId: number | undefined, module: string) {
 }
 
 function openCreateDialog() {
+  if (!projectCanWrite.value) return
   const mod = defaultModuleForNew()
   if (activeTab.value === 'testcases') {
     openCaseDialog(undefined, mod)
@@ -1450,6 +1474,7 @@ function openCreateDialog() {
 }
 
 async function submitCreateRequirement() {
+  if (!projectCanWrite.value || createBusy.value) return
   if (!reqForm.title.trim()) return ElMessage.warning('请填写需求标题')
   createBusy.value = true
   try {
@@ -1466,6 +1491,7 @@ async function submitCreateRequirement() {
 }
 
 async function submitCreateCase() {
+  if (!projectCanWrite.value || createBusy.value) return
   if (!caseForm.title.trim()) return ElMessage.warning('请填写用例标题')
   if (activeTab.value === 'requirements' && !requirements.value.some(r => r.id === caseForm.requirement_id && r.status === 'active')) {
     return ElMessage.warning('该需求已不在启用列表，请刷新后重新选择')
@@ -1485,6 +1511,7 @@ async function submitCreateCase() {
 }
 
 async function submitCreateDefect() {
+  if (!projectCanWrite.value || createBusy.value) return
   if (!defectForm.title.trim()) return ElMessage.warning('请填写缺陷标题')
   createBusy.value = true
   try {
@@ -1501,21 +1528,41 @@ async function submitCreateDefect() {
 }
 
 // ---------- 数据加载 ----------
+function requireRows(value: unknown, label: string): any[] {
+  if (!Array.isArray(value) || value.some(r => !r || !Number.isInteger(r.id) || r.id <= 0)) {
+    throw new Error(`${label}返回格式不完整，请刷新或更新后端`)
+  }
+  if (new Set(value.map(r => r.id)).size !== value.length) throw new Error(`${label}存在重复记录，请刷新`)
+  return value
+}
+
 async function fetchAll(pid: number, kind: 'testcases' | 'defects') {
-  const rows: any[] = []
-  let offset = 0
+  const rows: any[] = [], seen = new Set<number>()
+  const label = kind === 'testcases' ? '测试用例' : '缺陷'
+  let offset = 0, total: number | undefined
   const fn = kind === 'testcases' ? api.listTestcases : api.listDefects
   for (let guard = 0; guard < 50; guard++) {
     const res: any = await fn(pid, { limit: 200, offset })
-    rows.push(...(res[kind] || []))
-    if (!res.has_more) break
-    offset += 200
+    const part = requireRows(res?.[kind], label)
+    if (res.offset !== offset || !Number.isInteger(res.total) || res.total < 0 ||
+        (total !== undefined && total !== res.total) || typeof res.has_more !== 'boolean' ||
+        part.some(row => seen.has(row.id))) throw new Error(`${label}分页数据不一致，请刷新`)
+    total = res.total
+    part.forEach(row => seen.add(row.id))
+    rows.push(...part)
+    if (!res.has_more) {
+      if (rows.length !== total) throw new Error(`${label}数据未完整加载，请刷新`)
+      return rows
+    }
+    if (!part.length) throw new Error(`${label}分页无进展，请刷新`)
+    offset += part.length
   }
-  return rows
+  throw new Error(`${label}超过本次加载上限，暂不能判断项目完整进度`)
 }
 
+let loadEpoch = 0
 async function loadAll() {
-  const pid = projectId.value
+  const pid = projectId.value, n = ++loadEpoch
   if (!pid) return
   loading.value = true
   loadError.value = ''
@@ -1526,24 +1573,26 @@ async function loadAll() {
       fetchAll(pid, 'defects'),
       api.productModules(pid),
     ])
-    if (pid !== projectId.value) return
-    requirements.value = Array.isArray(rq?.requirements) ? rq.requirements : []
+    if (pid !== projectId.value || n !== loadEpoch) return
+    const reqRows = requireRows(rq?.requirements, '需求')
+    const modules = requireRows(catalog?.modules, '业务模块')
+    requirements.value = reqRows
     testcases.value = tc
     defects.value = df
-    moduleCatalog.value=catalog.modules||[]
+    moduleCatalog.value = modules
     dataReady.value = true
-    // 若项目同时存在启用与归档需求（如已完成新基线替换），默认切到「启用」以与当前 PRD 1:1 对应
     if (!cachedState.reqStatusTouched) {
       const hasActive = requirements.value.some((r) => r.status === 'active')
       const hasArchived = requirements.value.some((r) => r.status !== 'active')
-      if (hasActive && hasArchived) {
-        reqFilter.status = 'active'
-      }
+      if (hasActive && hasArchived) reqFilter.status = 'active'
     }
   } catch (e: any) {
-    if (pid === projectId.value) loadError.value = '数据加载失败：' + (e?.message || e)
+    if (pid === projectId.value && n === loadEpoch) {
+      dataReady.value = false
+      loadError.value = '数据加载失败：' + (e?.message || e)
+    }
   } finally {
-    if (pid === projectId.value) loading.value = false
+    if (pid === projectId.value && n === loadEpoch) loading.value = false
   }
 }
 
@@ -1571,6 +1620,10 @@ onMounted(() => { normalizeTab(); loadAll() })
 </script>
 
 <style scoped>
+/* These workflow forms must not be clipped by the main area's stacking context. */
+:global(.tm-form-dialog) { display:flex; flex-direction:column; max-height:calc(var(--app-vh, 100vh) - 40px); }
+:global(.tm-form-dialog > .el-dialog__header), :global(.tm-form-dialog > .el-dialog__footer) { flex:none; }
+:global(.tm-form-dialog > .el-dialog__body) { min-height:0; overflow:auto; overscroll-behavior:contain; }
 .tm-page { min-width: 0; max-width: 100%; }
 .tm-page :deep(.ph-actions .el-button) { margin-left: 0; }
 .tm-page :deep(.ph) { margin-bottom: 16px; }

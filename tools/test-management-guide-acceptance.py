@@ -71,6 +71,49 @@ def check_start(page, entry):
     print("PASS empty project, one recommended action, keyboard and compact light theme", flush=True)
 
 
+
+def check_unavailable_inputs(page, base, project):
+    start = page.get_by_test_id("tm-start")
+    error = page.get_by_test_id("tm-load-error")
+    refresh = page.get_by_test_id("tm-refresh")
+    # 200 with an incorrect payload must not be treated as an empty project.
+    requirements = base + f"/api/projects/{project}/requirements/"
+    page.route(requirements, lambda r: r.fulfill(status=200, json={"requirements": None}))
+    refresh.click()
+    expect(error).to_contain_text("需求返回格式不完整")
+    expect(start).not_to_be_visible()
+    expect(page.get_by_role("tab", name="需求管理 (—)")).to_be_visible()
+    page.unroute(requirements)
+    refresh.click()
+    expect(start).to_be_visible()
+
+    # An incomplete paginated list can hide blocking cases.
+    testcases = "**/api/projects/*/testcases/?*"
+    page.route(testcases, lambda r: r.fulfill(status=200, json={
+        "testcases": [], "total": 2, "offset": 0, "has_more": True}))
+    refresh.click()
+    expect(error).to_contain_text("分页无进展")
+    expect(start).not_to_be_visible()
+    page.unroute(testcases)
+    refresh.click()
+    expect(start).to_be_visible()
+
+    # A failed status check is not evidence that no generation is running.
+    reverse = base + f"/api/projects/{project}/requirements/reverse-jobs"
+    page.route(reverse, lambda r: r.fulfill(status=503, json={"error":"生成状态暂不可用"}))
+    refresh.click()
+    expect(page.get_by_test_id("tm-guide-unavailable")).to_contain_text("状态未确认")
+    expect(start).not_to_be_visible()
+    page.get_by_test_id("tm-tools").click()
+    expect(page.get_by_test_id("tm-reverse-btn")).to_have_class(re.compile("is-disabled"))
+    expect(page.get_by_test_id("tm-browser-workspace")).to_be_visible()
+    page.keyboard.press("Escape")
+    page.unroute(reverse)
+    refresh.click()
+    expect(start).to_be_visible()
+    print("PASS malformed data, incomplete pagination and unknown job state do not imply a fresh project; recovery verified", flush=True)
+
+
 def check_tools(page, entry, project):
     # Opening each route is deliberate. No scans, imports or model requests are started.
     for test_id, title in (
@@ -81,6 +124,7 @@ def check_tools(page, entry, project):
         open_tool(page, test_id)
         dialog = page.get_by_role("dialog", name=title)
         expect(dialog).to_be_visible()
+        assert dialog.evaluate("el => el.closest('.el-overlay').parentElement === document.body"), title
         if test_id == "tm-reverse-btn":
             expect(dialog).to_contain_text("直接写入当前项目")
             expect(dialog.get_by_role("button", name="开始生成")).to_be_disabled()
@@ -233,6 +277,23 @@ def check_next_steps(page, base, project, entry):
         go.click()
         expect(page).to_have_url(base + f"/report/{project}")
         expect(page.locator(".verdict")).to_be_visible()
+        # A genuine historical pass remains in the database but must not
+        # drive the current-version UI recommendation after script changes.
+        from apps.codegen.models import TestCodeArtifact, CodeVersion
+        artifact = db(TestCodeArtifact.objects.get, testcase_id=link.testcase_id)
+        db(TestCodeArtifact.objects.filter(pk=artifact.pk).update, status="stale")
+        page.goto(entry)
+        at("script")
+        expect(banner).to_contain_text("待复核")
+        old_code = db(CodeVersion.objects.get, artifact_id=artifact.pk, version_no=artifact.current_version)
+        bumped = artifact.current_version + 1
+        db(CodeVersion.objects.create, artifact_id=artifact.pk, version_no=bumped,
+           content=old_code.content, based_on_testcase_version=old_code.based_on_testcase_version, source="manual_edit")
+        db(TestCodeArtifact.objects.filter(pk=artifact.pk).update, status="fresh", current_version=bumped)
+        page.get_by_test_id("tm-refresh").click()
+        at("plan")
+        expect(banner).to_contain_text("尚无完整的当前版本通过记录")
+        print("PASS historical successful execution cannot mark a changed script ready or tested", flush=True)
         db(Requirement.objects.filter(pk=other).update, current_version=2)
         page.goto(entry)
         at("links")
@@ -271,6 +332,7 @@ def main():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 check_start(page, entry)
+                check_unavailable_inputs(page, base, project)
                 check_tools(page, entry, project)
                 check_job_and_manual_entry(page, project)
                 check_next_steps(page, base, project, entry)

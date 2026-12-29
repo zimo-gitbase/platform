@@ -14,9 +14,14 @@ def create_testcase_view(request, project_id: int):
     if request.method == "GET":
         # 分页：?limit=&offset=（默认 50 条，与未分页时的既有断言兼容）；
         # select_related/prefetch_related 消除序列化时的关联查询 N+1。
+        from django.db.models import F, Prefetch
+        from apps.codegen.models import CodeVersion
+        current_code = CodeVersion.objects.filter(version_no=F("artifact__current_version")).only(
+            "artifact_id", "version_no", "based_on_testcase_version")
         qs = (project.testcases
               .select_related("maintainer", "iteration")
-              .prefetch_related("requirement_links__requirement", "code_artifacts")
+              .prefetch_related("requirement_links__requirement", "code_artifacts",
+                                Prefetch("code_artifacts__versions", queryset=current_code, to_attr="guide_versions"))
               .order_by("code"))
         page = paginate(qs, request)
         page_rows = page["rows"]
@@ -27,12 +32,41 @@ def create_testcase_view(request, project_id: int):
             for res in (ExecutionResult.objects
                         .filter(testcase_id__in=case_ids)
                         .order_by("testcase_id", "-id")
-                        .values("testcase_id", "status", "created_at")):
+                        .values("testcase_id", "status", "created_at", "testcase_version",
+                                "code_version", "requirement_refs")):
                 last_results.setdefault(res["testcase_id"], res)
         rows = []
         for c in page_rows:
             req_codes = sorted({lnk.requirement.code for lnk in c.requirement_links.all() if lnk.requirement_id})
             lr = last_results.get(c.id)
+            artifacts = list(c.code_artifacts.all())
+            # The test plan chooses the first artifact by primary key. An old
+            # script or a prior run must not be presented as current readiness.
+            artifact = min(artifacts, key=lambda a: a.pk) if artifacts else None
+            script_state = "missing"
+            if artifact:
+                current = next((v for v in artifact.guide_versions if v.version_no == artifact.current_version), None)
+                script_state = ("ready" if current and artifact.status == "fresh"
+                                and current.based_on_testcase_version == c.current_version
+                                and artifact.kind == c.kind else "review")
+            expected_refs = {(link.requirement.code, link.requirement_version)
+                             for link in c.requirement_links.all()
+                             if link.requirement.status == "active"
+                             and link.requirement.project_id == project.pk
+                             and link.requirement_version == link.requirement.current_version
+                             and link.testcase_version == c.current_version}
+            refs = lr.get("requirement_refs") if lr else []
+            actual_refs = {(r["code"], r["version"]) for r in refs
+                           if isinstance(r, dict) and isinstance(r.get("code"), str)
+                           and isinstance(r.get("version"), int)} if isinstance(refs, list) else set()
+            current_status = ""
+            # Historical results do not record artifact ID. If several scripts
+            # could share a version number, do not infer which one was run.
+            if (lr and script_state == "ready" and len(artifacts) == 1
+                    and lr["testcase_version"] == c.current_version
+                    and lr["code_version"] == artifact.current_version
+                    and expected_refs.issubset(actual_refs)):
+                current_status = lr["status"]
             rows.append({
                 "id": c.id,
                 "code": c.code,
@@ -47,8 +81,10 @@ def create_testcase_view(request, project_id: int):
                 "maintainer": c.maintainer.username if c.maintainer else "",
                 "iteration": c.iteration.name if c.iteration else "",
                 "requirement_codes": req_codes,
-                "has_code": len(c.code_artifacts.all()) > 0,
+                "has_code": bool(artifacts),
                 "last_status": lr["status"] if lr else "",
+                "current_script_state": script_state,
+                "current_run_status": current_status,
                 "last_run_at": lr["created_at"].isoformat() if lr and lr.get("created_at") else "",
                 "updated_at": c.updated_at.isoformat() if c.updated_at else "",
             })

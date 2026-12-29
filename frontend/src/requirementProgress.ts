@@ -13,7 +13,11 @@ type Requirement = Target & {
   needs_review: boolean
   current_active_case_ids: number[]
 }
-type TestCase = Target & { kind: string; status: string; has_code: boolean; last_status: string }
+type TestCase = Target & {
+  kind: string; status: string; has_code: boolean; last_status: string
+  current_script_state?: 'missing' | 'review' | 'ready'
+  current_run_status?: string
+}
 
 export type Recommendation = {
   step: number
@@ -50,25 +54,27 @@ export function nextRequirementStep(requirements: Requirement[], cases: TestCase
   const ids = new Set(active.flatMap(r => r.current_active_case_ids))
   const linked = cases.filter(c => c.status === 'active' && ids.has(c.id))
   if (!linked.length || linked.length !== ids.size) return null
-  const failed = linked.filter(c => c.last_status === 'failed' || c.last_status === 'error')
+  if (linked.some(c => !['missing', 'review', 'ready'].includes(c.current_script_state || '') ||
+      typeof c.current_run_status !== 'string')) return null
+  const failed = linked.filter(c => c.current_run_status === 'failed' || c.current_run_status === 'error')
   if (failed.length) {
     return { step: 4, action: 'report', targets: [], label: '查看测试报告',
       reason: `${failed.length} 条关联用例上次执行失败或异常，请先检查执行结果和相关缺陷。` }
   }
-  const noCode = linked.filter(c => ['api', 'ui'].includes(c.kind) && !c.has_code)
+  const noCode = linked.filter(c => ['api', 'ui'].includes(c.kind) && c.current_script_state !== 'ready')
   if (noCode.length) {
     return { step: 3, action: 'script', targets: noCode, label: '准备脚本',
-      reason: `${noCode.length} 条关联用例还没有脚本，测试计划会跳过它们。可在用例详情中生成代码。` }
+      reason: `${noCode.length} 条关联用例缺少当前版本可用脚本或脚本待复核，请在用例详情中准备、核对代码。` }
   }
-  const platform = linked.filter(c => !c.has_code)
+  const platform = linked.filter(c => c.current_script_state !== 'ready')
   if (platform.length) {
     return { step: 4, action: 'platform', targets: platform, label: '查看用例',
       reason: `${platform.length} 条关联用例没有计划可执行的脚本，请在用例详情中核对执行方式。` }
   }
-  if (linked.every(c => c.last_status === 'passed')) {
+  if (linked.every(c => c.current_run_status === 'passed')) {
     return { step: 4, action: 'report', targets: [], label: '查看测试报告',
-      reason: '关联用例最近一次执行均有通过记录。请查看项目报告，核实执行范围和遗留缺陷。' }
+      reason: '关联用例当前版本的最近执行均有通过记录。请查看项目报告，核实执行范围和遗留缺陷。' }
   }
   return { step: 4, action: 'plan', targets: [], label: '打开测试计划',
-    reason: `已为 ${active.length} 条启用需求关联当前版本的用例。请核对脚本和测试环境，再选择用例执行。` }
+    reason: `已为 ${active.length} 条启用需求关联当前版本的用例，尚无完整的当前版本通过记录。请核对测试环境，再选择用例执行。` }
 }

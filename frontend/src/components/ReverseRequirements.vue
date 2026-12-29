@@ -7,13 +7,14 @@
       <span v-else>从源码生成需求</span>
       <span class="rr-spacer"></span>
       <el-button v-if="job?.document_id" size="small" @click="downloadDocument">下载规格书</el-button>
-      <template v-if="canWrite">
+      <template v-if="canWrite && statusKnown">
         <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
         <el-button v-else-if="job" size="small" link @click="openDialog">重新生成</el-button>
       </template>
     </div>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
+    <el-button v-if="!statusKnown && error" size="small" :loading="checking" @click="refresh">重新检查生成状态</el-button>
     <div v-if="running" class="rr-progress">
       <span>{{ job.stage }}<template v-if="job.total">（{{ job.processed }}/{{ job.total }}）</template></span>
       <el-progress :percentage="percent" :indeterminate="!job.total" :show-text="!!job.total" />
@@ -44,7 +45,7 @@
     </details>
   </div>
 
-  <el-dialog v-model="visible" title="从源码生成需求" width="560px" append-to-body>
+  <el-dialog v-model="visible" title="从源码生成需求" width="min(560px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
     <el-form label-position="top">
       <el-form-item label="源码目录" required>
         <el-input v-model="form.code_path" placeholder="后端服务器上的绝对路径，如 /srv/projects/shop" />
@@ -64,7 +65,7 @@
     <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" />
     <template #footer>
       <el-button @click="visible = false">取消</el-button>
-      <el-button type="primary" :loading="starting" :disabled="!form.code_path.trim()" @click="start">开始生成</el-button>
+      <el-button type="primary" :loading="starting"  :disabled="!statusKnown || running || !canWrite || !form.code_path.trim()" @click="start">开始生成</el-button>
     </template>
   </el-dialog>
 </template>
@@ -85,6 +86,11 @@ const starting = ref(false)
 const cancelling = ref(false)
 const form = reactive({ code_path: '', base_url: '', username: '', password: '', upgrade_existing: false })
 let timer: number | undefined
+let epoch = 0
+let disposed = false
+const checking = ref(false)
+const statusKnown = ref(false)
+const current = (n: number, pid: number) => !disposed && n === epoch && pid === props.projectId
 
 const running = computed(() => job.value?.status === 'running')
 const result = computed(() => job.value?.result || {})
@@ -94,27 +100,40 @@ const kindLabel = (kind: string) =>
   ({ api: '接口', table: '数据表', page: '页面', view: '运行视图', behavior: '业务行为' } as Record<string, string>)[kind] || kind
 
 async function refresh() {
+  if (disposed || starting.value || cancelling.value) return
   window.clearTimeout(timer)
-  const pid = props.projectId
+  const pid = props.projectId, n = ++epoch
+  if (!pid) return
   const wasRunning = running.value
+  checking.value = true
   try {
     const res: any = await api.reverseRequirements(pid)
-    if (pid !== props.projectId) return
+    if (!current(n, pid)) return
+    if (!res || !Object.prototype.hasOwnProperty.call(res, 'job') ||
+        (res.job !== null && !['running', 'done', 'failed', 'cancelled'].includes(res.job?.status))) {
+      throw new Error('任务状态返回不完整')
+    }
     job.value = res.job
     defaults.value = res.defaults || {}
+    statusKnown.value = true
     error.value = ''
-    if (wasRunning && job.value?.status === 'done') emit('done')
+    if (wasRunning && !running.value) emit('done')
   } catch (e: any) {
-    if (pid !== props.projectId) return
+    if (!current(n, pid)) return
+    statusKnown.value = false
     error.value = '读取生成进度失败：' + (e?.message || e)
+  } finally {
+    if (current(n, pid)) {
+      checking.value = false
+      if (running.value) timer = window.setTimeout(refresh, 3000)
+    }
   }
-  if (running.value) timer = window.setTimeout(refresh, 3000)
 }
 
-defineExpose({ openDialog, running })
+defineExpose({ openDialog, running, statusKnown, checking, refresh })
 
 function openDialog() {
-  if (!props.canWrite || running.value || starting.value) return
+  if (!props.canWrite || !statusKnown.value || running.value || starting.value || cancelling.value) return
   Object.assign(form, {
     code_path: defaults.value.code_path || '', base_url: defaults.value.base_url || '',
     username: '', password: '', upgrade_existing: false,
@@ -124,29 +143,47 @@ function openDialog() {
 }
 
 async function start() {
+  if (!props.canWrite || !statusKnown.value || running.value || starting.value || !form.code_path.trim()) return
+  const pid = props.projectId, n = ++epoch
+  window.clearTimeout(timer)
   starting.value = true
+  checking.value = false
   formError.value = ''
   try {
-    job.value = await api.startReverseRequirements(props.projectId, { ...form })
-    form.password = ''
+    const res = await api.startReverseRequirements(pid, { ...form })
+    if (!current(n, pid)) return
+    if (!res || !['running','done','failed','cancelled'].includes(res.status)) throw new Error('生成任务状态未确认，请重新检查')
+    job.value = res
+    statusKnown.value = true
     visible.value = false
-    timer = window.setTimeout(refresh, 1500)
   } catch (e: any) {
+    if (!current(n, pid)) return
     formError.value = e?.message || String(e)
+    statusKnown.value = false // ambiguous admission: verify before another start
   } finally {
-    starting.value = false
+    if (current(n, pid)) {
+      form.password = ''
+      starting.value = false
+      timer = window.setTimeout(refresh, 1500)
+    }
   }
 }
 
 async function cancel() {
+  if (!props.canWrite || !statusKnown.value || !running.value || cancelling.value) return
+  const pid = props.projectId, n = ++epoch, id = job.value.id
+  window.clearTimeout(timer)
   cancelling.value = true
+  checking.value = false
   try {
-    await api.cancelReverseRequirements(props.projectId, job.value.id)
-    await refresh()
+    await api.cancelReverseRequirements(pid, id)
   } catch (e: any) {
-    error.value = '取消失败：' + (e?.message || e)
+    if (current(n, pid)) error.value = '取消失败：' + (e?.message || e)
   } finally {
-    cancelling.value = false
+    if (current(n, pid)) {
+      cancelling.value = false
+      await refresh()
+    }
   }
 }
 
@@ -163,8 +200,15 @@ async function downloadDocument() {
   }
 }
 
-watch(() => props.projectId, () => { job.value = null; refresh() }, { immediate: true })
-onBeforeUnmount(() => window.clearTimeout(timer))
+watch(() => props.projectId, () => {
+  ++epoch
+  window.clearTimeout(timer)
+  job.value = null; defaults.value = {}; statusKnown.value = false; checking.value = false
+  starting.value = false; cancelling.value = false; error.value = ''; formError.value = ''
+  visible.value = false; form.password = ''
+  void refresh()
+}, { immediate: true })
+onBeforeUnmount(() => { disposed = true; ++epoch; window.clearTimeout(timer); form.password = '' })
 </script>
 
 <style scoped>

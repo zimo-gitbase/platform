@@ -4,14 +4,14 @@
       <div class="intro">
         <div class="lead"><el-icon><Compass /></el-icon>{{ pages ? '继续整理需求' : '建议从这里开始' }}</div>
         <h2 id="start-title">{{ pages ? '从页面操作中挑选需求' : '先走一遍产品的核心流程' }}</h2>
-        <p v-if="pages">项目已有 {{ pages }} 个页面模块。打开浏览器，接入已有会话或重新操作页面，再生成候选需求，逐条核对后保存。</p>
+        <p v-if="pages">项目已有 {{ pages }} 个页面模块，但还没有入库需求。打开浏览器，接入已有会话或重新操作页面，再生成候选需求，逐条核对后保存。</p>
         <p v-else>输入运行地址，或从源码启动预览，根据实际操作整理需求。已有明确的需求，可以直接点右上角的「新建需求」。</p>
         <el-button type="primary" data-testid="tm-browser-workspace" @click="emit('browse')">
           打开被测产品浏览器<el-icon class="el-icon--right"><Right /></el-icon>
         </el-button>
       </div>
       <ol class="steps" aria-label="建议测试顺序">
-        <li v-for="(step, index) in steps" :key="step.title" :aria-current="index === (pages ? 1 : 0) ? 'step' : undefined">
+        <li v-for="(step, index) in steps" :key="step.title" :aria-current="index === 0 ? 'step' : undefined">
           <span class="num" aria-hidden="true">{{ index + 1 }}</span>
           <div><b>{{ step.title }}</b><span>{{ step.detail }}</span></div>
         </li>

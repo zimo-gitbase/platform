@@ -74,3 +74,41 @@ class RequirementProgressTests(TestCase):
         self.assertEqual(row["current_active_case_ids"], [new.pk])
         self.assertTrue(row["needs_review"])
         self.assertEqual(row["case_count"], 2)
+
+    def test_current_script_and_run_facts_never_reuse_old_versions(self):
+        from apps.codegen.models import TestCodeArtifact, CodeVersion
+        from apps.executions.models import TestPlan, ExecutionRun, ExecutionResult
+        case = create_testcase(self.project, "Real case", user=self.user, requirement=self.req)
+        artifact = TestCodeArtifact.objects.create(testcase=case, kind="api", file_path="test_case.py")
+        CodeVersion.objects.create(artifact=artifact, version_no=1, content="pass",
+                                   based_on_testcase_version=1, source="manual_edit")
+        plan = TestPlan.objects.create(project=self.project, name="Guide regression")
+        run = ExecutionRun.objects.create(plan=plan, status="finished")
+        result = ExecutionResult.objects.create(run=run, testcase=case, testcase_version=1,
+            code_version=1, status="passed", requirement_refs=[{"code":self.req.code,"version":1}])
+        def row():
+            r = self.client.get(f"/api/projects/{self.project.pk}/testcases/")
+            self.assertEqual(r.status_code, 200, r.content)
+            return next(x for x in r.json()["testcases"] if x["id"] == case.pk)
+        self.assertEqual((row()["current_script_state"], row()["current_run_status"]), ("ready", "passed"))
+        artifact.status = "stale"
+        artifact.save()
+        self.assertEqual((row()["current_script_state"], row()["current_run_status"]), ("review", ""))
+        # A new code revision invalidates the old result without changing its history.
+        artifact.status = "fresh"
+        artifact.current_version = 2
+        artifact.save()
+        CodeVersion.objects.create(artifact=artifact, version_no=2, content="pass",
+                                   based_on_testcase_version=1, source="manual_edit")
+        self.assertEqual((row()["current_script_state"], row()["current_run_status"]), ("ready", ""))
+        self.assertEqual(row()["last_status"], "passed")
+        result.code_version = 2
+        result.requirement_refs = []
+        result.save()
+        self.assertEqual(row()["current_run_status"], "")
+        result.requirement_refs = [{"code":self.req.code, "version":1}]
+        result.save()
+        self.assertEqual(row()["current_run_status"], "passed")
+        case.current_version = 2
+        case.save()
+        self.assertEqual((row()["current_script_state"], row()["current_run_status"]), ("review", ""))

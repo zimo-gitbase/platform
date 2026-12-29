@@ -19,9 +19,9 @@
             <el-icon><MagicStick /></el-icon>
             <span>黑盒发掘需求<small>复用已采集的页面或接口，预览后确认入库</small></span>
           </el-dropdown-item>
-          <el-dropdown-item :disabled="generating" data-testid="tm-reverse-btn" @click="emit('generate')">
+          <el-dropdown-item :disabled="generating || !generationKnown" data-testid="tm-reverse-btn" @click="emit('generate')">
             <el-icon><Cpu /></el-icon>
-            <span>从源码生成需求<small>{{ generating ? '正在生成，可在列表上方查看进度' : '用 AI 分析服务器上的源码，完成后直接入库' }}</small></span>
+            <span>从源码生成需求<small>{{ generating ? '正在生成，可在列表上方查看进度' : !generationKnown ? '生成状态未确认，请重新检查' : '用 AI 分析服务器上的源码，完成后直接入库' }}</small></span>
           </el-dropdown-item>
         </template>
         <li class="tools-group" role="presentation">查看成果</li>
@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import { ArrowDown, Monitor, Connection, MagicStick, Cpu, Document, Grid } from '@element-plus/icons-vue'
 
-defineProps<{ canWrite: boolean; showBrowser: boolean; opening: boolean; generating: boolean }>()
+defineProps<{ canWrite: boolean; showBrowser: boolean; opening: boolean; generating: boolean; generationKnown: boolean }>()
 const emit = defineEmits<{
   (event: 'browse' | 'mine' | 'discover' | 'generate' | 'preview' | 'matrix'): void
 }>()
