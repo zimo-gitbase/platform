@@ -253,10 +253,11 @@
               <el-table-column label="状态" width="110" align="center">
                 <template #default="s"><el-tag v-if="s.row.id === store.currentId" size="small" type="success">当前项目</el-tag><span v-else class="dim">—</span></template>
               </el-table-column>
-              <el-table-column label="" width="210" align="right">
+              <el-table-column label="操作" width="235" align="right">
                 <template #default="s">
                   <el-button size="small" plain :disabled="s.row.id === store.currentId" @click="store.select(s.row.id)">设为当前</el-button>
                   <el-button size="small" text type="primary" @click="$router.push('/report/' + s.row.id)">报告</el-button>
+                  <el-button v-if="s.row.can_delete" size="small" text type="danger" :data-testid="'project-delete-'+s.row.id" @click="openDeleteProject(s.row)">删除</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -312,6 +313,34 @@
       </div>
     </template>
 
+    <el-dialog v-model="deleteDlg" title="删除项目" width="560px"
+      :close-on-click-modal="false" :close-on-press-escape="!deleteBusy" :show-close="!deleteBusy" destroy-on-close>
+      <div v-loading="deleteLoading" data-testid="project-delete-dialog">
+        <el-alert type="error" :closable="false" show-icon title="永久删除该项目在 Platform 中的测试数据，不可撤销。" />
+        <p v-if="deleteTarget"><b>{{deleteTarget.name}}</b> · <code>{{deleteTarget.key}}</code></p>
+        <p class="dim">包括关联需求与历史版本、用例、缺陷、执行结果、功能模块和项目配置。不删除 GitHub 仓库、本地源码、被测数据库或外部服务数据。建议先备份 Platform 数据库。</p>
+        <el-alert v-if="deleteError" :title="deleteError" type="error" :closable="false" data-testid="project-delete-error" />
+        <template v-if="deleteImpact">
+          <div class="delete-impact-grid" data-testid="project-delete-impact">
+            <div v-for="item in deleteImpact.impact" :key="item.label" class="delete-impact-row"><span>{{item.label}}</span><b>{{item.count}}</b></div>
+          </div>
+          <p>共 {{deleteImpact.total_records}} 条数据库记录。</p>
+          <el-alert v-for="msg in deleteImpact.blockers" :key="msg" :title="msg" type="warning" :closable="false" />
+          <el-alert v-if="deleteImpact.runtime_check==='unavailable'" title="Runner 当前不可核对；请确认已手动停止该项目的运行任务与预览。" type="warning" :closable="false" />
+          <el-checkbox v-model="deleteStopped" :disabled="deleteBusy || !deleteImpact.confirmation" data-testid="project-delete-stopped">我已停止该项目的测试任务、浏览器与源码预览，并了解删除不可撤销。</el-checkbox>
+          <p>输入项目标识 <b>{{deleteTarget?.key}}</b> 以确认：</p>
+          <el-input v-model="deleteKey" :disabled="deleteBusy || !deleteImpact.confirmation" placeholder="输入完整项目标识" data-testid="project-delete-key" />
+        </template>
+        <el-button v-if="!deleteLoading && (!deleteImpact?.confirmation || deleteError)" size="small" :disabled="deleteBusy" @click="previewDeleteProject">重新检查</el-button>
+      </div>
+      <template #footer>
+        <el-button :disabled="deleteBusy" @click="deleteDlg=false">取消</el-button>
+        <el-button type="danger" :loading="deleteBusy"
+          :disabled="deleteLoading || !deleteImpact?.confirmation || !deleteStopped || deleteKey !== deleteTarget?.key"
+          data-testid="project-delete-confirm" @click="confirmDeleteProject">永久删除项目</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="projDlg" title="新建项目" width="460px">
       <el-form label-position="top">
         <el-form-item label="项目名"><el-input v-model="pName" placeholder="如：订单系统" /></el-form-item>
@@ -361,6 +390,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { usePlatformStore } from '../store'
 import { statusType, statusLabel } from '../status'
@@ -400,6 +430,39 @@ const pagedTestcases = computed(() => pageSlice(filteredTestcases.value))
 const pagedDefects = computed(() => pageSlice(filteredDefects.value))
 watch([assetQuery, onlyOpenBugs, tab], () => { assetPage.value = 1 })
 const projDlg = ref(false); const caseDlg = ref(false); const importDlg = ref(false)
+const deleteDlg=ref(false),deleteTarget=ref<any>(null),deleteImpact=ref<any>(null)
+const deleteLoading=ref(false),deleteBusy=ref(false),deleteStopped=ref(false),deleteKey=ref(''),deleteError=ref('')
+let deleteEpoch=0
+async function previewDeleteProject(){
+  if(!deleteTarget.value||deleteBusy.value)return
+  const id=deleteTarget.value.id,n=++deleteEpoch
+  deleteLoading.value=true;deleteError.value='';deleteImpact.value=null;deleteKey.value='';deleteStopped.value=false
+  try{const result=await api.projectDeletePreview(id);if(n===deleteEpoch&&deleteDlg.value)deleteImpact.value=result}
+  catch(e:any){if(n===deleteEpoch&&deleteDlg.value)deleteError.value=e?.message||'无法预览删除范围'}
+  finally{if(n===deleteEpoch)deleteLoading.value=false}
+}
+function openDeleteProject(row:any){
+  if(!row.can_delete)return
+  deleteTarget.value={id:row.id,name:row.name,key:row.key}
+  deleteDlg.value=true
+  void previewDeleteProject()
+}
+async function confirmDeleteProject(){
+  if(deleteBusy.value||!deleteImpact.value?.confirmation||!deleteStopped.value||deleteKey.value!==deleteTarget.value?.key)return
+  const id=deleteTarget.value.id
+  deleteBusy.value=true;deleteError.value=''
+  try{
+    const result=await api.deleteProject(id,{confirmation:deleteImpact.value.confirmation,confirm_key:deleteKey.value,confirm:true,runtime_stopped:true})
+    if(!result.ok||result.deleted_project_id!==id)throw new Error('未获得删除成功确认')
+    store.removeDeletedProject(id);delete counts.value[id]
+    deleteDlg.value=false
+    ElMessage.success('项目已删除')
+    try{await store.loadProjects()}catch{/* 保留已确认的删除结果，项目列表错误在全局显示 */}
+    if(store.projectsLoaded&&!store.projects.length)router.replace('/onboarding')
+  }catch(e:any){deleteError.value=e?.message||'项目删除失败';deleteImpact.value={...deleteImpact.value,confirmation:null}}
+  finally{deleteBusy.value=false}
+}
+
 const pName = ref(''); const pKey = ref(''); const pMsg = ref(''); const pErr = ref(false)
 const cTitle = ref(''); const cKind = ref('api'); const cReq = ref<any>(null); const cMsg = ref(''); const cErr = ref(false)
 const doc = ref(''); const iMsg = ref(''); const iErr = ref(false)
@@ -446,16 +509,20 @@ async function loadCurrent() {
     }
     return rows
   }
-  const [rq, tcRows, dfRows, rp] = await Promise.all([
-    api.listRequirements(id), fetchAll('testcases'), fetchAll('defects'), api.report(id),
-  ])
-  overview.value = { requirements: rq.requirements, testcases: tcRows, defects: dfRows }
-  report.value = rp
-  assetPage.value = 1
+  overview.value = null; report.value = null
+  try {
+    const [rq, tcRows, dfRows, rp] = await Promise.all([
+      api.listRequirements(id), fetchAll('testcases'), fetchAll('defects'), api.report(id),
+    ])
+    if (store.currentId !== id) return
+    overview.value = { requirements: rq.requirements, testcases: tcRows, defects: dfRows }
+    report.value = rp
+    assetPage.value = 1
+  } catch { /* 项目可能已被删除；禁止将旧项目结果显示给新项目 */ }
 }
 async function loadCounts() {
   for (const p of store.projects) {
-    try { const rp = await api.report(p.id); counts.value[p.id] = rp.counts } catch { /* 忽略单个失败 */ }
+    try { const rp = await api.report(p.id); if(store.projects.some(row=>row.id===p.id))counts.value[p.id] = rp.counts } catch { /* 忽略单个失败 */ }
   }
 }
 async function createProject() {
@@ -510,6 +577,10 @@ onMounted(async () => { await loadCurrent(); await loadCounts() })
 </script>
 
 <style scoped>
+.delete-impact-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 14px; margin:12px 0; }
+.delete-impact-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 9px; border:1px solid var(--line); border-radius:8px; }
+@media(max-width:600px){.delete-impact-grid{grid-template-columns:1fr}}
+
 /* 项目上下文 & 3D 全息质量指挥舱 */
 .projctx {
   position: relative; overflow: hidden;

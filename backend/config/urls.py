@@ -22,6 +22,8 @@ from apps.core import metrics_view as core_metrics
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/projects/", project_views.projects),
+    path("api/projects/<int:project_id>/delete-preview", __import__("apps.projects.project_deletion", fromlist=["delete_preview"]).delete_preview),
+    path("api/projects/<int:project_id>/delete", __import__("apps.projects.project_deletion", fromlist=["delete_project"]).delete_project),
     path("api/health/", project_views.health),
     path("api/metrics", core_metrics.metrics_view),
     path("api/metrics/", core_metrics.metrics_view),

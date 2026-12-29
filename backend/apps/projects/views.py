@@ -17,7 +17,7 @@ def projects(request):
                                          allowed_hosts=data.get("allowed_hosts", []))
         ProjectMember.objects.create(project=project, user=operator, role="owner")
         return ok({"id": project.id, "name": project.name, "key": project.key,
-                   "role": "owner", "can_write": True}, status=201)
+                   "role": "owner", "can_write": True, "can_delete": True}, status=201)
     from django.db.models import Q
     qs = Project.objects.all()
     is_super = getattr(operator, "is_superuser", False)
@@ -38,6 +38,7 @@ def projects(request):
             "key": p.key,
             "role": role,
             "can_write": can_write,
+            "can_delete": p.owner_id == operator.id,
         })
     return ok({"projects": rows})
 

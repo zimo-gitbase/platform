@@ -86,6 +86,9 @@ export const api = {
     req(`/api/projects/${pid}/browser-sessions${suffix}`, { method: 'POST', body: JSON.stringify(body) }),
 
   projects: () => req('/api/projects/'),
+  projectDeletePreview: (id: number) => req(`/api/projects/${id}/delete-preview`),
+  deleteProject: (id: number, body: {confirmation:string;confirm_key:string;confirm:boolean;runtime_stopped:boolean}) =>
+    req(`/api/projects/${id}/delete`, {method:'POST', body:JSON.stringify(body)}),
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),
   importRequirements: (pid: number, title: string, content: string) => req(`/api/projects/${pid}/requirements/import`, { method: 'POST', body: JSON.stringify({ title, content }) }),
   requirement: (id: number) => req(`/api/requirements/${id}/`),

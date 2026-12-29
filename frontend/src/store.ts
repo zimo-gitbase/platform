@@ -133,6 +133,22 @@ export const usePlatformStore = defineStore('platform', {
       this.syncReadonlyBodyClass()
       return true
     },
+    removeDeletedProject(id: number) {
+      // Server-confirmed result only. Remove old ID immediately even if the
+      // subsequent list refresh fails; never leave a deleted project selected.
+      projectSessionEpoch++
+      pendingProjects = null
+      this.projectsLoading = false
+      this.projects = this.projects.filter(p => p.id !== id)
+      if (this.currentId === id || !this.currentProject) {
+        if (this.projects.length) this.select(this.projects[0].id)
+        else {
+          this.currentId = null
+          localStorage.removeItem(LAST_PROJ_KEY)
+          this.syncReadonlyBodyClass()
+        }
+      }
+    },
     async checkHealth() {
       try {
         const h = await api.health()

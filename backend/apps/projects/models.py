@@ -18,7 +18,7 @@ class Project(TimeStampedModel):
 class ProductModule(TimeStampedModel):
     """One project-level, page-oriented directory shared by all test assets."""
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name="product_modules")
-    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.RESTRICT, related_name="children")
     name = models.CharField(max_length=80)
     stable_key = models.CharField(max_length=100)
     kind = models.CharField(max_length=12, choices=[("page","业务页面"),("technical","技术模块"),("pending","待确认"),("manual","人工模块")], default="manual")
