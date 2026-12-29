@@ -5,6 +5,7 @@ Uses only a brand new disposable SQLite database, never real project data.
 import importlib.util
 import os
 import pathlib
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -17,6 +18,29 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("workflow", ROOT / "tools/browser-workflow-acceptance.py")
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
+
+
+
+def contrast_ratio(foreground, background):
+    def luminance(css):
+        parts = [float(x) for x in re.findall(r"[\d.]+", css)]
+        assert len(parts) == 3 or (len(parts) == 4 and parts[3] == 1), css
+        linear = [x / 255 for x in parts[:3]]
+        return sum(w * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4)
+                   for w, v in zip((0.2126, 0.7152, 0.0722), linear))
+    a, b = sorted((luminance(foreground), luminance(background)))
+    return (b + 0.05) / (a + 0.05)
+
+
+def readable_surface(locator, *, minimum=4.5):
+    colors = locator.evaluate("""el => {
+      const style = getComputedStyle(el)
+      return {fg: style.color, bg: style.backgroundColor, opacity: style.opacity}
+    }""")
+    assert colors["opacity"] == "1", colors
+    ratio = contrast_ratio(colors["fg"], colors["bg"])
+    assert ratio >= minimum, (ratio, colors)
+    return round(ratio, 2)
 
 
 def main():
@@ -85,6 +109,25 @@ def main():
                 expect(button).to_be_visible(timeout=30000)
                 expect(button).to_be_disabled()
                 expect(page.get_by_test_id("project-delete-version-warning")).not_to_be_visible()
+                # Reproduce permission-disabled text and the real teleported
+                # Element Plus tooltip. Test both themes; do not merely check CSS tokens.
+                assert page.locator("html").get_attribute("data-theme") == "dark"
+                button.locator("..").hover()
+                tooltip = page.get_by_role("tooltip").filter(has_text="仅项目所有者或系统超级管理员可以删除")
+                expect(tooltip).to_be_visible(timeout=10000)
+                expect(tooltip).to_have_css("opacity", "1", timeout=10000)
+                dark_button_ratio = readable_surface(button)
+                dark_tip_ratio = readable_surface(tooltip)
+                page.locator("button.theme-btn").click()
+                expect(page.locator("html")).to_have_attribute("data-theme", "light")
+                button.locator("..").hover()
+                expect(tooltip).to_be_visible(timeout=10000)
+                expect(tooltip).to_have_css("opacity", "1", timeout=10000)
+                light_tip_ratio = readable_surface(tooltip)
+                expect(button).to_be_disabled()
+                page.locator("button.theme-btn").click()
+                expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+                print(f"PASS rendered contrast: dark disabled {dark_button_ratio}:1; dark tooltip {dark_tip_ratio}:1; light tooltip {light_tip_ratio}:1", flush=True)
                 mode="legacy";page.reload()
                 expect(button).to_be_visible(timeout=30000)
                 expect(button).to_be_disabled()
