@@ -38,21 +38,22 @@
       </el-button>
     </PageHeader>
 
-    <el-alert v-if="loadError" class="tm-alert" type="error" :closable="false" show-icon :title="loadError" />
+    <el-alert v-if="loadError" class="tm-alert" data-testid="tm-load-error" type="error" :closable="false" show-icon :title="loadError" />
+    <el-alert v-if="!dataReady && !loading" class="tm-alert" type="warning" :closable="false" title="项目数据尚未加载，不能判断需求、用例或缺陷数量为零。请修复连接后点击刷新。" />
 
     <!-- 顶部标签切换：切换 Tab 保持当前左侧选中模块，联动看该模块下的需求/用例/缺陷 -->
     <div class="card tm-tab-shell">
       <el-tabs v-model="activeTab" class="tm-tabs">
-        <el-tab-pane :label="`需求管理 (${reqGlobalStatusCounts.active})`" name="requirements" />
-        <el-tab-pane :label="`测试用例 (${testcases.length})`" name="testcases" />
-        <el-tab-pane :label="`缺陷管理 (${defects.length})`" name="defects" />
+        <el-tab-pane :label="`需求管理 (${dataReady ? reqGlobalStatusCounts.active : '—'})`" name="requirements" />
+        <el-tab-pane :label="`测试用例 (${dataReady ? testcases.length : '—'})`" name="testcases" />
+        <el-tab-pane :label="`缺陷管理 (${dataReady ? defects.length : '—'})`" name="defects" />
       </el-tabs>
     </div>
 
     <!-- 主体：左侧功能模块树 + 右侧模块内容 -->
     <ReverseRequirements v-if="activeTab === 'requirements'" :project-id="projectId" @done="loadAll" />
 
-    <div class="tm-split">
+    <div v-if="dataReady" class="tm-split">
       <aside class="card tm-mod-side" data-testid="tm-module-sidebar">
         <div class="mod-head">
           <span class="mod-title">共享业务模块</span>
@@ -773,6 +774,7 @@ const projectId = computed(() => Number(route.params.projectId) || store.current
 const emptySub = '当前模块下暂无内容，可点击右上角新建，或在「全部模块 / 未归类」中将现有记录归入该模块。'
 const loading = ref(false)
 const loadError = ref('')
+const dataReady = ref(false)
 const statusBusyId = ref<number | null>(null)
 const moduleBusyKey = ref('')
 const createBusy = ref(false)
@@ -1485,6 +1487,7 @@ async function loadAll() {
     testcases.value = tc
     defects.value = df
     moduleCatalog.value=catalog.modules||[]
+    dataReady.value = true
     // 若项目同时存在启用与归档需求（如已完成新基线替换），默认切到「启用」以与当前 PRD 1:1 对应
     if (!cachedState.reqStatusTouched) {
       const hasActive = requirements.value.some((r) => r.status === 'active')
@@ -1494,7 +1497,7 @@ async function loadAll() {
       }
     }
   } catch (e: any) {
-    loadError.value = '数据加载失败：' + (e?.message || e)
+    if (pid === projectId.value) loadError.value = '数据加载失败：' + (e?.message || e)
   } finally {
     if (pid === projectId.value) loading.value = false
   }
@@ -1511,6 +1514,10 @@ watch(reqFilter, () => { pages.requirements = 1 }, { deep: true })
 watch(caseFilter, () => { pages.testcases = 1 }, { deep: true })
 watch(defectFilter, () => { pages.defects = 1 }, { deep: true })
 watch(projectId, () => {
+  dataReady.value = false
+  requirements.value = []
+  testcases.value = []
+  defects.value = []
   moduleCatalog.value = []
   normalizeTab()
   loadAll()
