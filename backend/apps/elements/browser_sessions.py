@@ -145,7 +145,7 @@ def vision_operation(project_id,operator_id,session_id,command,args):
 
 
 def _master_state(state):
-    result={k:v for k,v in state.items() if k not in ("screenshot","navigation_events")}
+    result={k:v for k,v in state.items() if k not in ("screenshot","navigation_events","interaction_trace")}
     coverage=state.get("coverage")
     if isinstance(coverage,dict):
         rows=coverage.get("entries",[])

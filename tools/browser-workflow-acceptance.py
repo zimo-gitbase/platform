@@ -83,7 +83,7 @@ def main():
             def master(name,args):
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     result=pool.submit(_execute_with_gate,sess,"check",name,args).result()
-                assert result.get("ok"),str(result)[:500]
+                assert result.get("ok"),(name, result.get("error"), {k:result.get("event",{}).get(k) for k in ("action","status","latency_ms","error")})
                 return result
             with sync_playwright() as pw,pw.chromium.launch(executable_path=os.environ["PW_CHROMIUM_PATH"]) as browser:
                 page=browser.new_page(locale="zh-CN",viewport={"width":1440,"height":950})
@@ -109,6 +109,10 @@ def main():
                 cmd=[str(cli),"--base-url",base,"-p",str(pid),"--json","browser","snapshot",sid]
                 out=subprocess.check_output(cmd,text=True);b=json.loads(out)["state"]
                 assert b["session_id"]==sid and b["revision"]==state["revision"] and b["url"]==state["url"]
+                assert "interaction_trace" not in state  # source frames are local, never part of the model prompt
+                step=b["interaction_trace"]["actions"][0]
+                assert step["sequence"]==1 and step["handlers"] and step["after"]["revision"]==state["revision"]
+                expect(page.get_by_test_id("browser-interactions")).to_contain_text("1 次控件操作")
                 assert b["coverage"]["complete"] is False and b["coverage"]["observed_pages"]>=2
                 assert any(e["status"]=="observed_transition" for e in b["coverage"]["entries"])
                 target=next(c for c in b["controls"] if c["role"]=="tab" and "缺陷管理" in c["label"])

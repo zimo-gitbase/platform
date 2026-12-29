@@ -1,6 +1,7 @@
 /** Persistent, bounded Chromium sessions. The command caller never supplies executable JS. */
 import * as http from 'http';
 import * as crypto from 'crypto';
+import { InteractionTrace } from './interaction_trace';
 import { BrowserCoverage, navigationReason } from './browser_coverage';
 import type { ElementHandle, Page } from '@playwright/test';
 import { browserManager, type ManagedBrowser, type ManagedContext } from './browser';
@@ -11,7 +12,7 @@ type Session = {
   id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
   latest: Json; controls: Map<string, ElementHandle>; blocked: Json[]; traffic: Json[];
-  events: Json[]; navigationEvents: Json[]; navigationTruncated: boolean; explored: Set<string>; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number; coverage:BrowserCoverage;
+  events: Json[]; navigationEvents: Json[]; navigationTruncated: boolean; explored: Set<string>; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number; coverage:BrowserCoverage; trace:InteractionTrace;
 };
 const sessions = new Map<string, Session>();
 const MAX_SESSIONS = 6;
@@ -275,7 +276,7 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
   s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,source_snapshot:s.sourceSnapshot,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
     screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex'),captured_at:new Date().toISOString(),allow_writes:s.allowWrites,
-    blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60),navigation_events:s.navigationEvents.slice(),navigation_truncated:s.navigationTruncated,control_scan_truncated:scanned<handles.length};
+    interaction_trace:s.trace.report(),blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60),navigation_events:s.navigationEvents.slice(),navigation_truncated:s.navigationTruncated,control_scan_truncated:scanned<handles.length};
   s.coverage.observe(s.latest);s.latest.coverage=s.coverage.report(s.latest);
   return s.latest;
 }
@@ -289,7 +290,7 @@ async function open(body:Json){
     const context=await browser.newContext({viewport,acceptDownloads:false,serviceWorkers:'block'});
     const page=await context.newPage();
     s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,browser,context,page,
-      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,coverage:new BrowserCoverage(u.origin),sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
+      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,trace:new InteractionTrace(page,u.origin),coverage:new BrowserCoverage(u.origin),sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
     const active=s;
     await context.context.route('**/*',async route=>{
       const req=route.request();let allowed=false;
@@ -306,8 +307,13 @@ async function open(body:Json){
     context.context.on('page',p=>{if(p!==page)void p.close().catch(()=>undefined);});
     page.on('download',d=>{active.blockedTotal++;note(active.blocked,{reason:'download'});void d.cancel().catch(()=>undefined);});
     page.on('dialog',d=>void d.dismiss().catch(()=>undefined));
+    // Legacy traffic is a timing hint only. Index at request start so that
+    // slow responses do not move to a subsequent action.
+    const windows=new WeakMap<object,number>();
+    page.on('request',q=>windows.set(q,active.sequence));
     page.on('response',r=>{const q=r.request();if(['xhr','fetch','document'].includes(q.resourceType()))
-      note(active.traffic,{method:q.method(),url:cleanUrl(r.url(),active.origin),status:r.status(),action_sequence:active.sequence,association:'time_window_only'});});
+      note(active.traffic,{method:q.method(),url:cleanUrl(r.url(),active.origin),status:r.status(),action_sequence:windows.get(q),association:'time_window_only'});});
+    await active.trace.start();
     await page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});
     await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>undefined);
     const settled=await settleRenderedPage(page);const state=await snapshot(s,settled);sessions.set(s.id,s);s.busy=false;return state;
@@ -369,30 +375,39 @@ async function act(s:Session,body:Json){
       const h=s.controls.get(String(body.target||''));check(h,400,'target not in current snapshot');
       const c=(before.controls as Control[]).find(x=>x.id===body.target)!;trackedControl=c;target=c.label||c.id;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};
       check(!c.disabled,400,'control disabled');
-      if(action==='click')await h!.click({timeout:5000});
-      else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout:5000});}
-      else{check(['Enter','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(body.key),400,'unsupported key');await h!.press(body.key,{timeout:5000});}
+      await s.trace.begin(s.sequence,action,h!,c,before.page_observation);
+      // CDP briefly pauses each listener to record its runtime location.
+      // Leave time for framework-level bubbling listeners on slower runners.
+      const timeout=12_000;
+      if(action==='click')await h!.click({timeout});
+      else if(action==='fill'){check(typeof body.value==='string'&&body.value.length<=2000,400,'invalid input');await h!.fill(body.value,{timeout});}
+      else{check(['Enter','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(body.key),400,'unsupported key');await h!.press(body.key,{timeout});}
     }else if(action==='click_point'){
       check(Number.isFinite(body.x)&&Number.isFinite(body.y)&&body.x>=0&&body.x<viewport.width&&body.y>=0&&body.y<viewport.height,400,'outside viewport');
       target='pixel';
       const hits=(before.controls as Control[]).filter(c=>c.box&&body.x>=c.box.x&&body.x<c.box.x+c.box.width&&body.y>=c.box.y&&body.y<c.box.y+c.box.height);
       if(hits.length===1){const c=hits[0];trackedControl=c;control={label:c.label,tag:c.tag,role:c.role,region:c.region,href:c.href,nav_scope:c.nav_scope,group_key:c.group_key,inferred_nav_group:c.inferred_nav_group,panel_tab_group:c.panel_tab_group,panel_scope:c.panel_scope,nav_state_basis:c.nav_state_basis};}
+      const element=trackedControl&&s.controls.get(trackedControl.id);
+      if(element)await s.trace.begin(s.sequence,action,element,trackedControl!,before.page_observation);
       await s.page.mouse.click(body.x,body.y);
     }else if(action==='navigate'){const u=urlFor(body.url,s.origin);target=cleanUrl(u.href,s.origin);await s.page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});}
     else if(action==='back')await s.page.goBack({waitUntil:'domcontentloaded',timeout:10000});
     else if(action==='scroll'){check(Number.isFinite(body.delta)&&Math.abs(body.delta)<=1800,400,'invalid scroll delta');await s.page.mouse.wheel(0,body.delta);}
     else if(action==='wait'){check(Number.isInteger(body.ms)&&body.ms>=0&&body.ms<=2000,400,'invalid wait');await new Promise(r=>setTimeout(r,body.ms));}
+    await s.trace.disarm();
     if(action!=='snapshot')await s.page.waitForLoadState('networkidle',{timeout:1600}).catch(()=>undefined);
     if(['click','click_point','press','back','navigate','snapshot','wait'].includes(action)){
       // Explicit refresh and wait can recover an earlier unsettled observation.
       settled=await settleRenderedPage(s.page, before.page_observation);
     }
-  }catch(e){error=e instanceof InputError?e.message:'browser action failed';}
+  }catch(e){await s.trace.disarm();error=e instanceof InputError?e.message:'browser action failed';}
   try{
     const state=await snapshot(s,settled);
     const event={sequence:s.sequence,action,target,from_view:before.view_id,to_view:state.view_id,from_url:before.url,to_url:state.url,
       from_revision:before.revision,to_revision:state.revision,from_page:before.page_observation,to_page:state.page_observation,control,status:error?'failed':s.blockedTotal>blockStart?'blocked_requests':'performed',
       error,latency_ms:Date.now()-started,assertion_result:'not_checked',automatic_discovery:automatic||automatedExplore,exploration_mode:coveragePlan?.kind};
+    s.trace.finish(event.status,state.page_observation);
+    state.interaction_trace=s.trace.report();
     note(s.events,event);
     if(!error&&settled&&before.page_observation?.page_key!==state.page_observation?.page_key){
       if(s.navigationEvents.length<300)s.navigationEvents.push(event);else s.navigationTruncated=true;

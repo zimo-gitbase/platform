@@ -70,6 +70,24 @@
               <div v-for="(entry,i) in coverageRows" :key="i" class="bw-event">{{entry.label||entry.tag}} · {{coverageStatus[entry.status]||entry.status}}<br/><small>{{coverageReason[entry.reason]||entry.reason}} · 快照 {{entry.last_revision}}{{entry.sequence?' · 动作 '+entry.sequence:''}}{{entry.blocked_requests?' · 有请求被拦截':''}}</small></div>
             </div>
           </details>
+          <details v-if="state.interaction_trace" class="bw-coverage" data-testid="browser-interactions">
+            <summary>操作与请求证据 · {{state.interaction_trace.actions.length}} 次控件操作</summary>
+            <p v-if="state.interaction_trace.capture!=='chromium'">无法采集事件调用栈，关联待确认。</p>
+            <small>仅关联同源、同一可信事件内发起的 Fetch 或 XHR。未关联 {{state.interaction_trace.unlinked_requests}} 次，超出记录预算 {{state.interaction_trace.omitted}} 次。</small>
+            <div class="bw-controls">
+              <div v-for="a in [...state.interaction_trace.actions].reverse()" :key="a.sequence" class="bw-event">
+                <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b> · 快照 {{a.before.revision}} → {{a.after?.revision}}
+                <div v-for="(h,i) in a.handlers" :key="i">{{h.event}} · {{h.symbol}} · {{h.path}}:{{h.line}}:{{h.column}}</div>
+                <small v-if="!a.handlers.length">未定位事件处理函数</small>
+                <div v-for="r in a.requests" :key="r.request_id">
+                  {{r.method}} {{r.path}} · {{r.status||'无状态码'}} · {{outcome[r.outcome]||r.outcome}}
+                  <br/><small>请求 {{r.request_id}} · {{r.stack.map((f:any)=>f.symbol).reverse().join(' → ')||'调用栈缺失'}}</small>
+                </div>
+                <div v-if="!a.requests.length">无可关联请求</div>
+                <small v-if="a.gaps.length">采集缺口 · {{a.gaps.join('、')}}</small>
+              </div>
+            </div>
+          </details>
           <h4>可操作元素</h4>
           <div class="bw-controls">
             <div v-for="c in state.controls" :key="c.id" class="bw-row">
@@ -109,6 +127,7 @@ const values=reactive<Record<string,string>>({})
 const modulePreview=ref<any>(null),discoveryNote=ref('')
 const coveragePage=ref(''),runningExplore=ref(false),stopExplore=ref(false)
 const coverageRows=computed(()=>{const c=state.value?.coverage;return (c?.entries||[]).filter((e:any)=>e.page_key===(coveragePage.value||c.current_page_key))})
+const outcome:Record<string,string>={pending:'等待响应',headers_received:'已收到响应头',received:'已收到响应',failed_or_blocked:'失败或被拦截',redirect_not_traced:'重定向后未跟踪',response_unavailable:'无法读取响应'}
 const coverageStatus:Record<string,string>={observed_transition:'实际发生页面变化',unexplored_safe:'安全导航待探索',selected:'当前选中',review_required:'待复核',not_present_in_latest_observation:'最新快照未呈现',action_failed:'动作失败',blocked_requests:'有请求被拦截',no_page_transition:'未观察到页面变化',render_unsettled:'渲染未稳定',replay_mismatch:'回访结果不一致'}
 const coverageReason:Record<string,string>={safe_candidate:'有导航依据',not_proven_navigation:'缺少安全导航依据',potential_side_effect:'可能有副作用',outside_origin:'非授权同源',disabled:'禁用',selected:'当前选中',unlabelled_control:'无可识别名称',offscreen:'视口外',outside_current_page:'不在当前页面',outside_panel_navigation:'不在面板导航组',panel_requires_review:'面板需确认',render_unsettled:'渲染未稳定',invalid_link:'无效链接',ambiguous_control_identity:'控件身份有歧义'}
 const discoveryStatus:Record<string,string>={observed:'已观察一次实际交互（非全站覆盖）',revisited:'已沿已观察路径回访页面',revisit_mismatch:'回访结果与原观察不一致，需复核',render_unsettled:'页面尚未稳定，请等待并重新截图。',budget_reached:'本会话达到探索预算，未证实完整覆盖。',coverage_budget_reached:'覆盖账本达到预算或扫描上限，需进一步复核。',panel_requires_review:'面板无可安全探索的导航组，需人工或视觉确认。',observed_frontier_exhausted:'已无可自动到达的待探索入口；检查账本中的未探索与待复核项目。',no_safe_candidate_on_current_page:'当前页无未探索的安全链接；仍需检查其他页面和交互。',action_failed:'实际动作失败，需复核。'}
