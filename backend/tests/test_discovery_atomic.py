@@ -48,7 +48,7 @@ class AtomTests(TestCase):
     def test_api_stale_wrong_scope_and_explicit_confirmation(self):
         viewer=get_user_model().objects.create(username="viewer")
         ProjectMember.objects.create(project=self.project,user=viewer,role="viewer")
-        with patch("apps.requirements_mgmt.discovery.views.browser_command",return_value=({"state":self.state},200)),patch("apps.requirements_mgmt.discovery.views.SourceIndex.for_project"),patch("apps.requirements_mgmt.discovery.views.link_actions",return_value=self.trace):
+        with patch("apps.requirements_mgmt.discovery.views.browser_command",return_value=({"state":self.state},200)),patch("apps.requirements_mgmt.discovery.views.SourceIndex.for_project"),patch("apps.requirements_mgmt.discovery.trace.link_actions",return_value=self.trace):
             body={"session_id":"id","revision":5}
             def call(cmd,who=self.user,**extras):
                 return discovery_command(self.project.pk,who.pk,cmd,{**body,**extras})

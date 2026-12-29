@@ -1,4 +1,6 @@
 """Owner-scoped command surface shared by the web UI and CLI."""
+import logging
+
 from django.contrib.auth import get_user_model
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -8,8 +10,8 @@ from apps.elements.browser_sessions import browser_command
 from apps.projects.models import Project
 
 from .sources import SourceIndex
-from .trace import link_actions
-from .atomic import atomic_candidates, save_reviewed
+
+logger = logging.getLogger(__name__)
 
 
 def discovery_command(project_id, operator_id, command, payload):
@@ -24,6 +26,21 @@ def discovery_command(project_id, operator_id, command, payload):
         return {"ok": True, "sources": list(sources)}, 200
     if command not in ("trace","atomic-preview","atomic-save"):
         return {"ok": False, "error": "未知证据操作"}, 404
+    # The evidence parsers contain native, platform-dependent extensions. Do
+    # not import them while Django loads its URL configuration (including
+    # migrate/check). A partially upgraded local venv must not take down
+    # project listing, test management or other unrelated APIs.
+    try:
+        from .trace import link_actions
+        from .atomic import atomic_candidates, save_reviewed
+    except (ImportError, OSError, ValueError, TypeError):
+        logger.exception("Requirement discovery parser dependencies unavailable")
+        return {
+            "ok": False, "code": "discovery_dependencies_unavailable",
+            "error": "源码证据分析依赖缺失或版本不兼容；请在项目根目录运行 sh start-dev.sh，"
+                     "或使用后端当前 Python 环境执行 python -m pip install -r requirements.txt 后重启。",
+            "assertion_result": "not_checked",
+        }, 503
     result, status = browser_command(project.pk, user.pk, "latest", session_id=payload.get("session_id", ""))
     if status != 200:
         return result, status

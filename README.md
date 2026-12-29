@@ -346,6 +346,15 @@ cd /Users/mac/项目/platform/frontend && npm run dev
 sh start-scheduler.sh
 ```
 
+已有本地虚拟环境升级到新分支后，也要安装新增依赖并运行迁移（不要删除 SQLite 数据库）。推荐重新执行 `sh start-dev.sh`；手动启动时，在 backend 目录执行：
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt
+DB_ENGINE=sqlite .venv/bin/python manage.py migrate --noinput
+```
+
+如果缺少 `tree_sitter_javascript`、`tree_sitter_typescript` 等源码分析依赖，普通项目与测试管理仍可启动；源码证据分析会返回可操作的依赖错误，而不是伪造分析结果。安装后重启后端即可恢复。
+
 启动后的使用流程（2026-11-20 补，只列与环境准备 / 断言 / 探索式 / 效果基准相关的最小步骤；`<id>` 换成实际项目 id）：
 
 1. **环境准备**：打开 `/environment/<id>` → 选择执行机 OS（自动/Windows/macOS/Linux，只是指导视角，不改实际执行机）→ Appium 地址填 `http://<host>:4723` 点「测连通」→ 按提示装完点「重新检测」。命令行等价：`curl "http://127.0.0.1:8000/api/projects/<id>/environment-check?os=windows&appium_url=http://127.0.0.1:4723"`。缺环境时执行请求 409，先修环境再跑，不会出假结果。
