@@ -17,10 +17,11 @@ def due_projects(now=None):
 
 def run_due_gates(now=None) -> list[dict]:
     from .loop import gate
-    from .models import ReleaseDecision
+    from .models import ReleaseDecision, Project
     now = now or timezone.now()
     results = []
     for project in due_projects(now):
+        if not Project.objects.filter(pk=project.pk).exists():continue
         try:
             out = gate(project, min_coverage=project.gate_min_coverage)
             ReleaseDecision.objects.create(project=project, verdict=out["verdict"],

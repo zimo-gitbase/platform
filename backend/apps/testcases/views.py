@@ -235,6 +235,8 @@ def assertions_run_view(request, case_id: int):
     except Exception as exc:
         return fail(f"数据断言执行失败：{exc}", status=500)
     from apps.executions.models import ExecutionRun, ExecutionResult, TestPlan
+    if not TestCase.objects.filter(pk=case.pk).exists():
+        return fail("项目已删除或执行已终止",status=409)
     plan, _ = TestPlan.objects.get_or_create(project=case.project, name="数据断言",
                                              defaults={"snapshot": {}})
     run = ExecutionRun.objects.create(plan=plan, status="running", environment="test")
@@ -248,8 +250,8 @@ def assertions_run_view(request, case_id: int):
         attribution={"category": "data", "confidence": 0.85,
                      "reason": f"{len(failed)} 条数据断言未通过",
                      "action": "检查写入/事务/幂等逻辑，修复后重跑"} if failed else {})
-    run.status = "finished"
-    run.save(update_fields=["status"])
+    if not ExecutionRun.objects.filter(pk=run.pk,status="running").update(status="finished"):
+        return fail("执行已终止",status=409)
     payload = {"result_id": result.id, "status": result.status,
                "checks": results, "failed": len(failed)}
     if failed:

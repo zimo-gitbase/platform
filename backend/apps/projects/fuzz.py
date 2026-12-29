@@ -7,6 +7,9 @@ spec）对真实服务自动生成边界/异常输入，校验状态码与响应
 """
 from __future__ import annotations
 import json
+import os
+import signal
+import time
 import re
 import subprocess
 import tempfile
@@ -93,26 +96,116 @@ def _audit_fuzz_error(run, project, user):
               {"project_id": project.id, "status": run.status, "note": (run.note or "")[:300]})
 
 
+class FuzzCancelled(Exception):
+    pass
+
+
+def _still_running(run_id):
+    from .models import ApiFuzzRun
+    return ApiFuzzRun.objects.filter(pk=run_id,status="running").exists()
+
+
+def _terminate(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        if os.name=="posix":os.killpg(proc.pid,signal.SIGTERM)
+        else:proc.terminate()
+        proc.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        if os.name=="posix":os.killpg(proc.pid,signal.SIGKILL)
+        else:proc.kill()
+        proc.communicate()
+    except ProcessLookupError:
+        pass
+
+
+def _heartbeat(run_id):
+    from .models import ApiFuzzRun
+    from django.utils import timezone
+    return bool(ApiFuzzRun.objects.filter(pk=run_id,status="running").update(worker_heartbeat=timezone.now()))
+
+
+def _worker_exited(run_id):
+    from .models import ApiFuzzRun
+    from django.utils import timezone
+    # Use archival manager so a terminating worker can acknowledge even if
+    # the project was removed by an administrator while it was running.
+    ApiFuzzRun.all_objects.filter(pk=run_id,status="cancelling").update(
+        status="cancelled",worker_heartbeat=None,note="执行器已终止",updated_at=timezone.now())
+    ApiFuzzRun.all_objects.filter(pk=run_id,worker_heartbeat__isnull=False).update(worker_heartbeat=None)
+
+
+def _run_process(args,run_id,timeout=900):
+    """Poll persisted cancellation across worker processes; acknowledge only
+    after the process group has exited."""
+    if not _heartbeat(run_id):raise FuzzCancelled()
+    proc=None
+    deadline=time.monotonic()+timeout
+    next_beat=time.monotonic()+2
+    try:
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,
+                              start_new_session=(os.name=="posix"))
+        while True:
+            if not _still_running(run_id):
+                _terminate(proc);raise FuzzCancelled()
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                _terminate(proc);raise subprocess.TimeoutExpired(args,timeout)
+            if time.monotonic()>=next_beat:
+                if not _heartbeat(run_id):
+                    _terminate(proc);raise FuzzCancelled()
+                next_beat=time.monotonic()+2
+            try:
+                out,err=proc.communicate(timeout=min(0.35,remaining))
+                if not _still_running(run_id):raise FuzzCancelled()
+                return subprocess.CompletedProcess(args,proc.returncode,out,err)
+            except subprocess.TimeoutExpired:
+                continue
+    finally:
+        if proc is not None and proc.poll() is None:_terminate(proc)
+        _worker_exited(run_id)
+
+
+def _save_running(run):
+    # Never let an old worker overwrite a cancelled status, even after a
+    # process has exited. The archival base manager remains available to read.
+    from .models import ApiFuzzRun
+    from django.utils import timezone
+    values={k:getattr(run,k) for k in ("status","note","spec_version","failures","summary","defect_codes")}
+    if not ApiFuzzRun.objects.filter(pk=run.pk,status="running").update(**values,updated_at=timezone.now()):
+        run.refresh_from_db()
+        return False
+    return True
+
+
 def cancel_fuzz_run(run_id, user=None):
-    """取消一次 Fuzz 运行：仅 running 状态改为 cancelled 并写 note；
-    已终态的原样返回，不报错。"""
     from .models import ApiFuzzRun
     from apps.core.audit import log_audit
-    run = ApiFuzzRun.objects.get(id=run_id)
-    if run.status == "running":
-        run.status = "cancelled"
-        run.note = "已由用户取消"
-        run.save()
-        log_audit(user, "fuzz.cancelled", "ApiFuzzRun", run.id,
-                  {"project_id": run.project_id})
+    from django.utils import timezone
+    from django.db import transaction
+    with transaction.atomic():
+        run=ApiFuzzRun.objects.select_for_update().get(id=run_id)
+        if run.status=="running":
+            # A historical record without a worker heartbeat has no registered
+            # supervised process. New workers must explicitly acknowledge exit.
+            run.status="cancelling" if run.worker_heartbeat else "cancelled"
+            run.note="已由用户取消" if run.status=="cancelled" else "已提交终止请求，等待执行器退出"
+            run.save(update_fields=["status","note","updated_at"])
+            log_audit(user,"fuzz.cancelled","ApiFuzzRun",run.id,{"project_id":run.project_id})
     return run
 
 
 def run_fuzz(project, *, base_url: str, max_examples: int = 30, user=None):
     from .models import ApiFuzzRun
     max_examples = max(1, min(200, int(max_examples or 30)))
-    run = ApiFuzzRun.objects.create(project=project, base_url=base_url,
-                                    max_examples=max_examples, status="running", created_by=user)
+    from django.db import transaction
+    from .models import Project
+    with transaction.atomic():
+        project=Project.objects.select_for_update().filter(pk=project.pk).first()
+        if project is None:raise ValueError("项目已删除或不存在")
+        run = ApiFuzzRun.objects.create(project=project, base_url=base_url,
+                                        max_examples=max_examples, status="running", created_by=user)
     try:
         return _run_fuzz_body(project, run, base_url, max_examples, user)
     except Exception as exc:
@@ -121,7 +214,7 @@ def run_fuzz(project, *, base_url: str, max_examples: int = 30, user=None):
         if run.status == "running":
             run.status = "error"
             run.note = f"Fuzz 执行出现未预料的异常：{exc}"[:600]
-            run.save()
+            _save_running(run)
             _audit_fuzz_error(run, project, user)
         raise
 
@@ -131,14 +224,14 @@ def _run_fuzz_body(project, run, base_url: str, max_examples: int, user=None):
     if snapshot is None:
         run.status = "error"
         run.note = "尚无契约快照：先在接口发现页导入一次 OpenAPI（发现即生成快照），再运行 Fuzz"
-        run.save()
+        _save_running(run)
         _audit_fuzz_error(run, project, user)
         return run
     run.spec_version = snapshot.version_no
     if not host_allowed(project, base_url):
         run.status = "skipped"
         run.note = "目标不在授权白名单内：Fuzz 只允许项目 allowed_hosts 中的域名或本机/内网测试地址"
-        run.save()
+        _save_running(run)
         _audit_fuzz_error(run, project, user)
         return run
     binary = find_schemathesis()
@@ -146,7 +239,7 @@ def _run_fuzz_body(project, run, base_url: str, max_examples: int, user=None):
         run.status = "skipped"
         run.note = ("未找到 Schemathesis：在后端环境 pip install schemathesis，"
                     "或设置 SCHEMATHESIS_BIN 指向可执行文件")
-        run.save()
+        _save_running(run)
         _audit_fuzz_error(run, project, user)
         return run
     filename, text = _spec_document(snapshot)
@@ -158,32 +251,39 @@ def _run_fuzz_body(project, run, base_url: str, max_examples: int, user=None):
                 "-n", str(max_examples), "--request-timeout", "10",
                 "--report", "junit", "--report-junit-path", str(junit_path)]
         try:
-            proc = subprocess.run(args, capture_output=True, text=True, timeout=900)
+            proc = _run_process(args, run.id, timeout=900)
+        except FuzzCancelled:
+            run.refresh_from_db()
+            return run
         except subprocess.TimeoutExpired:
             run.status = "error"
             run.note = "Schemathesis 执行超时（900s）：接口过多或样例过大，请调小样例数后重试"
-            run.save()
+            _save_running(run)
             _audit_fuzz_error(run, project, user)
             return run
         except (OSError, subprocess.SubprocessError) as exc:
             # 二进制不存在/不可执行/启动失败：记 error 而不是抛 500 留僵尸。
             run.status = "error"
             run.note = f"Fuzz 执行器启动失败：{exc}（二进制：{binary}）"[:600]
-            run.save()
+            _save_running(run)
             _audit_fuzz_error(run, project, user)
             return run
         if not junit_path.exists():
             run.status = "error"
             run.note = ("Schemathesis 未产出报告（退出码 " + str(proc.returncode) + "）："
                         + (proc.stderr or proc.stdout or "")[-600:])
-            run.save()
+            _save_running(run)
             _audit_fuzz_error(run, project, user)
             return run
         total, failures = _parse_junit(junit_path)
+    if not _still_running(run.id):
+        run.refresh_from_db();return run
     run.failures = failures
     run.summary = {"tests": total, "failures": len(failures)}
     crashes = [f for f in failures if FIVE_XX.search(f["check"] + " " + f["message"])]
     for f in crashes:
+        if not _still_running(run.id):
+            run.refresh_from_db();return run
         defect, created = _create_fuzz_defect(project, f, user)
         if created:
             run.defect_codes.append(defect.code)
@@ -191,7 +291,7 @@ def _run_fuzz_body(project, run, base_url: str, max_examples: int, user=None):
     run.note = (f"基于契约快照 v{snapshot.version_no} 对 {base_url} 完成属性化 Fuzz："
                 f"共生成 {total} 个属性用例，失败项 {len(failures)} 个，其中 5xx 崩溃 {len(crashes)} 个"
                 + (f"，已自动建缺陷 {len(run.defect_codes)} 个" if run.defect_codes else ""))
-    run.save()
+    _save_running(run)
     return run
 
 

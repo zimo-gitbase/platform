@@ -319,30 +319,35 @@
     </template>
 
     <el-dialog v-model="deleteDlg" title="删除项目" width="560px"
-      :close-on-click-modal="false" :close-on-press-escape="!deleteBusy" :show-close="!deleteBusy" destroy-on-close>
+      :close-on-click-modal="false" :close-on-press-escape="!deleteBusy && !deleteStopBusy" :show-close="!deleteBusy && !deleteStopBusy" destroy-on-close>
       <div v-loading="deleteLoading" data-testid="project-delete-dialog">
-        <el-alert type="error" :closable="false" show-icon title="永久删除该项目在 Platform 中的测试数据，不可撤销。" />
+        <el-alert type="error" :closable="false" show-icon title="软删除：隐藏该项目及全部关联数据，保留数据库历史。" />
         <p v-if="deleteTarget"><b>{{deleteTarget.name}}</b> · <code>{{deleteTarget.key}}</code></p>
-        <p class="dim">包括关联需求与历史版本、用例、缺陷、执行结果、功能模块和项目配置。不删除 GitHub 仓库、本地源码、被测数据库或外部服务数据。建议先备份 Platform 数据库。</p>
+        <p class="dim">项目、需求与历史版本、用例、缺陷、执行及配置都将从正常页面与调度中移除；数据库记录仍保留。不删除 GitHub 仓库、本地源码、被测数据库或外部服务数据。</p>
         <el-alert v-if="deleteError" :title="deleteError" type="error" :closable="false" data-testid="project-delete-error" />
         <template v-if="deleteImpact">
           <div class="delete-impact-grid" data-testid="project-delete-impact">
             <div v-for="item in deleteImpact.impact" :key="item.label" class="delete-impact-row"><span>{{item.label}}</span><b>{{item.count}}</b></div>
           </div>
-          <p>共 {{deleteImpact.total_records}} 条数据库记录。</p>
+          <p>共 {{deleteImpact.total_records}} 条数据库记录将被隐藏并保留。</p>
           <el-alert v-for="msg in deleteImpact.blockers" :key="msg" :title="msg" type="warning" :closable="false" />
-          <el-alert v-if="deleteImpact.runtime_check==='unavailable'" title="Runner 当前不可核对；请确认已手动停止该项目的运行任务与预览。" type="warning" :closable="false" />
-          <el-checkbox v-model="deleteStopped" :disabled="deleteBusy || !deleteImpact.confirmation" data-testid="project-delete-stopped">我已停止该项目的测试任务、浏览器与源码预览，并了解删除不可撤销。</el-checkbox>
+          <el-button v-if="deleteImpact.can_stop" type="warning" :loading="deleteStopBusy" :disabled="deleteBusy || deleteLoading || !deleteImpact.stop_confirmation" data-testid="project-stop-tasks" @click="confirmStopProjectTasks">终止任务</el-button>
+          <div v-if="stopResults.length" data-testid="project-stop-results" class="delete-impact-grid">
+            <div v-for="(item,i) in stopResults" :key="i" class="delete-impact-row"><span>{{item.label}} · {{item.count}}</span><b>{{item.status==='closed'?'已关闭':item.status==='stop_unverified'?'无法核实':'已提交停止请求'}}</b></div>
+          </div>
+          <p v-if="stopResults.length && !deleteImpact.blockers.length" class="dim">停止检查已通过。现在可以独立确认删除项目。</p>
+          <el-alert v-if="deleteImpact.runtime_check==='unavailable'" title="Runner 当前不可核对；请确认已停止该项目的浏览器与预览，或明确接受无法核实其状态。" type="warning" :closable="false" />
+          <el-checkbox v-model="deleteStopped" :disabled="deleteBusy || deleteStopBusy || !deleteImpact.confirmation" data-testid="project-delete-stopped">我确认已停止任务并了解项目将被隐藏、历史数据仍保留；Runner 不可达时，接受其状态无法核实。</el-checkbox>
           <p>输入项目标识 <b>{{deleteTarget?.key}}</b> 以确认：</p>
-          <el-input v-model="deleteKey" :disabled="deleteBusy || !deleteImpact.confirmation" placeholder="输入完整项目标识" data-testid="project-delete-key" />
+          <el-input v-model="deleteKey" :disabled="deleteBusy || deleteStopBusy || !deleteImpact.confirmation" placeholder="输入完整项目标识" data-testid="project-delete-key" />
         </template>
-        <el-button v-if="!deleteLoading && (!deleteImpact?.confirmation || deleteError)" size="small" :disabled="deleteBusy" @click="previewDeleteProject">重新检查</el-button>
+        <el-button v-if="!deleteLoading && (!deleteImpact?.confirmation || deleteError)" size="small" :disabled="deleteBusy || deleteStopBusy" @click="previewDeleteProject">重新检查</el-button>
       </div>
       <template #footer>
-        <el-button :disabled="deleteBusy" @click="deleteDlg=false">取消</el-button>
+        <el-button :disabled="deleteBusy || deleteStopBusy" @click="deleteDlg=false">取消</el-button>
         <el-button type="danger" :loading="deleteBusy"
-          :disabled="deleteLoading || !deleteImpact?.confirmation || !deleteStopped || deleteKey !== deleteTarget?.key"
-          data-testid="project-delete-confirm" @click="confirmDeleteProject">永久删除项目</el-button>
+          :disabled="deleteStopBusy || deleteLoading || !deleteImpact?.confirmation || !deleteStopped || deleteKey !== deleteTarget?.key"
+          data-testid="project-delete-confirm" @click="confirmDeleteProject">确认软删除项目</el-button>
       </template>
     </el-dialog>
 
@@ -395,7 +400,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { forgetDeletedProjectNavigation } from '../navigation'
 import { api } from '../api'
 import { usePlatformStore } from '../store'
 import { statusType, statusLabel } from '../status'
@@ -437,9 +443,27 @@ watch([assetQuery, onlyOpenBugs, tab], () => { assetPage.value = 1 })
 const projDlg = ref(false); const caseDlg = ref(false); const importDlg = ref(false)
 const deleteDlg=ref(false),deleteTarget=ref<any>(null),deleteImpact=ref<any>(null)
 const deleteLoading=ref(false),deleteBusy=ref(false),deleteStopped=ref(false),deleteKey=ref(''),deleteError=ref('')
+const deleteStopBusy=ref(false),stopResults=ref<any[]>([])
+async function confirmStopProjectTasks(){
+  if(deleteStopBusy.value||deleteBusy.value||!deleteTarget.value||!deleteImpact.value?.stop_confirmation)return
+  const id=deleteTarget.value.id,proof=deleteImpact.value.stop_confirmation
+  try{
+    await ElMessageBox.confirm('确认向此项目可终止任务提交停止请求，并关闭已核对的浏览器与源码预览？本操作不会删除项目或外部数据。待停止检查通过后，再单独确认删除。','终止项目任务',{type:'warning',confirmButtonText:'同意终止',cancelButtonText:'取消'})
+  }catch{return}
+  if(deleteTarget.value?.id!==id||!deleteDlg.value)return
+  deleteStopBusy.value=true;deleteError.value=''
+  try{
+    const r=await api.stopProjectTasks(id,proof)
+    deleteImpact.value=r;stopResults.value=r.stop_results||[];deleteKey.value='';deleteStopped.value=false
+    if(r.blockers?.length)ElMessage.warning('仍有任务或会话未确认停止，请重新检查')
+    else ElMessage.success('停止检查已通过，可以继续确认软删除')
+  }catch(e:any){deleteError.value=e?.message||'无法终止任务，请重新检查'}
+  finally{deleteStopBusy.value=false}
+}
+
 let deleteEpoch=0
 async function previewDeleteProject(){
-  if(!deleteTarget.value||deleteBusy.value)return
+  if(!deleteTarget.value||deleteBusy.value||deleteStopBusy.value)return
   const id=deleteTarget.value.id,n=++deleteEpoch
   deleteLoading.value=true;deleteError.value='';deleteImpact.value=null;deleteKey.value='';deleteStopped.value=false
   try{const result=await api.projectDeletePreview(id);if(n===deleteEpoch&&deleteDlg.value)deleteImpact.value=result}
@@ -449,19 +473,20 @@ async function previewDeleteProject(){
 function openDeleteProject(row:any){
   if(row.can_delete!==true)return
   deleteTarget.value={id:row.id,name:row.name,key:row.key}
+  stopResults.value=[]
   deleteDlg.value=true
   void previewDeleteProject()
 }
 async function confirmDeleteProject(){
-  if(deleteBusy.value||!deleteImpact.value?.confirmation||!deleteStopped.value||deleteKey.value!==deleteTarget.value?.key)return
+  if(deleteBusy.value||deleteStopBusy.value||!deleteImpact.value?.confirmation||!deleteStopped.value||deleteKey.value!==deleteTarget.value?.key)return
   const id=deleteTarget.value.id
   deleteBusy.value=true;deleteError.value=''
   try{
     const result=await api.deleteProject(id,{confirmation:deleteImpact.value.confirmation,confirm_key:deleteKey.value,confirm:true,runtime_stopped:true})
     if(!result.ok||result.deleted_project_id!==id)throw new Error('未获得删除成功确认')
-    store.removeDeletedProject(id);delete counts.value[id]
+    store.removeDeletedProject(id);forgetDeletedProjectNavigation(id);delete counts.value[id]
     deleteDlg.value=false
-    ElMessage.success('项目已删除')
+    ElMessage.success('项目已软删除，历史数据保留')
     try{await store.loadProjects()}catch{/* 保留已确认的删除结果，项目列表错误在全局显示 */}
     if(store.projectsLoaded&&!store.projects.length)router.replace('/onboarding')
   }catch(e:any){deleteError.value=e?.message||'项目删除失败';deleteImpact.value={...deleteImpact.value,confirmation:null}}

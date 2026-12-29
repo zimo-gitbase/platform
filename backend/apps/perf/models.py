@@ -1,10 +1,13 @@
 from django.conf import settings
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from apps.core.models import TimeStampedModel
 
 
 class PerfRun(TimeStampedModel):
     """一次性能检查：k6 协议级压测或 Lighthouse 前端预算，判定靠阈值，超标自动建性能缺陷。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     KIND = [("k6", "k6 接口压测"), ("lighthouse", "Lighthouse 前端预算")]
     STATUS = [("running", "执行中"), ("passed", "达标"), ("failed", "未达标"),
               ("skipped", "已跳过"), ("error", "执行错误")]

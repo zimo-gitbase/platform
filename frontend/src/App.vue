@@ -286,6 +286,11 @@ const route = useRoute(); const router = useRouter()
 const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
 const aiMasterOpen = ref(false)
+watch(()=>store.archivedProjectEpoch,()=>{
+  aiMasterOpen.value=false
+  assistantOpen.value=false
+  commandPaletteOpen.value=false
+})
 const llmSettingsOpen = ref(false)
 const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '', vision_model: '' })
 const llmModelOptions = ref<string[]>(['deepseek-v4.1-flash', 'gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'deepseek-reasoner'])

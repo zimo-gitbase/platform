@@ -172,6 +172,7 @@ def run_due_task_checks(now=None) -> list[dict]:
     now = now or timezone.now()
     out = []
     for check in TaskCheck.objects.filter(enabled=True).select_related("project"):
+        if not TaskCheck.objects.filter(pk=check.pk,enabled=True).exists():continue
         if check.last_run_at and (now - check.last_run_at) < timedelta(minutes=check.interval_minutes):
             continue
         try:

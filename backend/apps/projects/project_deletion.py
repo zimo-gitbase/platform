@@ -1,282 +1,277 @@
-"""Owner/system-superuser, explicitly confirmed deletion of a Platform project database scope.
+"""Project soft deletion and explicitly authorized task stopping.
 
-Never remove a repository, target database, local source directory or generated
-file. Django's collector is inspected before any deletion and then executed in
-one transaction; cross-project relationships and running work fail closed.
+All historical rows are retained; ordinary managers exclude the archived
+project and its assets. Never delete a repository, external DB or local file.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-from collections import defaultdict
-from functools import lru_cache
-
-import requests
+import re
+import time
 from django.core import signing
-from django.db import DEFAULT_DB_ALIAS, IntegrityError, OperationalError, transaction
-from django.db.models import ForeignKey, Q
-from django.db.models.deletion import Collector, ProtectedError, RestrictedError
+from django.db import IntegrityError, OperationalError, transaction
+from django.db.models import Q
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils import timezone
+import requests
 
 from apps.core.api import current_operator, parse_body
 from apps.core.models import AuditLog
 from apps.core.permissions import can_delete_project
+from apps.core.project_visibility import project_inventory
 from .models import Project
 
-SALT = "platform.project_deletion.v1"
+SALT = "platform.project_soft_delete.v2"
+# (active states, Chinese label, cooperative stop supported)
 ACTIVE = {
-    "requirements_mgmt.requirementreversejob": ("running",),
-    "requirements_mgmt.requirementminingrun": ("pending", "running"),
-    "testcases.coveragejob": ("running",),
-    "testcases.exploratoryrun": ("running", "queued"),
-    "elements.crawljob": ("running",),
-    "projects.apifuzzrun": ("running",),
-    "projects.envrecipe": ("running",),
-    "pipeline.pipelinerun": ("running",),
-    "perf.perfrun": ("running",),
-    "secscan.securityrun": ("running",),
-    "chaos.chaosrun": ("running",),
-    "executions.executionrun": ("running", "queued"),
-    "codegen.debugrun": ("running",),
-}
-ACTIVE_LABELS = {
-    "requirements_mgmt.requirementreversejob": "逆向需求生成",
-    "requirements_mgmt.requirementminingrun": "需求挖掘",
-    "testcases.coveragejob": "覆盖率补齐",
-    "testcases.exploratoryrun": "探索式测试",
-    "elements.crawljob": "页面元素采集",
-    "projects.apifuzzrun": "接口 Fuzz",
-    "projects.envrecipe": "测试运行环境",
-    "pipeline.pipelinerun": "全流程测试",
-    "perf.perfrun": "性能测试",
-    "secscan.securityrun": "安全测试",
-    "chaos.chaosrun": "故障注入测试",
-    "executions.executionrun": "测试执行",
-    "codegen.debugrun": "代码调试",
-    "executions.appiumdevice": "Appium 设备占用",
+    "requirements_mgmt.requirementreversejob": (("running",), "逆向需求生成", True),
+    "requirements_mgmt.requirementminingrun": (("pending","running"), "需求挖掘", True),
+    "testcases.coveragejob": (("running",), "覆盖率补齐", True),
+    "testcases.exploratoryrun": (("running","queued"), "探索式测试", False),
+    "elements.crawljob": (("running",), "页面元素采集", True),
+    "projects.apifuzzrun": (("running","cancelling"), "接口 Fuzz", True),
+    "projects.envrecipe": (("running",), "测试运行环境", False),
+    "pipeline.pipelinerun": (("running",), "全流程测试", True),
+    "perf.perfrun": (("running",), "性能测试", False),
+    "secscan.securityrun": (("running",), "安全测试", False),
+    "chaos.chaosrun": (("running",), "故障注入测试", False),
+    "executions.executionrun": (("running","queued"), "测试执行", True),
+    "codegen.debugrun": (("running",), "代码调试", False),
+    "executions.appiumdevice": (("busy",), "Appium 设备占用", False),
 }
 IMPACT = {
-    "projects.project": "项目",
-    "projects.productmodule": "功能模块",
-    "requirements_mgmt.requirement": "需求",
-    "requirements_mgmt.requirementdocument": "需求文档",
-    "testcases.testcase": "测试用例",
-    "defects.defect": "缺陷",
-    "executions.testplan": "测试计划",
-    "executions.executionrun": "执行记录",
-    "executions.executionresult": "执行结果",
-    "requirements_mgmt.projectcodesource": "源码登记",
-    "projects.projectmember": "成员关系",
+    "projects.project":"项目", "projects.productmodule":"功能模块",
+    "requirements_mgmt.requirement":"需求", "requirements_mgmt.requirementdocument":"需求文档",
+    "testcases.testcase":"测试用例", "defects.defect":"缺陷",
+    "executions.testplan":"测试计划", "executions.executionrun":"执行记录",
+    "executions.executionresult":"执行结果", "requirements_mgmt.projectcodesource":"源码登记",
+    "projects.projectmember":"成员关系",
 }
-
-class DeleteConflict(Exception):
-    pass
+UUID = re.compile(r"^[0-9a-f-]{36}$")
 
 
 def _fail(message, status=400):
-    return JsonResponse({"ok": False, "error": message}, status=status)
+    return JsonResponse({"ok":False,"error":message},status=status)
 
 
-def _owner(project_id, operator, *, lock=False):
+def _owner(project_id, operator, lock=False):
     qs = Project.objects.select_for_update() if lock else Project.objects.all()
-    project = qs.filter(pk=project_id).first()
-    # Project membership and staff status alone cannot delete a project. An
-    # actual existing platform superuser already has global project access.
-    return project if project and can_delete_project(operator, project) else None
+    p = qs.filter(pk=project_id).first()
+    return p if p and can_delete_project(operator,p) else None
 
 
-@lru_cache(maxsize=256)
-def _project_paths(model, seen=()):
-    """All forward FK paths to project ownership (including bridge records)."""
-    if model is Project:
-        return ("pk",)
-    if model in seen:
-        return ()
-    paths = []
-    for field in model._meta.fields:
-        if not isinstance(field, ForeignKey):
-            continue
-        target = field.remote_field.model
-        for path in _project_paths(target, seen + (model,)):
-            paths.append(field.name + "__" + path)
-    return tuple(paths)
+def _chunks(ids,size=300):
+    ids=sorted(ids)
+    for start in range(0,len(ids),size):
+        yield ids[start:start+size]
 
 
-def _ids(qs_or_objects):
-    if hasattr(qs_or_objects, "values_list"):
-        return set(qs_or_objects.order_by().values_list("pk", flat=True))
-    return {obj.pk for obj in qs_or_objects}
-
-
-def _chunks(values, size=300):
-    values = sorted(values)
-    for start in range(0, len(values), size):
-        yield values[start:start+size]
-
-
-def _collect(project):
-    collector = Collector(using=DEFAULT_DB_ALIAS)
-    try:
-        collector.collect([project])
-    except (ProtectedError, RestrictedError) as exc:
-        raise DeleteConflict("存在受保护的关联记录，请先清理关联后重新预览。") from exc
-    rows = defaultdict(set)
-    for model, objects in collector.data.items():
-        rows[model].update(_ids(objects))
-    for qs in collector.fast_deletes:
-        rows[qs.model].update(_ids(qs))
-
-    # A cross-project cascade (even a link with two owning projects) is not
-    # part of the selected scope. Check both slow and fast deletes.
+def _tasks(rows):
+    tasks=[]
     for model, ids in rows.items():
-        paths = _project_paths(model)
-        if not paths:
-            if ids:
-                raise DeleteConflict("存在无法确认项目归属的关联记录，已停止删除。")
+        label=model._meta.label_lower
+        if label not in ACTIVE:
             continue
-        foreign = Q()
-        for path in paths:
-            foreign |= Q(**{path + "__isnull": False}) & ~Q(**{path: project.pk})
+        states,title,cancellable=ACTIVE[label]
+        found=[]
         for batch in _chunks(ids):
-            if model._base_manager.filter(pk__in=batch).filter(foreign).exists():
-                raise DeleteConflict("该项目存在跨项目关联，删除可能影响其他项目。请解除关联后重试。")
-
-    # SET_NULL/SET_DEFAULT on an object not itself being removed would
-    # mutate data outside the deletion scope, so refuse instead.
-    for (field, _value), groups in collector.field_updates.items():
-        for group in groups:
-            model = getattr(group, "model", None) or field.model
-            if _ids(group) - rows.get(model, set()):
-                raise DeleteConflict("该项目存在指向外部记录的关联，已停止删除以保护其他项目。")
-    return collector, rows
+            qs=model.all_objects.filter(pk__in=batch,status__in=states)
+            if label=="executions.appiumdevice":
+                qs=qs.filter(Q(lease_until__gt=timezone.now())|Q(lease_until__isnull=True))
+            found.extend(qs.values_list("pk",flat=True))
+        if found:
+            tasks.append({"kind":label,"label":title,"ids":sorted(found),"count":len(found),"can_stop":cancellable})
+    return sorted(tasks,key=lambda t:t["kind"])
 
 
-def _runtime_status(project, operator=None):
-    """Check connected Runner sessions for project owners/members, no actions."""
+def _runner_post(path, owner):
     from apps.elements.browser_sessions import _runner_base
-    ids = {project.owner_id, *project.members.values_list("user_id", flat=True)}
-    if operator is not None:
-        ids.add(operator.pk)
-    if len(ids) > 100:
-        return "unavailable", []
-    token = os.environ.get("EXECUTOR_TS_TOKEN", "")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    token=os.environ.get("EXECUTOR_TS_TOKEN","")
+    rsp=requests.post(_runner_base()+path,json={"owner":owner},
+                      headers={"Authorization":f"Bearer {token}"} if token else {},
+                      timeout=(0.8,2),allow_redirects=False)
+    result=rsp.json()
+    if rsp.status_code!=200 or not isinstance(result,dict) or not result.get("ok"):
+        raise ValueError("Runner unavailable")
+    return result
+
+
+def _runtime_status(project,operator=None):
+    ids={project.owner_id,*project.members.values_list("user_id",flat=True)}
+    if operator is not None:ids.add(operator.pk)
+    if len(ids)>100:return "unavailable",[]
+    sessions=[]
     try:
-        for owner in sorted(ids):
-            for path, field, label in (("/browser-sessions/list", "sessions", "内置浏览器会话"),
-                                       ("/runtime-previews/list", "previews", "源码预览会话")):
-                rsp = requests.post(_runner_base() + path, json={"owner":f"p{project.pk}:u{owner}"},
-                                    headers=headers, timeout=(0.8, 1.5), allow_redirects=False)
-                data = rsp.json()
-                if rsp.status_code != 200 or not isinstance(data.get(field), list):
-                    return "unavailable", []
-                if data[field]:
-                    return "active", [label + "仍在运行，请先关闭该项目的会话。"]
-    except (requests.RequestException, ValueError, AttributeError):
-        return "unavailable", []
-    return "checked", []
+        for uid in sorted(ids):
+            owner=f"p{project.pk}:u{uid}"
+            for prefix, field, key, kind in (("browser-sessions","sessions","session_id","browser"),
+                                               ("runtime-previews","previews","runtime_id","preview")):
+                result=_runner_post(f"/{prefix}/list",owner)
+                if not isinstance(result.get(field),list):raise ValueError()
+                for s in result[field]:
+                    sid=s.get(key)
+                    if not isinstance(sid,str) or not UUID.fullmatch(sid):raise ValueError()
+                    sessions.append({"kind":kind,"owner":owner,"id":sid})
+    except (requests.RequestException,ValueError,AttributeError):
+        return "unavailable",sessions
+    return ("active" if sessions else "checked"),sessions
 
 
-def _blockers(project, rows, operator):
-    blockers = []
-    for model, ids in rows.items():
-        label = model._meta.label_lower
-        states = ACTIVE.get(label)
-        if not states and label != "executions.appiumdevice":
-            continue
-        active = 0
-        for batch in _chunks(ids):
-            qs = model._base_manager.filter(pk__in=batch)
-            if label == "executions.appiumdevice":
-                qs = qs.filter(status="busy").filter(Q(lease_until__gt=timezone.now()) | Q(lease_until__isnull=True))
-            else:
-                qs = qs.filter(status__in=states)
-            active += qs.count()
-        if active:
-            blockers.append(f"{ACTIVE_LABELS.get(label, model._meta.verbose_name)}：{active} 条运行中或待执行记录，请先停止。")
+def _master(project):
     from apps.aimaster.harness import get_active_project_session
-    if get_active_project_session(project.pk):
-        blockers.append("AI Master 会话仍在运行，请先停止。")
-    runtime, messages = _runtime_status(project, operator)
-    blockers.extend(messages)
-    return blockers, runtime
+    sess=get_active_project_session(project.pk)
+    return sess.session_id if sess else None
 
 
-def _snapshot(project, rows, operator):
-    inventory = {m._meta.label_lower: sorted(ids) for m, ids in rows.items() if ids}
-    counts = {label: len(ids) for label, ids in inventory.items()}
-    digest = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    payload = {"project_id": project.pk, "owner_id": project.owner_id, "operator_id": operator.pk, "key": project.key,
-               "name": project.name, "inventory": digest}
-    impact = [{"label": text, "count": counts.get(key, 0)} for key, text in IMPACT.items()]
-    other = sum(counts.values()) - sum(item["count"] for item in impact)
-    if other:
-        impact.append({"label": "其他关联记录（版本、证据、配置等）", "count": other})
-    return payload, impact, sum(counts.values())
+def _snapshot(project,rows,operator):
+    inventory={m._meta.label_lower:sorted(ids) for m,ids in rows.items() if ids}
+    counts={label:len(ids) for label,ids in inventory.items()}
+    digest=hashlib.sha256(json.dumps(inventory,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    payload={"project_id":project.pk,"owner_id":project.owner_id,"operator_id":operator.pk,
+             "key":project.key,"name":project.name,"inventory":digest}
+    impact=[{"label":text,"count":counts.get(key,0)} for key,text in IMPACT.items()]
+    other=sum(counts.values())-sum(item["count"] for item in impact)
+    if other:impact.append({"label":"其他关联记录（版本、证据、配置等）","count":other})
+    return payload,impact,sum(counts.values())
+
+
+def _inspection(project,operator):
+    rows=project_inventory(project.pk)
+    payload,impact,total=_snapshot(project,rows,operator)
+    tasks=_tasks(rows)
+    runtime,sessions=_runtime_status(project,operator)
+    master=_master(project)
+    signature={"jobs":[[t["kind"],t["ids"]] for t in tasks],
+               "sessions":sorted([[s["kind"],s["owner"],s["id"]] for s in sessions]),"master":master}
+    blockers=[f'{t["label"]}：{t["count"]} 条运行中或待执行记录。'+
+              ("可在此提交终止请求。" if t["can_stop"] else "此任务需先从对应功能停止。")
+              for t in tasks]
+    if sessions:blockers.append("内置浏览器或源码预览仍在运行，可在此关闭。")
+    if master:blockers.append("AI Master 会话仍在运行，可在此停止。")
+    payload["active"]=signature
+    response={"ok":True,"project":{"id":project.pk,"name":project.name,"key":project.key},
+              "impact":impact,"total_records":total,"blockers":blockers,"tasks":tasks,
+              "runtime_check":runtime,"runtime_sessions":len(sessions),"master_active":bool(master),
+              "can_stop":any(t["can_stop"] for t in tasks) or bool(sessions) or bool(master),
+              "stop_confirmation":signing.dumps({**payload,"purpose":"stop"},salt=SALT),
+              "confirmation":signing.dumps({**payload,"purpose":"delete"},salt=SALT) if not blockers else None,
+              "soft_delete":True,"external_files_deleted":False}
+    return payload,response,tasks,sessions,master
+
+
+def _response(data):
+    r=JsonResponse(data,json_dumps_params={"ensure_ascii":False});r["Cache-Control"]="no-store";return r
+
+
+def _proof(data,project_id,operator,purpose):
+    if not isinstance(data,dict) or not isinstance(data.get("confirmation"),str) or len(data["confirmation"])>32768:
+        return None
+    try: proof=signing.loads(data["confirmation"],salt=SALT,max_age=600)
+    except signing.BadSignature:return None
+    if not isinstance(proof,dict) or proof.get("purpose")!=purpose or proof.get("project_id")!=project_id or proof.get("operator_id")!=operator.pk:
+        return None
+    return {k:v for k,v in proof.items() if k!="purpose"}
 
 
 @csrf_exempt
-def delete_preview(request, project_id):
-    if request.method != "GET":
-        return _fail("仅支持 GET", 405)
-    operator = current_operator(request)
-    project = _owner(project_id, operator)
-    if project is None:
-        return _fail("项目不存在或仅项目所有者、系统超级管理员可删除", 404)
-    try:
-        _collector, rows = _collect(project)
-        payload, impact, total = _snapshot(project, rows, operator)
-        blockers, runtime = _blockers(project, rows, operator)
-    except DeleteConflict as exc:
-        return _fail(str(exc), 409)
-    response = JsonResponse({"ok": True, "project": {"id": project.pk, "name": project.name, "key": project.key},
-                             "impact": impact, "total_records": total, "blockers": blockers,
-                             "runtime_check": runtime,
-                             "confirmation": signing.dumps(payload, salt=SALT) if not blockers else None,
-                             "external_files_deleted": False}, json_dumps_params={"ensure_ascii":False})
-    response["Cache-Control"] = "no-store"
-    return response
+def delete_preview(request,project_id):
+    if request.method!="GET":return _fail("仅支持 GET",405)
+    operator=current_operator(request)
+    project=_owner(project_id,operator)
+    if project is None:return _fail("项目不存在或无删除权限",404)
+    _,response,_,_,_=_inspection(project,operator)
+    return _response(response)
+
+
+def _request_stop(project,operator,tasks,sessions,master):
+    from django.apps import apps
+    from apps.projects.fuzz import cancel_fuzz_run
+    results=[]
+    for task in tasks:
+        if not task["can_stop"]:continue
+        model=apps.get_model(task["kind"])
+        count=0
+        if task["kind"]=="projects.apifuzzrun":
+            for rid in task["ids"]:
+                cancel_fuzz_run(rid,user=operator);count+=1
+        else:
+            fields={f.name for f in model._meta.fields}
+            values={"status":"cancelled"}
+            if "cancel_requested" in fields:values["cancel_requested"]=True
+            if "finished_at" in fields:values["finished_at"]=timezone.now()
+            if "updated_at" in fields:values["updated_at"]=timezone.now()
+            if "stage" in fields:values["stage"]="已请求终止"
+            for batch in _chunks(task["ids"]):
+                count+=model.objects.filter(pk__in=batch,status__in=ACTIVE[task["kind"]][0]).update(**values)
+        results.append({"label":task["label"],"count":count,"status":"stop_requested"})
+    if master:
+        from apps.aimaster.harness import cancel_session
+        if cancel_session(master):results.append({"label":"AI Master","count":1,"status":"stop_requested"})
+    # Close only previously observed sessions for this project/member. Runner
+    # can be disconnected; never report closure without a successful response.
+    for s in sorted(sessions,key=lambda item:item["kind"]=="preview"):
+        prefix="browser-sessions" if s["kind"]=="browser" else "runtime-previews"
+        try:
+            _runner_post(f"/{prefix}/{s['id']}/close",s["owner"])
+            results.append({"label":"内置浏览器" if s["kind"]=="browser" else "源码预览","count":1,"status":"closed"})
+        except (requests.RequestException,ValueError):
+            results.append({"label":"Runner 会话","count":1,"status":"stop_unverified"})
+    AuditLog.objects.create(actor=operator,action="project_stop_requested",object_type="project",
+                            object_id=str(project.pk),detail={"project_id":project.pk,"results":results})
+    return results
 
 
 @csrf_exempt
-def delete_project(request, project_id):
-    if request.method != "POST":
-        return _fail("仅支持 POST", 405)
-    operator = current_operator(request)
-    data = parse_body(request)
-    if (not isinstance(data, dict) or data.get("confirm") is not True or data.get("runtime_stopped") is not True
-            or not isinstance(data.get("confirmation"), str) or len(data["confirmation"]) > 8192):
-        return _fail("需先预览影响范围并明确确认删除、停止项目运行环境", 400)
-    try:
-        proof = signing.loads(data["confirmation"], salt=SALT, max_age=600)
-    except signing.BadSignature:
-        return _fail("删除确认已过期或无效，请重新预览", 409)
-    if not isinstance(proof, dict) or proof.get("project_id") != project_id or proof.get("operator_id") != operator.pk:
-        return _fail("删除确认不属于当前项目或操作者", 403)
+def stop_project_tasks(request,project_id):
+    if request.method!="POST":return _fail("仅支持 POST",405)
+    operator=current_operator(request);data=parse_body(request)
+    if not isinstance(data,dict) or data.get("confirm_stop") is not True:
+        return _fail("请明确确认终止该项目任务",400)
+    proof=_proof(data,project_id,operator,"stop")
+    if proof is None:return _fail("终止确认已过期或无效，请重新检查",409)
+    project=_owner(project_id,operator)
+    if project is None:return _fail("项目不存在或无删除权限",404)
+    fresh,_,tasks,sessions,master=_inspection(project,operator)
+    if fresh!=proof:return _fail("项目任务或数据已变化，请重新检查",409)
+    results=_request_stop(project,operator,tasks,sessions,master)
+    # Supervised Fuzz must acknowledge child process exit before deletion.
+    from .models import ApiFuzzRun
+    deadline=time.monotonic()+4
+    while time.monotonic()<deadline and ApiFuzzRun.objects.filter(project=project,status="cancelling").exists():
+        time.sleep(0.2)
+    _,response,_,_,_=_inspection(project,operator)
+    response["stop_results"]=results
+    return _response(response)
+
+
+@csrf_exempt
+def delete_project(request,project_id):
+    if request.method!="POST":return _fail("仅支持 POST",405)
+    operator=current_operator(request);data=parse_body(request)
+    if not isinstance(data,dict) or data.get("confirm") is not True or data.get("runtime_stopped") is not True:
+        return _fail("需先预览影响范围并明确确认软删除及运行状态",400)
+    proof=_proof(data,project_id,operator,"delete")
+    if proof is None:return _fail("删除确认无效或已过期，请重新检查",409)
     try:
         with transaction.atomic():
-            project = _owner(project_id, operator, lock=True)
-            if project is None:
-                return _fail("项目不存在或仅项目所有者、系统超级管理员可删除", 404)
-            if data.get("confirm_key") != project.key:
-                return _fail("请输入完全一致的项目标识", 400)
-            collector, rows = _collect(project)
-            current, _impact, total = _snapshot(project, rows, operator)
-            if current != proof:
-                return _fail("项目数据在预览后已变化，请重新预览", 409)
-            blockers, _runtime = _blockers(project, rows, operator)
-            if blockers:
-                return _fail("项目仍有运行中的任务或会话，请先停止后重新预览", 409)
-            deleted, _details = collector.delete()
-            if deleted != total:
-                raise DeleteConflict("实际删除范围与确认范围不一致，已回滚，请重新预览。")
-            AuditLog.objects.create(actor=operator, action="project_deleted", object_type="project",
-                                    object_id=str(project_id), detail={"project_id":project_id, "record_count":total})
-    except (DeleteConflict, ProtectedError, RestrictedError, IntegrityError, OperationalError) as exc:
-        message = str(exc) if isinstance(exc, DeleteConflict) else "删除过程中发现关联或并发变化，已回滚，请重新预览。"
-        return _fail(message, 409)
-    return JsonResponse({"ok": True, "deleted_project_id": project_id, "deleted_records": total,
-                         "external_files_deleted": False})
+            project=_owner(project_id,operator,lock=True)
+            if project is None:return _fail("项目不存在或无删除权限",404)
+            if data.get("confirm_key")!=project.key:return _fail("请输入完全一致的项目标识",400)
+            fresh,response,_,_,_=_inspection(project,operator)
+            if fresh!=proof:return _fail("项目数据或任务已变化，请重新检查",409)
+            if response["blockers"]:return _fail("仍有运行任务，请先终止并重新检查",409)
+            project.deleted_at=timezone.now()
+            project.deleted_by=operator
+            project.save(update_fields=["deleted_at","deleted_by","updated_at"])
+            AuditLog.objects.create(actor=operator,action="project_soft_deleted",object_type="project",
+                                    object_id=str(project_id),detail={"project_id":project_id,
+                                     "retained_records":response["total_records"],
+                                     "runtime_check":response["runtime_check"]})
+    except (IntegrityError,OperationalError):
+        return _fail("项目存在并发变化，已回滚，请重新检查",409)
+    return _response({"ok":True,"deleted_project_id":project_id,
+                      "soft_delete":True,"retained_records":response["total_records"],
+                      "runtime_check":response["runtime_check"],"external_files_deleted":False})

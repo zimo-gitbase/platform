@@ -78,6 +78,9 @@ def post_message_view(request, session_id: str):
 
 @require_http_methods(["GET"])
 def stream_session_view(request, session_id: str):
+    sess=get_session(session_id)
+    if not sess or not Project.objects.filter(pk=sess.project_id).exists():
+        return JsonResponse({"ok":False,"error":"项目已删除或会话不存在"},status=404)
     ticket = str(request.GET.get("ticket") or "").strip()
     is_authed = bool(getattr(getattr(request, "user", None), "is_authenticated", False))
     if ticket:

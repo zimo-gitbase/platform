@@ -1,7 +1,10 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from apps.core.models import TimeStampedModel
 
 class PageObject(TimeStampedModel):
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="page_objects")
     url_template = models.CharField(max_length=500)
     title = models.CharField(max_length=300, blank=True)
@@ -18,6 +21,8 @@ class PageObject(TimeStampedModel):
 
 class UiElement(TimeStampedModel):
     """元素库：多候选定位 + 稳定性评分，来源含浏览器插件回传。"""
+    objects = VisibleProjectManager('page_object__project')
+    all_objects = models.Manager()
     page_object = models.ForeignKey(PageObject, on_delete=models.CASCADE, related_name="elements")
     name = models.CharField(max_length=200)
     semantic = models.CharField(max_length=300, blank=True)
@@ -34,6 +39,8 @@ class UiElement(TimeStampedModel):
 class CrawlJob(TimeStampedModel):
     """自动抓取任务：后台线程驱动，进度事件实时写入 events，
     前端通过 SSE 流或轮询快照看到当前在抓哪个页面。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="crawl_jobs")
     status = models.CharField(max_length=20, default="running")  # running/done/error/timeout/cancelled
     start_url = models.CharField(max_length=500)

@@ -151,6 +151,13 @@ def last_project_view(request):
             body = {}
         pid = body.get("project_id")
         if pid:
+            from apps.projects.models import Project
+            try:
+                pid = int(pid)
+            except (ValueError,TypeError):
+                return fail("无效项目",status=400)
+            if not Project.objects.filter(pk=pid).exists():
+                return fail("项目已删除或不存在",status=404)
             AuditLog.objects.create(
                 actor=user,
                 action="last_project_select",
@@ -160,7 +167,8 @@ def last_project_view(request):
             )
             return JsonResponse({"ok": True, "project_id": int(pid)})
         return JsonResponse({"ok": False, "error": "缺少 project_id"}, status=400)
-    rec = AuditLog.objects.filter(actor=user, action="last_project_select").order_by("-created_at").first()
+    from apps.core.project_visibility import visible_audit_logs
+    rec = visible_audit_logs().filter(actor=user, action="last_project_select").order_by("-created_at").first()
     try:
         pid = int(rec.object_id) if rec and rec.object_id else None
     except Exception:

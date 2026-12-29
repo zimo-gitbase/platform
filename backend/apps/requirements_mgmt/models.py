@@ -1,10 +1,13 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from django.conf import settings
 from apps.core.models import TimeStampedModel
 from apps.core.fields import EncryptedTextField
 
 class RequirementDocument(TimeStampedModel):
     """需求文档：兼容暂无需求——可后导入 Word/Markdown/PDF/Excel 再拆分。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="req_documents")
     title = models.CharField(max_length=300)
     content = models.TextField(blank=True)  # 规格书全文（Markdown），按模块分节
@@ -12,6 +15,8 @@ class RequirementDocument(TimeStampedModel):
     version_label = models.CharField(max_length=50, default="v1")
 
 class Requirement(TimeStampedModel):
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="requirements")
     code = models.CharField(max_length=32)  # REQ-102，项目内唯一
     title = models.CharField(max_length=300)
@@ -33,6 +38,8 @@ class Requirement(TimeStampedModel):
 
 class RequirementVersion(models.Model):
     """不可变历史版本：内容、验收标准、变更说明、diff 摘要。"""
+    objects = VisibleProjectManager('requirement__project')
+    all_objects = models.Manager()
     SOURCE_CHOICES = [
         ("import", "导入拆分"),
         ("llm_import", "AI导入拆分"),
@@ -56,6 +63,8 @@ class RequirementVersion(models.Model):
 
 class RequirementEvidence(models.Model):
     """需求证据链：支持源码 AST / 测试 / Git / 运行时 UI 状态 / 运行时 API / OpenAPI 等多源证据。"""
+    objects = VisibleProjectManager('requirement_version__requirement__project')
+    all_objects = models.Manager()
     SOURCE_TYPE_CHOICES = [
         ("code_ast", "代码静态分析"),
         ("code_test", "测试断言"),
@@ -93,6 +102,8 @@ class RequirementEvidence(models.Model):
 
 class RequirementReviewIssue(models.Model):
     """复核问题：fresh-context reviewer 发现的问题。"""
+    objects = VisibleProjectManager('requirement__project')
+    all_objects = models.Manager()
     CATEGORY_CHOICES = [
         ("omission", "遗漏行为"),
         ("contradiction", "矛盾"),
@@ -126,6 +137,8 @@ class RequirementReviewIssue(models.Model):
 
 class CodebaseScanResult(TimeStampedModel):
     """代码库静态分析结果：路由、模型、服务、UI、配置、测试清单。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     SCAN_TYPE_CHOICES = [
         ("route", "路由"),
         ("model", "数据模型"),
@@ -149,6 +162,8 @@ class CodebaseScanResult(TimeStampedModel):
 
 class RequirementDriftAlert(models.Model):
     """需求漂移告警：代码变更后需求证据失效，提示需求可能已过时。"""
+    objects = VisibleProjectManager('requirement__project')
+    all_objects = models.Manager()
     DRIFT_TYPE_CHOICES = [
         ("file_missing", "证据文件已删除"),
         ("content_changed", "证据代码已变更"),
@@ -183,6 +198,8 @@ class RequirementDriftAlert(models.Model):
 
 class RequirementClarification(models.Model):
     """需求澄清卡片：把代码无法证明的业务背景（open_questions）转为待办澄清项。"""
+    objects = VisibleProjectManager('requirement__project')
+    all_objects = models.Manager()
     STATUS_CHOICES = [
         ("pending", "待澄清"),
         ("answered", "已澄清"),
@@ -212,6 +229,8 @@ class RequirementClarification(models.Model):
 
 class RequirementReverseJob(TimeStampedModel):
     """从被测对象（源码 + 运行地址）逆向生成需求的后台任务；最近一次的地址作为项目默认值。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     STATUS = [("running", "运行中"), ("done", "已完成"), ("failed", "失败"), ("cancelled", "已取消")]
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="reverse_jobs")
     code_path = models.CharField(max_length=500)
@@ -233,6 +252,8 @@ class RequirementReverseJob(TimeStampedModel):
 
 class ProjectCodeSource(TimeStampedModel):
     """项目关联的代码仓库源：支持前后端分离多仓或全栈单仓，来源为本地目录或 GitHub（含私有仓库加密 Token）。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     ROLE_CHOICES = [
         ("frontend", "前端仓库"),
         ("backend", "后端仓库"),
@@ -265,6 +286,8 @@ class ProjectCodeSource(TimeStampedModel):
 
 class RequirementMiningRun(TimeStampedModel):
     """双源需求深度挖掘任务记录：保存某次挖掘的快照、前后端交叉映证矩阵、模块树、草稿与完整 PRD。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     STATUS_CHOICES = [
         ("pending", "待启动"),
         ("running", "挖掘中"),

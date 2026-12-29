@@ -575,6 +575,9 @@ def _execute_with_gate(
     args: dict[str, Any],
     llm_fn: Callable[[list[dict[str, Any]], list[dict[str, Any]]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    from apps.projects.models import Project
+    if not Project.objects.filter(pk=sess.project_id).exists():
+        return {"ok":False,"error":"项目已删除或不存在"}
     # 内置 Harness 原语：实时任务清单更新
     if tool_name == "update_plan":
         steps = args.get("steps") or []

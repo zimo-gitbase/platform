@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from apps.core.api import ok
-from .models import AuditLog
+from .project_visibility import visible_audit_logs
 
 
 def list_audit_logs(request):
@@ -11,7 +11,7 @@ def list_audit_logs(request):
     except (TypeError, ValueError):
         limit = 50
     limit = max(1, min(limit, 200))
-    qs = AuditLog.objects.all()
+    qs = visible_audit_logs()
     project_id = request.GET.get("project_id")
     if project_id:
         try:

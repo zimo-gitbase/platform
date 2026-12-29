@@ -1,8 +1,11 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from django.conf import settings
 from apps.core.models import TimeStampedModel
 
 class TestCase(TimeStampedModel):
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     KIND = [("api","接口"),("ui","UI"),("app","App"),("other","其他")]
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="testcases")
     code = models.CharField(max_length=32)  # TC-201
@@ -21,6 +24,8 @@ class TestCase(TimeStampedModel):
         unique_together = ("project", "code")
 
 class TestCaseVersion(models.Model):
+    objects = VisibleProjectManager('testcase__project')
+    all_objects = models.Manager()
     testcase = models.ForeignKey(TestCase, on_delete=models.CASCADE, related_name="versions")
     version_no = models.PositiveIntegerField()
     preconditions = models.TextField(blank=True)
@@ -34,6 +39,8 @@ class TestCaseVersion(models.Model):
         unique_together = ("testcase", "version_no")
 class TestDataBatch(TimeStampedModel):
     """测试数据工厂批次：按 run 标记造数，执行后可按批次/run 清理。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="testdata_batches")
     kind = models.CharField(max_length=30)  # user / order / product / address
     run_id = models.CharField(max_length=64, db_index=True)
@@ -44,6 +51,8 @@ class TestDataBatch(TimeStampedModel):
 
 class CoverageJob(TimeStampedModel):
     """需求覆盖补齐任务：把「未覆盖需求」批量生成用例（规则快补 / AI 深化）。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     STATUS = [("running", "运行中"), ("done", "已完成"), ("failed", "失败"), ("cancelled", "已取消")]
     MODE = [("rule", "规则补齐"), ("llm", "AI 深化")]
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="coverage_jobs")
@@ -63,6 +72,8 @@ class CoverageJob(TimeStampedModel):
 
 class CaseReview(TimeStampedModel):
     """用例评审记录：AI 生成/人工修改后的接受、退回、待复核，用于反哺质量。"""
+    objects = VisibleProjectManager('case__project')
+    all_objects = models.Manager()
     case = models.ForeignKey(TestCase, on_delete=models.CASCADE, related_name="reviews")
     action = models.CharField(max_length=12)  # approve / reject / needs_review
     note = models.CharField(max_length=500, blank=True, default="")
@@ -71,6 +82,8 @@ class CaseReview(TimeStampedModel):
 
 class ExploratoryRun(TimeStampedModel):
     """探索式测试运行：参数变异/边界/pairwise 场景的真实执行记录。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="exploratory_runs")
     base_url = models.CharField(max_length=500)
     strategy = models.CharField(max_length=20, default="mixed")  # boundary / pairwise / missing / mixed

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { api, getToken } from './api'
+import { pruneInvisibleProjectNavigation } from './navigation'
 
 const LAST_PROJ_KEY = 'platform_current_project'
 let pendingProjects: Promise<void> | null = null
@@ -44,6 +45,7 @@ export const usePlatformStore = defineStore('platform', {
     // A cached ID is only a preference, not proof of an accessible project.
     currentId: null as number | null,
     healthOk: false,
+    archivedProjectEpoch: 0,
   }),
   getters: {
     currentProject(state): any {
@@ -85,6 +87,7 @@ export const usePlatformStore = defineStore('platform', {
         if (!Array.isArray(r?.projects)) throw new Error('项目列表返回格式不正确')
         this.projects = r.projects
         this.projectsLoaded = true
+        pruneInvisibleProjectNavigation(this.projects.map(p=>p.id))
 
         if (!this.projects.length) {
           this.currentId = null
@@ -134,6 +137,7 @@ export const usePlatformStore = defineStore('platform', {
       return true
     },
     removeDeletedProject(id: number) {
+      this.archivedProjectEpoch++
       // Server-confirmed result only. Remove old ID immediately even if the
       // subsequent list refresh fails; never leave a deleted project selected.
       projectSessionEpoch++

@@ -1,7 +1,10 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from apps.core.models import TimeStampedModel
 
 class TestPlan(TimeStampedModel):
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="test_plans")
     name = models.CharField(max_length=200)
     iteration = models.ForeignKey("projects.Iteration", null=True, blank=True, on_delete=models.SET_NULL)
@@ -23,11 +26,15 @@ class SchedulerHeartbeat(TimeStampedModel):
     last_error = models.TextField(blank=True)
 
 class ExecutionRun(TimeStampedModel):
+    objects = VisibleProjectManager('plan__project')
+    all_objects = models.Manager()
     plan = models.ForeignKey(TestPlan, on_delete=models.CASCADE, related_name="runs")
     status = models.CharField(max_length=20, default="queued")
     environment = models.CharField(max_length=100, default="test")
 
 class ExecutionResult(models.Model):
+    objects = VisibleProjectManager('run__plan__project', 'testcase__project')
+    all_objects = models.Manager()
     run = models.ForeignKey(ExecutionRun, on_delete=models.CASCADE, related_name="results")
     testcase = models.ForeignKey("testcases.TestCase", on_delete=models.CASCADE)
     testcase_version = models.PositiveIntegerField()
@@ -49,6 +56,8 @@ class SchedulerLock(TimeStampedModel):
 
 class TestLevelRun(TimeStampedModel):
     """单元/集成级测试结果：平台不自执行这两级，只导入外部产出的 JUnit 报告并统计。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     LEVELS = [
         ("unit", "单元"),
         ("integration", "集成"),
@@ -75,6 +84,8 @@ class AppiumDevice(TimeStampedModel):
     project 为空 = 全局设备（所有项目可租）；不为空 = 项目私有设备。
     租约：status=busy 时 lease_until 到期即视为可被重新租用（进程崩溃也不会永久占死）。
     """
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     STATUS = [("idle", "空闲"), ("busy", "占用"), ("offline", "离线")]
     project = models.ForeignKey("projects.Project", null=True, blank=True, on_delete=models.CASCADE,
                                 related_name="appium_devices")

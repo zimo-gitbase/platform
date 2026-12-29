@@ -34,6 +34,8 @@ def run_testcase_view(request, case_id: int):
                                       environment=data.get("environment", "test"))
     with trace_span("execution.run", {"case_id": case.id, "project_id": case.project_id}):
         outcome = services.run_artifact_code(artifact, current.content, base_url=data.get("base_url", ""))
+    if not ExecutionRun.objects.filter(pk=run.pk,status="running").exists():
+        return fail("执行已终止",status=409)
     req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
                 for l in case.requirement_links.select_related("requirement").all()]
     from . import attribution as attribution_mod
@@ -117,8 +119,8 @@ def run_testcase_view(request, case_id: int):
         evidence["data_check_error"] = str(exc)[:300]
         result.evidence = evidence
         result.save(update_fields=["evidence"])
-    run.status = "finished"
-    run.save(update_fields=["status"])
+    if not ExecutionRun.objects.filter(pk=run.pk,status="running").update(status="finished"):
+        return fail("执行已终止",status=409)
     data_checks = (result.evidence or {}).get("data_checks") or []
     payload = {"result_id": result.id, "status": result.status,
                "testcase_version": case.current_version, "code_version": artifact.current_version,
@@ -269,9 +271,13 @@ def run_platform_view(request, case_id: int):
         if use_appium:
             config = {**config, "platform": config.get("platform") or platform}
         while True:
+            if not ExecutionRun.objects.filter(pk=run.pk,status="running").exists():
+                return fail("执行已终止",status=409)
             attempts += 1
             used.append(device)
             outcome = driver.run(case, config, run.id)
+            if not ExecutionRun.objects.filter(pk=run.pk,status="running").exists():
+                return fail("执行已终止",status=409)
             category = None if outcome.get("passed") else (classify_failure(outcome) if use_appium else None)
             can_retry = (category == "device" and use_appium and use_pool
                          and retry_count < DEVICE_FAILURE_RETRIES)
@@ -322,8 +328,8 @@ def run_platform_view(request, case_id: int):
                               for l in case.requirement_links.select_related("requirement").all()],
             status="passed" if outcome.get("passed") else "failed",
             evidence=evidence, attribution=attribution)
-        run.status = "finished"
-        run.save(update_fields=["status"])
+        if not ExecutionRun.objects.filter(pk=run.pk,status="running").update(status="finished"):
+            return fail("执行已终止",status=409)
         payload = {"result_id": result.id, "status": result.status, "engine": outcome.get("engine"),
                    "platform": platform, "output": (outcome.get("output") or "")[:2000],
                    "screenshots": (outcome.get("evidence") or {}).get("screenshots")}
@@ -343,9 +349,8 @@ def run_platform_view(request, case_id: int):
             payload["defect"] = {"id": defect.id, "code": defect.code, "created": created}
         return ok(payload)
     finally:
-        if run is not None and run.status == "running":
-            run.status = "finished"
-            run.save(update_fields=["status"])
+        if run is not None:
+            ExecutionRun.objects.filter(pk=run.pk,status="running").update(status="finished")
         if device is not None:  # 正常/异常/提前返回都要把设备交还池子
             devices_mod.release(device, ok=release_ok)
 
@@ -556,7 +561,8 @@ def scheduler_missed_runs_view(request):
     """GET /api/scheduler/missed-runs：返回最近 50 条调度漏跑告警事件。"""
     from apps.core.models import AuditLog
     from .models import SchedulerHeartbeat
-    logs = AuditLog.objects.filter(action="missed_run").order_by("-created_at")[:50]
+    from apps.core.project_visibility import visible_audit_logs
+    logs = visible_audit_logs().filter(action="missed_run").order_by("-created_at")[:50]
     hb = SchedulerHeartbeat.objects.filter(id=1).first()
     items = [
         {
@@ -572,7 +578,7 @@ def scheduler_missed_runs_view(request):
     ]
     return ok({
         "missed_runs": items,
-        "total_missed_count": hb.missed_run_count if hb else len(items),
+        "total_missed_count": visible_audit_logs().filter(action="missed_run").count(),
     })
 
 

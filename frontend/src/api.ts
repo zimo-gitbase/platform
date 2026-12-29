@@ -87,6 +87,8 @@ export const api = {
 
   projects: () => req('/api/projects/'),
   projectDeletePreview: (id: number) => req(`/api/projects/${id}/delete-preview`),
+  stopProjectTasks: (id:number, confirmation:string) => req(`/api/projects/${id}/delete-stop-tasks`,
+    {method:'POST',body:JSON.stringify({confirmation,confirm_stop:true})}),
   deleteProject: (id: number, body: {confirmation:string;confirm_key:string;confirm:boolean;runtime_stopped:boolean}) =>
     req(`/api/projects/${id}/delete`, {method:'POST', body:JSON.stringify(body)}),
   createProject: (name: string, key: string) => req('/api/projects/', { method: 'POST', body: JSON.stringify({ name, key }) }),

@@ -41,7 +41,7 @@ def main():
             import django
             django.setup()
             from django.contrib.auth import get_user_model
-            from apps.projects.models import ProductModule, Project
+            from apps.projects.models import ProductModule, Project, ApiFuzzRun
             # Historical project was created by a different owner. The actual
             # local operator is an existing platform superuser, not elevated
             # by the deletion endpoint.
@@ -59,6 +59,7 @@ def main():
             TestCase.objects.create(project_id=target,code="TC-1",title="Disposable case",kind="ui",module_node=child)
             Defect.objects.create(project_id=target,code="BUG-1",title="Disposable defect",module_node=child)
             Requirement.objects.create(project_id=keep,code="REQ-1",title="Separate requirement")
+            for _ in range(2):ApiFuzzRun.objects.create(project_id=target,base_url="http://127.0.0.1:9999",status="running")
             def db_check(fn):
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     return pool.submit(fn).result()
@@ -93,6 +94,10 @@ def main():
                 expect(button).to_be_enabled()
                 expect(page.get_by_test_id("project-delete-version-warning")).not_to_be_visible()
                 print("PASS delete entry visible when denied/legacy, actionable warning, existing system superuser can manage historical project",flush=True)
+                page.goto(base+f"/test-mgmt/{target}/requirements")
+                expect(page.get_by_role("tab",name="需求管理 (1)")).to_be_visible(timeout=25000)
+                page.goto(base)
+                expect(button).to_be_enabled(timeout=25000)
                 button.click()
                 dialog=page.get_by_role("dialog",name="删除项目")
                 impact=page.get_by_test_id("project-delete-impact")
@@ -101,6 +106,23 @@ def main():
                 expect(dialog).to_contain_text("Disposable project")
                 confirm=page.get_by_test_id("project-delete-confirm")
                 expect(confirm).to_be_disabled()
+                stop=page.get_by_test_id("project-stop-tasks")
+                expect(stop).to_be_enabled()
+                expect(dialog).to_contain_text("接口 Fuzz")
+                expect(dialog).to_contain_text("Runner 当前不可核对")
+                # Reject stopping: no task status or project state changes.
+                stop.click()
+                page.get_by_role("button",name="取消",exact=True).last.click()
+                assert db_check(lambda: ApiFuzzRun.objects.filter(project_id=target,status="running").count())==2
+                expect(confirm).to_be_disabled()
+                # Explicitly agree to stop, independently of later deletion.
+                stop.click()
+                page.get_by_role("button",name="同意终止",exact=True).click()
+                expect(page.get_by_test_id("project-stop-results")).to_be_visible(timeout=25000)
+                assert db_check(lambda: ApiFuzzRun.objects.filter(project_id=target,status="cancelled").count())==2
+                assert db_check(lambda: Project.objects.filter(pk=target).exists())
+                expect(confirm).to_be_disabled()
+                print("PASS user separately approves termination; two historical Fuzz records cancelled, project still visible",flush=True)
                 input=page.locator("[data-testid=project-delete-key] input,input[data-testid=project-delete-key]").first
                 input.fill("DELETEUI")
                 expect(confirm).to_be_disabled()
@@ -109,7 +131,7 @@ def main():
                 expect(confirm).to_be_disabled()
                 dialog.get_by_role("button",name="取消",exact=True).click()
                 assert db_check(lambda: Project.objects.filter(pk=target).exists())
-                print("PASS real preview, wrong key and missing confirmation blocked, cancel leaves project intact",flush=True)
+                print("PASS wrong key/unchecked confirmation blocked; cancellation of deletion keeps project",flush=True)
                 button.click()
                 expect(impact).to_be_visible(timeout=25000)
                 page.get_by_test_id("project-delete-stopped").click()
@@ -121,9 +143,18 @@ def main():
                 page.locator("aside.side").hover()
                 expect(page.get_by_test_id("project-switcher")).to_contain_text("Separate project",timeout=25000)
                 assert not db_check(lambda: Project.objects.filter(pk=target).exists())
+                assert db_check(lambda: Project.all_objects.filter(pk=target,deleted_at__isnull=False).exists())
+                assert db_check(lambda: Requirement.all_objects.filter(project_id=target,title="Disposable requirement").exists())
+                assert not db_check(lambda: Requirement.objects.filter(project_id=target).exists())
                 assert db_check(lambda: Requirement.objects.filter(project_id=keep,title="Separate requirement").exists())
+                assert db_check(lambda: ProductModule.all_objects.filter(project_id=target).count())==2
                 assert not db_check(lambda: ProductModule.objects.filter(project_id=target).exists())
-                print("PASS confirmed deletion removes selected database records, changes current project, preserves the other project",flush=True)
+                # An old direct page URL must not expose archived project data.
+                response=requests.get(base+f"/api/projects/{target}/requirements/",timeout=10)
+                assert response.status_code==404
+                paths=page.evaluate("JSON.parse(sessionStorage.getItem('platform_footprint_tabs_v1') || '[]').map(x=>x.path)")
+                assert not any(path.startswith(f"/test-mgmt/{target}/") for path in paths),paths
+                print("PASS confirmed soft deletion hides all selected records and changes current project; original database records retained",flush=True)
                 # Verify deletion of the last project leads to normal onboarding.
                 page.get_by_test_id(f"project-delete-{keep}").click()
                 expect(impact).to_be_visible(timeout=25000)
@@ -132,6 +163,11 @@ def main():
                 confirm.click()
                 expect(page).to_have_url(base+"/onboarding",timeout=25000)
                 assert not db_check(lambda: Project.objects.exists())
+                assert db_check(lambda: Project.all_objects.filter(deleted_at__isnull=False).count())==2
+                created=requests.post(base+"/api/projects/",json={"key":"DELETEUI","name":"Clean slate"},timeout=10)
+                assert created.status_code==201,created.content
+                new_id=created.json()["id"]
+                assert new_id!=target and not db_check(lambda: Requirement.objects.filter(project_id=new_id).exists())
                 assert not errors,errors
                 print("PASS last project removed returns to onboarding; no browser errors",flush=True)
         finally:
