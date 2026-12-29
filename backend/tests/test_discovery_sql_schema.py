@@ -63,3 +63,21 @@ INSERT INTO records(name) VALUES ('private row');
             self.assertEqual(action["requests"],[])
             self.assertNotIn("filter=x",str(ref))
             self.assertEqual(len(tr["sql_unlinked_tables"]),1)
+
+    def test_session_upstream_response_context_does_not_create_action(self):
+        from apps.requirements_mgmt.discovery.trace import link_actions
+        with TemporaryDirectory() as td:
+            p=Path(td);(p/"schema.sql").write_text("CREATE TABLE public.records(id int PRIMARY KEY);")
+            real={"association":"session_only","transport":"bounded_https_relay","outcome":"upstream_response",
+                  "path":"/rest/v1/records","method":"GET","status":200}
+            blocked={**real,"outcome":"relay_failed"}
+            tr=link_actions(SourceIndex([Root(1,"database",p)]),{"revision":1,
+                         "interaction_trace":{"capture":"chromium","actions":[]},
+                         "external_api":{"observations":[real,blocked]}})
+            a,b=tr["external_api_context"]["observations"]
+            self.assertEqual(a["sql_schema"]["basis"],"session_response_rest_table_candidate")
+            self.assertEqual(a["sql_schema"]["schema"]["table"],"public.records")
+            self.assertEqual(a["sql_schema"]["execution"],"unknown")
+            self.assertNotIn("sql_schema",b)
+            self.assertEqual(tr["actions"],[])
+            self.assertEqual(len(tr["sql_unlinked_tables"]),1)

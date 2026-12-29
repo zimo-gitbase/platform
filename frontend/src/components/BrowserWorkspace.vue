@@ -70,17 +70,32 @@
               <div v-for="(entry,i) in coverageRows" :key="i" class="bw-event">{{entry.label||entry.tag}} · {{coverageStatus[entry.status]||entry.status}}<br/><small>{{coverageReason[entry.reason]||entry.reason}} · 快照 {{entry.last_revision}}{{entry.sequence?' · 动作 '+entry.sequence:''}}{{entry.blocked_requests?' · 有请求被拦截':''}}</small></div>
             </div>
           </details>
+          <details v-if="state.external_api" class="bw-coverage" open data-testid="browser-external-api">
+            <summary>外部 API 连接 · {{state.external_api.candidates.length}} 个已观察来源</summary>
+            <small>只有当前浏览器实际尝试的 HTTPS API 可授权。授权只对本会话有效：GET / HEAD / OPTIONS；写请求、重定向、外部导航、下载与媒体仍禁止。授权后重新访问页面或操作以采集响应。</small>
+            <div v-for="c in state.external_api.candidates" :key="c.origin" class="bw-event">
+              <b>{{c.origin}}</b><br/><small>读请求 {{c.read_attempts}} · 写请求 {{c.write_attempts}}（始终拦截）</small>
+              <el-button :disabled="busy" size="small" :type="c.approved?'warning':'primary'" :data-testid="c.approved?'api-revoke':'api-approve'" @click="setApiAccess(c)">{{c.approved?'撤销授权':'授权只读 API'}}</el-button>
+            </div>
+            <div v-if="!state.external_api.candidates.length">尚未观察到可授权的跨域 API。</div>
+            <h4>上游真实响应（会话级，非业务验收）</h4>
+            <div class="bw-controls">
+              <div v-for="(r,i) in [...state.external_api.observations].reverse()" :key="i" class="bw-event">
+                {{r.method}} {{r.origin}}{{r.path}} · {{r.status||'无状态码'}} · {{r.outcome}}
+              </div>
+            </div>
+          </details>
           <details v-if="state.interaction_trace" class="bw-coverage" data-testid="browser-interactions">
             <summary>操作与请求证据 · {{state.interaction_trace.actions.length}} 次控件操作</summary>
             <p v-if="state.interaction_trace.capture!=='chromium'">无法采集事件调用栈，关联待确认。</p>
-            <small>仅关联同源、同一可信事件内发起的 Fetch 或 XHR。未关联 {{state.interaction_trace.unlinked_requests}} 次，超出记录预算 {{state.interaction_trace.omitted}} 次。</small>
+            <small>仅关联同源或已授权外部 API、同一可信事件内发起的 Fetch 或 XHR。未关联 {{state.interaction_trace.unlinked_requests}} 次，超出记录预算 {{state.interaction_trace.omitted}} 次。</small>
             <div class="bw-controls">
               <div v-for="a in [...state.interaction_trace.actions].reverse()" :key="a.sequence" class="bw-event">
                 <b>#{{a.sequence}} {{a.control.label||a.control.tag}}</b> · 快照 {{a.before.revision}} → {{a.after?.revision}}
                 <div v-for="(h,i) in a.handlers" :key="i">{{h.event}} · {{h.symbol}} · {{h.path}}:{{h.line}}:{{h.column}}</div>
                 <small v-if="!a.handlers.length">未定位事件处理函数</small>
                 <div v-for="r in a.requests" :key="r.request_id">
-                  {{r.method}} {{r.path}} · {{r.status||'无状态码'}} · {{outcome[r.outcome]||r.outcome}}
+                  {{r.method}} {{r.network_scope==='approved_external_api'?r.origin:''}}{{r.path}} · {{r.status||'无状态码'}} · {{outcome[r.outcome]||r.outcome}}
                   <br/><small>请求 {{r.request_id}} · {{r.stack.map((f:any)=>f.symbol).reverse().join(' → ')||'调用栈缺失'}}</small>
                 </div>
                 <div v-if="!a.requests.length">无可关联请求</div>
@@ -166,6 +181,17 @@ async function action(name:string,extra:any={}){if(!state.value||busy.value)retu
   try{const r=await api.browserSession(props.projectId,'/'+id+'/action',{action:name,revision:rev,...extra});if(n===epoch){setState(r.state);if(r.discovery)discoveryNote.value=discoveryStatus[r.discovery.status]||r.discovery.status}}
   catch(e:any){error.value=e.message;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch{}}
   finally{busy.value=false}}
+async function setApiAccess(c:any){
+  if(!state.value||busy.value)return
+  const id=selected.value,revision=state.value.revision,n=epoch,decision=c.approved?'revoke':'approve'
+  try{await ElMessageBox.confirm(decision==='approve'
+    ?'允许此会话的只读 API 请求发送到 '+c.origin+'？该来源会收到应用原本发送的查询和授权信息。不会允许写请求、重定向、媒体或外部导航。'
+    :'停止向 '+c.origin+' 发起新的只读 API 请求？已发出的请求可能完成。','外部 API 授权',{type:'warning'})}catch{return}
+  if(n!==epoch||id!==selected.value||state.value?.revision!==revision)return
+  busy.value=true;error.value=''
+  try{const r=await api.browserSession(props.projectId,'/'+id+'/api-access',{origin:c.origin,decision,revision,confirm:true});if(n===epoch)setState(r.state)}
+  catch(e:any){error.value=e.message}finally{busy.value=false}
+}
 async function exploreBatch(){
   if(!state.value||busy.value||state.value.allow_writes)return
   const id=selected.value,n=epoch;runningExplore.value=true;stopExplore.value=false;busy.value=true;error.value='';vision.value=''

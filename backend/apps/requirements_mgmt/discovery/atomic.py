@@ -64,7 +64,7 @@ def atomic_candidates(project, state, trace, technical_module_id=None):
         observed=[runtime]
         if request and request.get("basis")=="trusted_event_initiator":
             observed.append({"source_type":"runtime_api","sequence":a.get("sequence"),
-                **{k:request.get(k) for k in ("request_id","method","path","status","outcome","response_kind",
+                **{k:request.get(k) for k in ("request_id","method","path","origin","network_scope","status","outcome","response_kind",
                    "response_keys","query_keys","basis")}})
         for typ,ref in refs:
             if valid_ref(ref):

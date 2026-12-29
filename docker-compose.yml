@@ -179,6 +179,8 @@ services:
     environment:
       PORT: "8931"
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      # 仅在运维确认 HTTPS 出口代理阻止私网目的地时开启。
+      PLATFORM_BROWSER_TRUST_EGRESS_PROXY: ${PLATFORM_BROWSER_TRUST_EGRESS_PROXY:-0}
     volumes:
       - runner_work:/app/work     # 每次执行的用例文件、trace.zip、results.json
     ports:

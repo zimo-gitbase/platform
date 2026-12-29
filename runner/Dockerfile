@@ -20,7 +20,8 @@ WORKDIR /app
 COPY --from=build /app ./
 
 # Chromium 与其系统依赖（apt 需要 root，装在切用户之前）；浏览器落在 PLAYWRIGHT_BROWSERS_PATH
-RUN npx playwright install --with-deps chromium \
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+    && npx playwright install --with-deps chromium \
     && npm cache clean --force \
     && chown -R node:node /app /ms-playwright
 

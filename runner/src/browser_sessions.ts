@@ -1,6 +1,7 @@
 /** Persistent, bounded Chromium sessions. The command caller never supplies executable JS. */
 import * as http from 'http';
 import * as crypto from 'crypto';
+import { ExternalApiAccess } from './external_api';
 import { InteractionTrace } from './interaction_trace';
 import { BrowserCoverage, navigationReason } from './browser_coverage';
 import type { ElementHandle, Page } from '@playwright/test';
@@ -9,7 +10,7 @@ import { browserManager, type ManagedBrowser, type ManagedContext } from './brow
 type Json = Record<string, any>;
 type Control = { id: string; tag: string; label: string; role: string; type: string; href: string; disabled: boolean; region: string; nav_scope: string; group_key: string; element_key: string; panel_scope?: string; panel_tab_group?: string; inferred_nav_group?: string; nav_state_basis?: string; auto_safe: boolean; selected: boolean; box: {x:number;y:number;width:number;height:number}|null };
 type Session = {
-  id: string; owner: string; origin: string; allowWrites: boolean; browser: ManagedBrowser;
+  id: string; owner: string; origin: string; allowWrites: boolean; external:ExternalApiAccess; browser: ManagedBrowser;
   context: ManagedContext; page: Page; rev: number; busy: boolean; touched: number;
   latest: Json; controls: Map<string, ElementHandle>; blocked: Json[]; traffic: Json[];
   events: Json[]; navigationEvents: Json[]; navigationTruncated: boolean; explored: Set<string>; sequence: number; closed: boolean; root?: Json; sourceSnapshot?:Json; blockedTotal:number; coverage:BrowserCoverage; trace:InteractionTrace;
@@ -74,17 +75,19 @@ async function settleRenderedPage(p:Page, previous?:Json):Promise<boolean>{
   return false;
 }
 async function snapshot(s:Session,renderSettled=true):Promise<Json>{
-  for(const h of s.controls.values())await h.dispose().catch(()=>undefined);
+  await Promise.all([...s.controls.values()].map(h=>h.dispose().catch(()=>undefined)));
   s.controls.clear();s.rev+=1;
   const p=s.page;
   // The screenshot is from this exact page/context; never a browser opened by the other client.
   const handles=await p.locator(selector).elementHandles();
   const rows:Control[]=[];let scanned=0;
   try{
-    for(const h of handles.slice(0,500)){
-      if(rows.length>=160)break;
-      scanned++;
-      const row=await h.evaluate((node:Element)=>{
+    // Read the exact bounded ElementHandle array in one browser round trip.
+    // Keep IDs bound to those handles; never reselect by index after rendering.
+    // Large hydrated data lists otherwise cost hundreds of sequential CDP calls.
+    const bounded=handles.slice(0,500);
+    const observations=await p.evaluate(nodes=>nodes.map(node=>{
+
         const el=node as HTMLElement;const r=el.getBoundingClientRect();const st=getComputedStyle(el);
         if(!el.isConnected||r.width<=0||r.height<=0||st.visibility==='hidden'||st.display==='none')return null;
         const input=el as HTMLInputElement;
@@ -112,14 +115,18 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
           role,type:el.getAttribute('type')||'',href,disabled:Boolean(input.disabled)||el.getAttribute('aria-disabled')==='true',
           region:nav ? (nav.getAttribute('role')||nav.tagName.toLowerCase()) : '',nav_scope:navScope,group_key:groupPath(group),element_key:groupPath(el),auto_safe:autoSafe,selected,
           box: r.bottom>=0&&r.right>=0&&r.top<innerHeight&&r.left<innerWidth ? {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}:null};
-      }).catch(()=>null);
+      }),bounded);
+    for(let i=0;i<observations.length;i++){
+      if(rows.length>=160)break;
+      scanned++;
+      const row=observations[i],h=bounded[i];
       if(!row)continue;
       const id='e'+rows.length;
       let href='';
       if(row.href){try{href=cleanUrl(new URL(row.href,p.url()).href,s.origin)}catch{/* unresolved */}}
       rows.push({...row,id,href});s.controls.set(id,h);
     }
-  }finally{for(const h of handles)if(!Array.from(s.controls.values()).includes(h))await h.dispose().catch(()=>undefined);}
+   }finally{const retained=new Set(s.controls.values());await Promise.all(handles.filter(h=>!retained.has(h)).map(h=>h.dispose().catch(()=>undefined)));}
   const semantic=await p.evaluate(()=>{
     const safe=(el:Element)=>!!(el as HTMLElement).getClientRects().length&&getComputedStyle(el).visibility!=='hidden';
     const text=(el:Element)=>(el.textContent||'').trim().replace(/\s+/g,' ').slice(0,120);
@@ -276,7 +283,7 @@ async function snapshot(s:Session,renderSettled=true):Promise<Json>{
   s.latest={session_id:s.id,revision:s.rev,view_id:fingerprint,url,title,viewport,root_observation:s.root,page_observation:observation,source_snapshot:s.sourceSnapshot,
     ...semantic,controls:rows,screenshot:'data:image/jpeg;base64,'+image.toString('base64'),
     screenshot_sha256:crypto.createHash('sha256').update(image).digest('hex'),captured_at:new Date().toISOString(),allow_writes:s.allowWrites,
-    interaction_trace:s.trace.report(),blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60),navigation_events:s.navigationEvents.slice(),navigation_truncated:s.navigationTruncated,control_scan_truncated:scanned<handles.length};
+    external_api:s.external.report(),interaction_trace:s.trace.report(),blocked:s.blocked.slice(-20),traffic:s.traffic.slice(-40),events:s.events.slice(-60),navigation_events:s.navigationEvents.slice(),navigation_truncated:s.navigationTruncated,control_scan_truncated:scanned<handles.length};
   s.coverage.observe(s.latest);s.latest.coverage=s.coverage.report(s.latest);
   return s.latest;
 }
@@ -289,15 +296,19 @@ async function open(body:Json){
     browser=await browserManager.launch();
     const context=await browser.newContext({viewport,acceptDownloads:false,serviceWorkers:'block'});
     const page=await context.newPage();
-    s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,browser,context,page,
-      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,trace:new InteractionTrace(page,u.origin),coverage:new BrowserCoverage(u.origin),sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
+    const external=new ExternalApiAccess();
+    s={id:crypto.randomUUID(),owner,origin:u.origin,allowWrites:body.allow_writes===true,external,browser,context,page,
+      rev:0,busy:true,touched:Date.now(),latest:{},controls:new Map(),blocked:[],traffic:[],events:[],navigationEvents:[],navigationTruncated:false,explored:new Set(),sequence:0,closed:false,blockedTotal:0,trace:new InteractionTrace(page,u.origin,o=>external.isApproved(o)),coverage:new BrowserCoverage(u.origin),sourceSnapshot:body.source_snapshot&&typeof body.source_snapshot==='object'?{runtime_id:body.source_snapshot.runtime_id,source_id:body.source_snapshot.source_id,commit:body.source_snapshot.commit}:undefined};
     const active=s;
     await context.context.route('**/*',async route=>{
       const req=route.request();let allowed=false;
       try{allowed=new URL(req.url()).origin===active.origin;}catch{/* blocked */}
       const method=req.method().toUpperCase();
-      if(!allowed||(!active.allowWrites&&!['GET','HEAD','OPTIONS'].includes(method))){
-        active.blockedTotal++;note(active.blocked,{method,url:cleanUrl(req.url(),active.origin),reason:allowed?'read_only':'outside_origin'});await route.abort();
+      if(!allowed){
+        const reason=await active.external.handle(route);
+        if(reason){active.blockedTotal++;note(active.blocked,{method,url:'[outside origin]',reason});await route.abort().catch(()=>undefined)}
+      }else if(!active.allowWrites&&!['GET','HEAD','OPTIONS'].includes(method)){
+        active.blockedTotal++;note(active.blocked,{method,url:cleanUrl(req.url(),active.origin),reason:'read_only'});await route.abort();
       }else await route.continue();
     });
     await context.context.routeWebSocket('**/*',ws=>{
@@ -313,6 +324,28 @@ async function open(body:Json){
     page.on('request',q=>windows.set(q,active.sequence));
     page.on('response',r=>{const q=r.request();if(['xhr','fetch','document'].includes(q.resourceType()))
       note(active.traffic,{method:q.method(),url:cleanUrl(r.url(),active.origin),status:r.status(),action_sequence:windows.get(q),association:'time_window_only'});});
+    // Playwright route handlers alone do not intercept every request in a redirect
+    // chain. Check each actual Chromium response before a cross-origin redirect
+    // can escape the session boundary. Same-origin redirects remain functional.
+    const redirectGuard=await context.context.newCDPSession(page);
+    redirectGuard.on('Fetch.requestPaused',event=>void (async()=>{
+      let denied=false;
+      try{
+        const status=event.responseStatusCode||0;
+        const location=event.responseHeaders?.find(h=>h.name.toLowerCase()==='location')?.value;
+        if(status>=300&&status<400&&location){
+          try{const target=new URL(location,event.request.url);denied=target.origin!==active.origin||!!target.username||!!target.password}catch{denied=true}
+        }
+        if(denied){
+          active.blockedTotal++;note(active.blocked,{method:event.request.method,url:'[redirect]',reason:'outside_origin_redirect'});
+          await redirectGuard.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});
+        }else await redirectGuard.send('Fetch.continueResponse',{requestId:event.requestId});
+      }catch{
+        // A failed response decision must not silently release the paused request.
+        await redirectGuard.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'}).catch(()=>undefined);
+      }
+    })());
+    await redirectGuard.send('Fetch.enable',{patterns:[{urlPattern:'*',requestStage:'Response'}]});
     await active.trace.start();
     await page.goto(u.href,{waitUntil:'domcontentloaded',timeout:15000});
     await page.waitForLoadState('networkidle',{timeout:2000}).catch(()=>undefined);
@@ -439,7 +472,13 @@ export async function handleBrowserSession(req:http.IncomingMessage,res:http.Ser
       }))});return;
     }
     check(parts.length===3,404,'unknown route');const s=requireSession(parts[1],ownerOf(body));
-    if(parts[2]==='latest'){s.touched=Date.now();send(res,200,{ok:true,state:s.latest});return;}
+    if(parts[2]==='latest'){s.touched=Date.now();s.latest.external_api=s.external.report();send(res,200,{ok:true,state:s.latest});return;}
+    if(parts[2]==='api-access'){
+      check(!s.busy,409,'session busy');check(body.revision===s.rev,409,'stale revision');
+      check(body.confirm===true,403,'explicit external API consent required');
+      check(s.external.update(body.origin,body.decision),400,'unobserved or ineligible API origin / decision');
+      s.touched=Date.now();s.latest.external_api=s.external.report();send(res,200,{ok:true,state:s.latest});return;
+    }
     if(parts[2]==='action'){const result=await act(s,body);send(res,result.ok?200:422,result);return;}
     if(parts[2]==='close'){check(!s.busy,409,'session busy');await dispose(s);send(res,200,{ok:true});return;}
     throw new InputError(404,'unknown route');

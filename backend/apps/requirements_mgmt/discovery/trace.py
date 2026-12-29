@@ -55,7 +55,7 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
                 action["gaps"].append("unattributed_request")
                 continue
             row = {k: request[k] for k in ("request_id", "basis", "event", "method", "path", "query_keys",
-                   "transport", "outcome", "status", "mime_type", "response_kind", "response_keys",
+                   "transport", "origin", "network_scope", "outcome", "status", "mime_type", "response_kind", "response_keys",
                    "shape_unavailable", "query_keys_complete", "response_keys_complete") if k in request}
             # Keep stack order (initiator first), including unresolved frames.
             row["stack"] = [locate(frame) for frame in request.get("stack", [])]
@@ -80,8 +80,24 @@ def link_actions(index: SourceIndex, state: dict) -> dict:
         action["static_database_links"]=[{**ref,**sql.match_reference(ref),"assertion_result":"not_checked"}
             for ref in action["component_flow"].get("rest_table_references",[])]
         actions.append(action)
+    external_context = state.get("external_api") or {"observations":[],"assertion_result":"not_checked"}
+    context_rows = []
+    for row in external_context.get("observations", []):
+        # Session-level upstream observations are not attributed to a control.
+        # A table-name match is still only a source declaration candidate.
+        item = dict(row)
+        if row.get("outcome") == "upstream_response":
+            schema = sql.match_session_response(row)
+            if schema is not None:
+                item["sql_schema"] = schema
+                if schema.get("schema"):
+                    decl=schema["schema"]
+                    item["sql_schema"]={**schema,"schema":{"source_id":decl["source_id"],"table":decl["table"],"declaration_count":len(decl["declarations"]),"deployed_schema":"unknown"}}
+        context_rows.append(item)
+    external_context = {**external_context, "observations":context_rows}
     return {"revision": state["revision"], "actions": actions, "snapshots": index.snapshots,
             "gaps": gaps, "unlinked_requests": trace.get("unlinked_requests", 0),
+            "external_api_context": external_context,
             "unlinked_operations": [op for op in contracts.operations if op["route_id"] not in matched_operations],
             "unlinked_endpoints": [ep.identity for ep in routes.endpoints if ep.identity["route_id"] not in assigned],
             "route_gaps": routes.gaps,

@@ -25,6 +25,21 @@ class BrowserSessionScopeTests(TestCase):
             self.assertNotIn("screenshot",result["state"])
             self.assertEqual(send.call_args.kwargs["json"]["owner"],f"p{self.project.pk}:u{self.owner.pk}")
             self.assertFalse(send.call_args.kwargs["json"]["allow_writes"])
+    def test_external_api_direct_operator_consent_and_scope(self):
+        sid="a"*36
+        data={"origin":"https://api.example.com","decision":"approve","revision":1}
+        with patch("apps.elements.browser_sessions.requests.post") as send:
+            self.assertEqual(browser_command(self.project.pk,self.owner.pk,"api-access",session_id=sid,payload=data)[1],403)
+            self.assertEqual(browser_command(self.project.pk,self.viewer.pk,"api-access",session_id=sid,payload={**data,"confirm":True})[1],403)
+            self.assertEqual(browser_command(self.project.pk,self.owner.pk,"api-access",session_id=sid,payload={**data,"confirm":True,"revision":"1"})[1],400)
+            send.assert_not_called()
+            send.return_value.status_code=200;send.return_value.json.return_value={"ok":True}
+            self.assertEqual(browser_command(self.project.pk,self.owner.pk,"api-access",session_id=sid,payload={**data,"confirm":True,"owner":"different"})[1],200)
+            self.assertTrue(send.call_args.args[0].endswith(f"/{sid}/api-access"))
+            self.assertEqual(send.call_args.kwargs["json"]["owner"],f"p{self.project.pk}:u{self.owner.pk}")
+            self.assertTrue(send.call_args.kwargs["json"]["confirm"])
+            with self.assertRaises(KeyError):
+                master_browser_command(self.project.pk,self.owner.pk,"browser_api_access",data)
     def test_no_model_does_not_count_as_vision(self):
         with patch("apps.core.llm_config.get_global_llm_config",return_value={}),patch("apps.elements.browser_sessions.requests.post") as send:
             res=inspect_frame({"screenshot":"data:image/jpeg;base64,abc"},"recognize")

@@ -80,10 +80,21 @@ def browser_command(project_id, operator_id, command, *, session_id="", payload=
         path = "/browser-sessions"
     elif command == "list":
         path = "/browser-sessions/list"
-    elif command in ("latest", "action", "close"):
+    elif command in ("latest", "action", "close", "api-access"):
         if not _SESSION.fullmatch(str(session_id)):
             return _err("无效会话标识")
         path = f"/browser-sessions/{session_id}/{command}"
+        if command == "api-access":
+            # Only the direct operator UI/CLI can grant a previously observed exact
+            # HTTPS API origin for this session; Master has no such command.
+            if payload.get("confirm") is not True:
+                return _err("需要明确授权外部 API", 403)
+            origin = payload.get("origin")
+            if (not isinstance(origin, str) or len(origin) > 255 or
+                    payload.get("decision") not in ("approve", "revoke") or
+                    type(payload.get("revision")) is not int):
+                return _err("无效的外部 API 授权请求")
+            data.update(origin=origin,decision=payload["decision"],revision=payload["revision"],confirm=True)
         if command == "action":
             if payload.get("action") not in _ALLOWED_ACTIONS:
                 return _err("不支持的浏览器操作")
@@ -189,6 +200,8 @@ def master_browser_command(project_id, operator_id, name, args):
         # Master cannot enable write requests via a model argument. User may open an isolated
         # write-enabled browser in the explicit UI/CLI and hand its ID to Master.
         payload["allow_writes"] = False
+        payload.pop("external_api",None)
+        payload.pop("api_access",None)
     result, _ = browser_command(project_id,operator_id,command,session_id=args.get("session_id",""),payload=payload)
     if isinstance(result.get("state"),dict):
         state=result["state"]

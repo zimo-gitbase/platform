@@ -51,6 +51,18 @@ def do_action(ctx,session_id,action,revision,**kwargs):
     data={"action":action,"revision":revision,**{k:v for k,v in kwargs.items() if v is not None}}
     return _api(ctx,f"/{session_id}/action",data)
 
+@browser_group.command("api-access")
+@click.argument("session_id")
+@click.argument("origin")
+@click.argument("decision", type=click.Choice(["approve","revoke"]))
+@click.option("--revision",type=int,required=True)
+@click.option("--confirm",is_flag=True,help="确认当前会话中已观察到的精确 HTTPS API 来源，仅只读请求")
+@click.pass_context
+def api_access(ctx,session_id,origin,decision,revision,confirm):
+    if not confirm:raise click.ClickException("需要 --confirm 明确确认")
+    return _api(ctx,f"/{session_id}/api-access",{"origin":origin,"decision":decision,"revision":revision,"confirm":True})
+
+
 @browser_group.command("visual")
 @click.argument("session_id")
 @click.option("--revision",type=int,required=True)

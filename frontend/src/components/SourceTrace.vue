@@ -14,6 +14,14 @@
         源 #{{d.source_id}} · {{d.files}} 个文件 · 快照 {{d.version.slice(0,12)}}
       </div>
       <div v-for="(g,i) in result.gaps" :key="i" class="gap">{{gapText(g.reason)}} {{g.count||''}}</div>
+      <details v-if="result.external_api_context?.observations?.length">
+        <summary>会话级真实外部 API 响应 · {{result.external_api_context.observations.length}}</summary>
+        <small>独立于控件调用链；表名匹配不代表数据库执行或业务通过。</small>
+        <div v-for="(r,i) in result.external_api_context.observations" :key="i" class="frame">
+          {{r.method}} {{r.origin}}{{r.path}} · {{r.status||'无状态码'}} · {{r.outcome}}
+          <small v-if="r.sql_schema?.status==='candidate'"> · SQL 声明候选 {{r.sql_schema.schema.table}}</small>
+        </div>
+      </details>
       <p v-if="!result.actions.length">还没有控件操作。请在真实页面操作后重新核对。</p>
       <details v-if="result.unlinked_operations?.length">
         <summary>未关联页面的契约操作 · {{result.unlinked_operations.length}}</summary>
@@ -54,7 +62,7 @@
           <div v-if="!a.handlers.length">未定位事件处理函数</div>
           <TraceFrame v-for="(frame,i) in a.handlers" :key="i" :frame="frame"/>
           <div v-for="q in a.requests" :key="q.request_id">
-            <b>{{q.method}} {{q.path}} · 请求 {{q.request_id}}</b>
+            <b>{{q.method}} {{q.network_scope==='approved_external_api'?q.origin:''}}{{q.path}} · 请求 {{q.request_id}}</b>
             <TraceFrame v-for="(frame,i) in [...q.stack].reverse()" :key="i" :frame="frame"/>
             <div v-if="q.implementation" data-testid="route-binding">
               <template v-if="q.implementation.status==='candidate'">

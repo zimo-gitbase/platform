@@ -193,10 +193,17 @@ class SQLSchema:
         # an observed, trusted actual request. Never associate an unrelated SQL
         # table just because its name matches a page label.
         if request.get("basis")!="trusted_event_initiator":return None
+        return self._match_path(request,"rest_table_path_candidate")
+    def match_session_response(self, response):
+        if (response.get("association")!="session_only" or response.get("transport")!="bounded_https_relay"
+                or response.get("outcome")!="upstream_response" or type(response.get("status")) is not int):
+            return None
+        return self._match_path(response,"session_response_rest_table_candidate")
+    def _match_path(self,request,basis):
         m=re.fullmatch(r'/rest/v1/('+IDENT+r')/?',str(request.get("path") or ""))
         if not m:return None
         name=ident(m[1]);candidates=[row for row in self.inventory() if row["table"].rsplit(".",1)[-1]==name]
         if len(candidates)!=1:
-            return {"status":"ambiguous" if candidates else "unmatched","basis":"rest_table_path_candidate",
+            return {"status":"ambiguous" if candidates else "unmatched","basis":basis,
                     "candidates":[{"source_id":x["source_id"],"table":x["table"]} for x in candidates]}
-        return {"status":"candidate","basis":"rest_table_path_candidate","schema":candidates[0],"execution":"unknown"}
+        return {"status":"candidate","basis":basis,"schema":candidates[0],"execution":"unknown"}

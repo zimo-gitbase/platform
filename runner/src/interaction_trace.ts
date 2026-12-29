@@ -3,6 +3,7 @@
  * initiator stack contains our frame executing under the trusted DOM event on
  * the exact element selected by Playwright. No time, URL or label matching.
  */
+import { apiPath } from './external_api';
 import { createHash, randomBytes } from 'node:crypto';
 import type { CDPSession, ElementHandle, Page } from '@playwright/test';
 
@@ -72,7 +73,7 @@ export class InteractionTrace {
   private unlinked=0;
   private skipped=0;
   private requestCount=0;
-  constructor(private readonly page:Page,private readonly origin:string) {}
+  constructor(private readonly page:Page,private readonly origin:string,private readonly externalApproved:(origin:string)=>boolean=()=>false) {}
 
   async start() {
     try {
@@ -158,7 +159,8 @@ export class InteractionTrace {
     if (!['XHR','Fetch'].includes(type)) return;
     let u:URL;
     try {u=new URL(request.url);} catch {return;}
-    if (u.origin!==this.origin) return;
+    const external=u.origin!==this.origin;
+    if (external&&!this.externalApproved(u.origin)) return;
     const frames:Row[]=event.initiator?.stack?.callFrames||[];
     const marker=frames.find(f=>this.observers.has(f.scriptId)&&/^step_\d+_\w+$/.test(f.functionName));
     const step=this.active;
@@ -176,7 +178,7 @@ export class InteractionTrace {
     }
     if (stack.length>16) issue(step,'stack_truncated');
     const row:Row={request_id:requestId,basis:'trusted_event_initiator',event:marker.functionName.split('_')[2],
-      method:request.method,path:safePath(u),query_keys:names(u.searchParams.keys()),
+      method:request.method,path:external?apiPath(u):safePath(u),origin:u.origin,network_scope:external?'approved_external_api':'same_origin',query_keys:names(u.searchParams.keys()),
       transport:type,stack:stack.slice(0,16),outcome:'pending'};
     row.query_keys_complete=row.query_keys.length===new Set(u.searchParams.keys()).size;
     step.requests.push(row);
@@ -246,6 +248,6 @@ export class InteractionTrace {
 
   report() {
     return {capture:this.enabled?'chromium':'unavailable',actions:this.actions.slice(),unlinked_requests:this.unlinked,
-      omitted:this.skipped,scope:'same_origin_trusted_event_fetch_xhr'};
+      omitted:this.skipped,scope:'same_origin_or_approved_external_trusted_event_fetch_xhr'};
   }
 }
