@@ -6,7 +6,7 @@ from . import discovery, security_scan
 
 @csrf_exempt
 def projects(request):
-    from apps.core.api import can_write_project
+    from apps.core.permissions import can_delete_project
     operator = current_operator(request)
     if request.method == "POST":
         data = parse_body(request)
@@ -38,7 +38,7 @@ def projects(request):
             "key": p.key,
             "role": role,
             "can_write": can_write,
-            "can_delete": p.owner_id == operator.id,
+            "can_delete": can_delete_project(operator, p),
         })
     return ok({"projects": rows})
 

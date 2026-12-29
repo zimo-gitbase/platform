@@ -1,4 +1,4 @@
-"""Owner-only, explicitly confirmed deletion of a Platform project database scope.
+"""Owner/system-superuser, explicitly confirmed deletion of a Platform project database scope.
 
 Never remove a repository, target database, local source directory or generated
 file. Django's collector is inspected before any deletion and then executed in
@@ -23,6 +23,7 @@ from django.utils import timezone
 
 from apps.core.api import current_operator, parse_body
 from apps.core.models import AuditLog
+from apps.core.permissions import can_delete_project
 from .models import Project
 
 SALT = "platform.project_deletion.v1"
@@ -81,9 +82,10 @@ def _fail(message, status=400):
 
 def _owner(project_id, operator, *, lock=False):
     qs = Project.objects.select_for_update() if lock else Project.objects.all()
-    # Membership "owner" and superuser list access do not substitute for the
-    # actual recorded owner of this project's data.
-    return qs.filter(pk=project_id, owner_id=operator.pk).first()
+    project = qs.filter(pk=project_id).first()
+    # Project membership and staff status alone cannot delete a project. An
+    # actual existing platform superuser already has global project access.
+    return project if project and can_delete_project(operator, project) else None
 
 
 @lru_cache(maxsize=256)
@@ -152,10 +154,12 @@ def _collect(project):
     return collector, rows
 
 
-def _runtime_status(project):
+def _runtime_status(project, operator=None):
     """Check connected Runner sessions for project owners/members, no actions."""
     from apps.elements.browser_sessions import _runner_base
     ids = {project.owner_id, *project.members.values_list("user_id", flat=True)}
+    if operator is not None:
+        ids.add(operator.pk)
     if len(ids) > 100:
         return "unavailable", []
     token = os.environ.get("EXECUTOR_TS_TOKEN", "")
@@ -176,7 +180,7 @@ def _runtime_status(project):
     return "checked", []
 
 
-def _blockers(project, rows):
+def _blockers(project, rows, operator):
     blockers = []
     for model, ids in rows.items():
         label = model._meta.label_lower
@@ -196,16 +200,16 @@ def _blockers(project, rows):
     from apps.aimaster.harness import get_active_project_session
     if get_active_project_session(project.pk):
         blockers.append("AI Master 会话仍在运行，请先停止。")
-    runtime, messages = _runtime_status(project)
+    runtime, messages = _runtime_status(project, operator)
     blockers.extend(messages)
     return blockers, runtime
 
 
-def _snapshot(project, rows):
+def _snapshot(project, rows, operator):
     inventory = {m._meta.label_lower: sorted(ids) for m, ids in rows.items() if ids}
     counts = {label: len(ids) for label, ids in inventory.items()}
     digest = hashlib.sha256(json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    payload = {"project_id": project.pk, "owner_id": project.owner_id, "key": project.key,
+    payload = {"project_id": project.pk, "owner_id": project.owner_id, "operator_id": operator.pk, "key": project.key,
                "name": project.name, "inventory": digest}
     impact = [{"label": text, "count": counts.get(key, 0)} for key, text in IMPACT.items()]
     other = sum(counts.values()) - sum(item["count"] for item in impact)
@@ -221,11 +225,11 @@ def delete_preview(request, project_id):
     operator = current_operator(request)
     project = _owner(project_id, operator)
     if project is None:
-        return _fail("项目不存在或仅项目所有者可删除", 404)
+        return _fail("项目不存在或仅项目所有者、系统超级管理员可删除", 404)
     try:
         _collector, rows = _collect(project)
-        payload, impact, total = _snapshot(project, rows)
-        blockers, runtime = _blockers(project, rows)
+        payload, impact, total = _snapshot(project, rows, operator)
+        blockers, runtime = _blockers(project, rows, operator)
     except DeleteConflict as exc:
         return _fail(str(exc), 409)
     response = JsonResponse({"ok": True, "project": {"id": project.pk, "name": project.name, "key": project.key},
@@ -250,20 +254,20 @@ def delete_project(request, project_id):
         proof = signing.loads(data["confirmation"], salt=SALT, max_age=600)
     except signing.BadSignature:
         return _fail("删除确认已过期或无效，请重新预览", 409)
-    if not isinstance(proof, dict) or proof.get("project_id") != project_id or proof.get("owner_id") != operator.pk:
+    if not isinstance(proof, dict) or proof.get("project_id") != project_id or proof.get("operator_id") != operator.pk:
         return _fail("删除确认不属于当前项目或操作者", 403)
     try:
         with transaction.atomic():
             project = _owner(project_id, operator, lock=True)
             if project is None:
-                return _fail("项目不存在或仅项目所有者可删除", 404)
+                return _fail("项目不存在或仅项目所有者、系统超级管理员可删除", 404)
             if data.get("confirm_key") != project.key:
                 return _fail("请输入完全一致的项目标识", 400)
             collector, rows = _collect(project)
-            current, _impact, total = _snapshot(project, rows)
+            current, _impact, total = _snapshot(project, rows, operator)
             if current != proof:
                 return _fail("项目数据在预览后已变化，请重新预览", 409)
-            blockers, _runtime = _blockers(project, rows)
+            blockers, _runtime = _blockers(project, rows, operator)
             if blockers:
                 return _fail("项目仍有运行中的任务或会话，请先停止后重新预览", 409)
             deleted, _details = collector.delete()

@@ -19,7 +19,7 @@ class ProjectDeletionTests(TestCase):
     def setUp(self):
         user = get_user_model()
         self.owner = user.objects.create_user(username="delete-owner")
-        self.member = user.objects.create_user(username="delete-member")
+        self.member = user.objects.create_user(username="delete-member", is_staff=True)
         self.p = Project.objects.create(name="Disposable", key="DELETEQA", owner=self.owner)
         self.other = Project.objects.create(name="Separate", key="KEEPQA", owner=self.owner)
         ProjectMember.objects.create(project=self.p, user=self.member, role="admin")
@@ -81,6 +81,21 @@ class ProjectDeletionTests(TestCase):
         self.assertEqual(self.client.get(self.preview).status_code,404)
         self.assertEqual(self.delete_with(proof["confirmation"]).status_code,403)
         self.assertTrue(Project.objects.filter(pk=self.p.pk).exists())
+
+    def test_existing_superuser_can_manage_legacy_project_and_token_binds_actor(self):
+        admin=get_user_model().objects.create_superuser(username="system-admin",password="test-password")
+        second=get_user_model().objects.create_superuser(username="system-admin-two",password="test-password")
+        self.client.force_login(admin)
+        row=next(p for p in self.client.get("/api/projects/").json()["projects"] if p["id"]==self.p.pk)
+        self.assertTrue(row["can_delete"])
+        proof=self.proof()
+        self.client.force_login(second)
+        self.assertEqual(self.delete_with(proof["confirmation"]).status_code,403)
+        self.client.force_login(admin)
+        ok=self.delete_with(proof["confirmation"])
+        self.assertEqual(ok.status_code,200,ok.content)
+        self.assertTrue(Project.objects.filter(pk=self.other.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(action="project_deleted",actor=admin,object_id=str(self.p.pk)).exists())
 
     def test_stale_confirmation_and_running_job_do_not_delete(self):
         proof=self.proof()

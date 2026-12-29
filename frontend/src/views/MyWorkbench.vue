@@ -238,6 +238,7 @@
             <div class="panel-head">
               <div class="left"><span class="panel-title">全部项目</span><span class="section-sub">点「设为当前」切换，全站数据随之联动</span></div>
             </div>
+            <el-alert v-if="store.projects.some(p => typeof p.can_delete !== 'boolean')" data-testid="project-delete-version-warning" type="warning" :closable="false" show-icon title="当前连接的后端未返回项目删除权限。请停止旧后端，拉取最新代码并重新启动；不会自行授予删除权限。" style="margin-bottom:10px" />
             <el-table :data="store.projects" size="default" style="width:100%">
               <el-table-column label="项目" min-width="230">
                 <template #default="s">
@@ -257,7 +258,11 @@
                 <template #default="s">
                   <el-button size="small" plain :disabled="s.row.id === store.currentId" @click="store.select(s.row.id)">设为当前</el-button>
                   <el-button size="small" text type="primary" @click="$router.push('/report/' + s.row.id)">报告</el-button>
-                  <el-button v-if="s.row.can_delete" size="small" text type="danger" :data-testid="'project-delete-'+s.row.id" @click="openDeleteProject(s.row)">删除</el-button>
+                  <el-tooltip :content="s.row.can_delete === false ? '仅项目所有者或系统超级管理员可以删除' : '当前后端未返回删除权限，请拉取最新代码并重启后端'" :disabled="s.row.can_delete === true" placement="top">
+                    <span>
+                      <el-button size="small" text type="danger" :disabled="s.row.can_delete !== true" :data-testid="'project-delete-'+s.row.id" @click="openDeleteProject(s.row)">删除</el-button>
+                    </span>
+                  </el-tooltip>
                 </template>
               </el-table-column>
             </el-table>
@@ -442,7 +447,7 @@ async function previewDeleteProject(){
   finally{if(n===deleteEpoch)deleteLoading.value=false}
 }
 function openDeleteProject(row:any){
-  if(!row.can_delete)return
+  if(row.can_delete!==true)return
   deleteTarget.value={id:row.id,name:row.name,key:row.key}
   deleteDlg.value=true
   void previewDeleteProject()

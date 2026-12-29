@@ -40,7 +40,16 @@ def main():
             target, keep = ids
             import django
             django.setup()
+            from django.contrib.auth import get_user_model
             from apps.projects.models import ProductModule, Project
+            # Historical project was created by a different owner. The actual
+            # local operator is an existing platform superuser, not elevated
+            # by the deletion endpoint.
+            old_owner=get_user_model().objects.create(username="historical-owner")
+            operator=get_user_model().objects.get(username="steven")
+            operator.is_superuser=True
+            operator.save(update_fields=["is_superuser"])
+            Project.objects.filter(pk=target).update(owner=old_owner)
             from apps.requirements_mgmt.models import Requirement
             from apps.testcases.models import TestCase
             from apps.defects.models import Defect
@@ -56,11 +65,34 @@ def main():
             with sync_playwright() as pw, pw.chromium.launch(executable_path=os.environ["PW_CHROMIUM_PATH"]) as browser:
                 page=browser.new_page(locale="zh-CN",viewport={"width":1440,"height":950})
                 page.add_init_script(f"localStorage.setItem('platform_current_project','{target}')")
-                page.route("**/*",lambda r:r.continue_() if r.request.url.startswith(base) or r.request.url.startswith("data:") else r.abort())
+                mode="denied"
+                def route(r):
+                    if r.request.url==base+"/api/projects/" and r.request.method=="GET" and mode!="live":
+                        response=r.fetch()
+                        data=response.json()
+                        for item in data["projects"]:
+                            if mode=="legacy":
+                                item.pop("can_delete",None)
+                            elif item["id"]==target:
+                                item["can_delete"]=False
+                        return r.fulfill(response=response,json=data)
+                    return r.continue_() if r.request.url.startswith(base) or r.request.url.startswith("data:") else r.abort()
+                page.route("**/*",route)
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.goto(base)
                 button=page.get_by_test_id(f"project-delete-{target}")
                 expect(button).to_be_visible(timeout=30000)
+                expect(button).to_be_disabled()
+                expect(page.get_by_test_id("project-delete-version-warning")).not_to_be_visible()
+                mode="legacy";page.reload()
+                expect(button).to_be_visible(timeout=30000)
+                expect(button).to_be_disabled()
+                expect(page.get_by_test_id("project-delete-version-warning")).to_be_visible()
+                mode="live";page.reload()
+                expect(button).to_be_visible(timeout=30000)
+                expect(button).to_be_enabled()
+                expect(page.get_by_test_id("project-delete-version-warning")).not_to_be_visible()
+                print("PASS delete entry visible when denied/legacy, actionable warning, existing system superuser can manage historical project",flush=True)
                 button.click()
                 dialog=page.get_by_role("dialog",name="删除项目")
                 impact=page.get_by_test_id("project-delete-impact")
