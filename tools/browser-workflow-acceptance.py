@@ -56,6 +56,56 @@ def ready(url):
         time.sleep(.25)
     raise RuntimeError("Service not ready: "+url)
 
+
+def assert_browser_dialog(page, expect):
+    dialog = page.get_by_role("dialog", name="被测产品 · 真实浏览器")
+    expect(dialog).to_be_visible(timeout=20000)
+    panel = page.locator(".bw-dialog")
+    expect(panel).to_have_css("display", "flex")
+    # Measure rendered geometry in viewport coordinates, not the unscaled
+    # CSS width. The app applies a root zoom and its sidebar has z-index:30.
+    page.wait_for_function("""() => {
+      const d = document.querySelector('.bw-dialog')
+      if (!d || d.getAnimations().some(a => a.playState === 'running') ||
+          d.closest('.el-overlay-dialog').getAnimations().some(a => a.playState === 'running')) return false
+      const r = d.getBoundingClientRect()
+      return r.width > 0 && r.left > 10 && r.top > 8 &&
+        r.right < innerWidth - 10 && r.bottom < innerHeight - 8 &&
+        Math.abs((r.left + r.right) / 2 - innerWidth / 2) < 4 &&
+        Math.abs((r.top + r.bottom) / 2 - innerHeight / 2) < 4
+    }""", timeout=12000)
+    metrics = panel.evaluate("""d => {
+      const overlay = d.closest('.el-overlay')
+      const side = document.querySelector('aside.side')
+      const sr = side.getBoundingClientRect()
+      const hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + 30)
+      const body = d.querySelector('.el-dialog__body')
+      const header = d.querySelector('.el-dialog__header')
+      const footer = d.querySelector('.el-dialog__footer')
+      const rect = d.getBoundingClientRect()
+      return {
+        bodyPortal: overlay.parentElement === document.body,
+        blocksSidebar: overlay.contains(hit),
+        notFullscreen: !d.classList.contains('is-fullscreen'),
+        bodyScrollable: getComputedStyle(body).overflowY === 'auto',
+        bodyFits: body.scrollWidth <= body.clientWidth + 2,
+        headerFits: header.getBoundingClientRect().top >= rect.top - 1,
+        footerFits: footer.getBoundingClientRect().bottom <= rect.bottom + 1,
+        closeReachable: !!d.querySelector('.el-dialog__headerbtn'),
+        viewportFits: rect.left > 10 && rect.top > 8 && rect.right < innerWidth - 10 && rect.bottom < innerHeight - 8,
+        centered: Math.abs((rect.left + rect.right) / 2 - innerWidth / 2) < 4 &&
+                  Math.abs((rect.top + rect.bottom) / 2 - innerHeight / 2) < 4,
+        width: Math.round(rect.width), height: Math.round(rect.height),
+      }
+    }""")
+    assert all(metrics[k] for k in ("bodyPortal", "blocksSidebar", "notFullscreen",
+                                  "bodyScrollable", "bodyFits", "headerFits", "footerFits", "closeReachable",
+                                  "viewportFits", "centered")), metrics
+    print(json.dumps({"dialog_layout": metrics, "viewport": page.viewport_size,
+                      "theme": page.locator("html").get_attribute("data-theme")}, ensure_ascii=False), flush=True)
+    return dialog
+
+
 def main():
     import requests
     from playwright.sync_api import sync_playwright,expect
@@ -90,13 +140,55 @@ def main():
                 page.add_init_script(f"localStorage.setItem('platform_current_project','{pid}')")
                 page.route("**/*", lambda r:r.continue_() if r.request.url.startswith(base) or r.request.url.startswith("data:") else r.abort())
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.set_viewport_size({"width":2048,"height":1020})
                 page.goto(entry)
+                # The reported screenshot was a large dark window with the
+                # sidebar above the browser modal. Exercise the actual trigger
+                # with a simulated unavailable Runner response, as pictured.
+                offline = "**/browser-sessions/list"
+                page.route(offline, lambda r: r.fulfill(status=503, json={"error":"Runner 不可用或响应超时"}))
                 page.get_by_test_id("tm-browser-workspace").click()
+                dialog = assert_browser_dialog(page, expect)
+                expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).to_be_visible()
+                page.unroute(offline)
+                # Source selector/popup must also appear above the modal.
+                dialog.locator(".bw-source-type").click()
+                page.get_by_role("option",name="GitHub 仓库").click()
+                expect(dialog.get_by_placeholder("分支（可选）")).to_be_visible()
+                dialog.locator(".bw-source-type").click()
+                page.get_by_role("option",name="本地目录").click()
+                dialog.locator(".el-dialog__headerbtn").click()
+                expect(dialog).not_to_be_visible()
+                # Verify light theme and a compact window with high app zoom.
+                page.evaluate("localStorage.setItem('platform_user_zoom','1.5'); localStorage.setItem('platform_theme','light')")
+                page.set_viewport_size({"width":1024,"height":720})
+                page.reload()
+                page.get_by_test_id("tm-browser-workspace").click()
+                dialog = assert_browser_dialog(page, expect)
+                page.get_by_test_id("browser-workspace-dismiss").click()
+                expect(dialog).not_to_be_visible()
+                # Continue the full functional workflow at the normal scale.
+                page.evaluate("localStorage.setItem('platform_user_zoom','1'); localStorage.setItem('platform_theme','dark')")
+                page.set_viewport_size({"width":1440,"height":950})
+                page.reload()
+                page.get_by_test_id("tm-browser-workspace").click()
+                dialog = assert_browser_dialog(page, expect)
                 page.locator("[data-testid=browser-url] input,input[data-testid=browser-url]").first.fill(entry)
                 page.get_by_test_id("browser-open").click()
                 screen=page.get_by_test_id("browser-screen");expect(screen).to_be_visible(timeout=40000)
                 expect(page.get_by_test_id("browser-coverage")).to_contain_text("不代表完整产品覆盖")
                 sid=page.get_by_test_id("browser-session-id").inner_text().strip()
+                assert_browser_dialog(page, expect)
+                # Closing the dialog is not closing the hosted Chromium;
+                # reopening must reattach to the same actual session.
+                page.get_by_test_id("browser-workspace-dismiss").click()
+                expect(dialog).not_to_be_visible()
+                assert master("browser_latest",{"session_id":sid})["state"]["session_id"] == sid
+                page.get_by_test_id("tm-browser-workspace").click()
+                expect(screen).to_be_visible(timeout=30000)
+                assert page.get_by_test_id("browser-session-id").inner_text().strip() == sid
+                assert_browser_dialog(page, expect)
+                print("PASS modal closes/reopens without closing the real Chromium session", flush=True)
                 data=master("browser_latest",{"session_id":sid})["state"]
                 assert "screenshot" not in data and data["session_id"]==sid
                 selected=next(c for c in data["controls"] if c["role"]=="tab" and "测试用例" in c["label"])

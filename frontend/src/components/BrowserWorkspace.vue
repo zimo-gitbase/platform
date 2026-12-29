@@ -1,12 +1,15 @@
 <template>
-  <el-dialog v-model="visible" title="被测产品 · 真实浏览器" fullscreen destroy-on-close>
+  <el-dialog v-model="visible" title="被测产品 · 真实浏览器"
+    class="bw-dialog" width="min(1160px, calc(100% - 48px))" align-center append-to-body
+    :close-on-click-modal="false" destroy-on-close data-testid="browser-workspace-dialog">
+    <div class="bw-content">
     <details class="bw-source" open>
       <summary>从源码启动前端预览</summary>
       <div class="bw-top">
-        <el-select v-model="sourceType" style="width:145px"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
+        <el-select v-model="sourceType" class="bw-source-type"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
         <el-input v-model="sourceAddress" placeholder="源码目录（服务端可访问）或 GitHub URL" data-testid="source-preview-address"/>
-        <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" style="max-width:220px"/>
-        <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" style="max-width:140px"/>
+        <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" class="bw-source-subpath"/>
+        <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" class="bw-source-branch"/>
         <el-checkbox v-model="allowBuild">授权隔离 Docker 构建</el-checkbox>
         <el-button :loading="sourceBusy" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
         <el-button v-if="runtimeId" :disabled="sourceBusy" @click="stopSource">停止源码预览</el-button>
@@ -21,7 +24,7 @@
       </el-select>
       <el-button :disabled="busy" @click="list">刷新会话</el-button>
     </div>
-    <el-checkbox v-model="allowWrites">仅在已授权的隔离测试环境中允许写请求（默认只读）。</el-checkbox>
+    <el-checkbox v-model="allowWrites" class="bw-write-check">仅在已授权的隔离测试环境中允许写请求（默认只读）。</el-checkbox>
     <p class="bw-note">此面板显示 Runner 中同一持久 Chromium 的实际截图。Master、CLI 与面板按会话 ID 共用浏览器；收起面板不会关闭会话。只读模式拦截写请求，不将点击或 HTTP 状态当成业务验收通过。</p>
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
     <template v-if="state">
@@ -129,6 +132,10 @@
           <div v-if="vision" class="bw-vision"><b>视觉观察（待核实）</b><p>{{vision}}</p></div>
         </aside>
       </div>
+    </template>
+    </div>
+    <template #footer>
+      <el-button data-testid="browser-workspace-dismiss" @click="visible=false">收起浏览器</el-button>
     </template>
   </el-dialog>
 </template>
@@ -257,11 +264,68 @@ watch(()=>props.projectId,()=>{stop();selected.value='';state.value=null;runtime
 onBeforeUnmount(stop)
 </script>
 <style scoped>
-.bw-source{padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:14px}.bw-source summary{cursor:pointer;margin-bottom:8px}.bw-top,.bw-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.bw-top .el-input{flex:1;min-width:240px}.bw-top .el-select{width:320px}
-.bw-note{color:var(--ink-2);font-size:13px}.bw-bar span{font-size:12px;overflow-wrap:anywhere}
-.bw-grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(290px,1fr);gap:14px}
-.bw-screen{border:1px solid var(--border);border-radius:8px;padding:8px}.bw-screen img{display:block;width:100%;height:auto;cursor:crosshair}.bw-screen img.disabled{opacity:.65;pointer-events:none}
-.bw-side{max-height:75vh;overflow:auto;padding:10px}.bw-controls{max-height:340px;overflow:auto}.bw-row{display:flex;gap:5px;align-items:center;border-bottom:1px solid var(--border);padding:6px 0}.bw-row>span{flex:1;font-size:12px;overflow-wrap:anywhere}.bw-row .el-input{max-width:108px}.bw-event{font-size:12px;margin:6px 0;color:var(--ink-2);overflow-wrap:anywhere}.bw-vision{white-space:pre-wrap}.bw-coverage{border:1px solid var(--border);padding:8px;border-radius:8px;margin-top:10px}.bw-coverage summary{cursor:pointer;font-weight:600}
-@media(max-width:800px){.bw-grid{grid-template-columns:1fr}.bw-side{max-height:none}}
+/* 与平台其他 Element Plus 弹窗共用圆角、遮罩、阴影、标题与主题色。
+   传送到 body 后，弹窗不再受主内容区的层叠上下文/裁剪影响。
+   --app-vh 已考虑平台自己的全局缩放。 */
+:global(.bw-dialog) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(var(--app-vh, 100vh) - 48px);
+  min-width: 0;
+}
+:global(.bw-dialog > .el-dialog__header),
+:global(.bw-dialog > .el-dialog__footer) {
+  flex: none;
+}
+:global(.bw-dialog > .el-dialog__body) {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 18px;
+}
+:global(.bw-dialog > .el-dialog__footer) {
+  border-top: 1px solid var(--line-soft);
+}
+.bw-content { min-width: 0; container: browser-workspace / inline-size; }
+.bw-source {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--fill-2);
+  margin-bottom: 14px;
+}
+.bw-source summary { cursor: pointer; margin-bottom: 10px; color: var(--ink); font-weight: 600; }
+.bw-source small { color: var(--ink-2); overflow-wrap: anywhere; }
+.bw-top, .bw-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.bw-top .el-input { flex: 1 1 260px; min-width: min(240px, 100%); max-width: 100%; }
+.bw-top .el-select { flex: 0 1 320px; min-width: min(220px, 100%); max-width: 100%; }
+.bw-top .bw-source-type { flex: 0 1 145px; min-width: min(145px, 100%); }
+.bw-top .bw-source-subpath { flex: 1 1 180px; min-width: min(140px, 100%); max-width: 220px; }
+.bw-top .bw-source-branch { flex: 1 1 140px; min-width: min(120px, 100%); max-width: 180px; }
+.bw-top :deep(.el-button + .el-button), .bw-bar :deep(.el-button + .el-button) { margin-left: 0; }
+.bw-write-check { height: auto; max-width: 100%; align-items: flex-start; white-space: normal; }
+.bw-write-check :deep(.el-checkbox__label) { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; min-width: 0; }
+.bw-write-check :deep(.el-checkbox__input) { flex-shrink: 0; margin-top: 2px; }
+.bw-note { color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.bw-bar { margin-top: 12px; }
+.bw-bar span { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }
+.bw-bar :deep(.el-tag) { max-width: 100%; height: auto; white-space: normal; }
+.bw-bar :deep(.el-tag__content) { overflow-wrap: anywhere; }
+.bw-grid { display: grid; grid-template-columns: minmax(0,2.3fr) minmax(270px,1fr); gap: 14px; align-items: start; }
+.bw-screen { min-width: 0; border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px; }
+.bw-screen img { display: block; width: 100%; height: auto; cursor: crosshair; }
+.bw-screen img.disabled { opacity: .65; pointer-events: none; }
+.bw-side { min-width: 0; max-height: min(680px, calc(var(--app-vh, 100vh) - 180px)); overflow: auto; padding: 10px; overflow-wrap: anywhere; }
+.bw-controls { max-height: 340px; overflow: auto; }
+.bw-row { display: flex; gap: 5px; align-items: center; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.bw-row > span { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+.bw-row .el-input { max-width: 108px; }
+.bw-event { font-size: 12px; margin: 6px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.bw-vision { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bw-coverage { border: 1px solid var(--line); padding: 8px; border-radius: var(--r-sm); margin-top: 10px; }
+.bw-coverage summary { cursor: pointer; font-weight: 600; }
+@container browser-workspace (max-width: 740px) {
+  .bw-grid { grid-template-columns: minmax(0,1fr); }
+  .bw-side { max-height: none; }
+}
 </style>
