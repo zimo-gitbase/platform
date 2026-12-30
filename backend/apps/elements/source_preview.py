@@ -5,7 +5,9 @@ scripts never run on the backend host; an explicitly enabled Docker build is the
 only automatic build path. Full-stack targets require a separate runtime recipe.
 """
 from __future__ import annotations
-import base64, hashlib, json, os, pathlib, shutil, subprocess, tempfile
+import base64, hashlib, json, os, pathlib, secrets, shutil, subprocess, sys, tempfile, threading
+from urllib.parse import urlsplit
+from django.core.cache import cache
 import requests
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -23,10 +25,72 @@ def local_allowed(path):
     roots=[pathlib.Path(x).expanduser().resolve() for x in os.environ.get("PLATFORM_PREVIEW_ROOTS","").split(os.pathsep) if x]
     return any(path.is_relative_to(root) for root in roots)
 
-def _source(project,data):
+_PICKER_LOCK=threading.Lock()
+_DIRECTORY_GRANT_PREFIX="source-preview-directory:"
+_DIRECTORY_GRANT_TTL=1800
+
+def _local_picker_request(request):
+    if os.environ.get("PLATFORM_LOCAL_DIRECTORY_PICKER")!="1":
+        return False
+    # The production service must never open a desktop dialog. Vite proxies
+    # local browser POSTs to 127.0.0.1, preserving the browser's Origin.
+    try:
+        origin=urlsplit(request.headers.get("Origin",""))
+        return (request.META.get("REMOTE_ADDR") in ("127.0.0.1","::1")
+            and origin.scheme in ("http","https")
+            and origin.hostname in ("localhost","127.0.0.1","::1")
+            and request.headers.get("Sec-Fetch-Site","same-origin")=="same-origin")
+    except ValueError:
+        return False
+
+def _choose_directory():
+    if sys.platform=="darwin":
+        # Native macOS folder picker; no interpolated user input or shell.
+        command=["/usr/bin/osascript","-e",
+            'POSIX path of (choose folder with prompt "选择被测产品的项目文件夹")']
+    elif sys.platform.startswith("linux") and shutil.which("zenity") and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        command=["zenity","--file-selection","--directory","--title=选择被测产品的项目文件夹"]
+    else:
+        raise ValueError("当前服务端无法打开本机文件夹选择器；请在本机桌面启动 Platform，或使用已授权的服务端目录")
+    try:
+        result=subprocess.run(command,capture_output=True,text=True,timeout=180)
+    except subprocess.TimeoutExpired:
+        raise ValueError("选择文件夹超时，请重新点击选择")
+    except OSError:
+        raise ValueError("无法打开系统文件夹选择器，请确认 Platform 在本机桌面会话运行")
+    if result.returncode!=0:
+        if (sys.platform=="darwin" and "-128" in result.stderr) or (sys.platform.startswith("linux") and result.returncode==1):
+            return None
+        raise ValueError("系统文件夹选择器无法使用，请确认桌面会话可用")
+    # Strip only the command's terminating newline, not spaces in filenames.
+    selected=result.stdout.rstrip("\r\n")
+    if not selected:
+        return None
+    root,err=validate_local_path(selected)
+    if err or root is None:
+        raise ValueError("选择的文件夹不可访问，请重新选择")
+    return root
+
+def _picked_root(project_id,operator_id,data):
+    token=data.get("directory_grant")
+    if not isinstance(token,str) or len(token)!=43 or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for c in token):
+        return None
+    entry=cache.get(_DIRECTORY_GRANT_PREFIX+token)
+    if not isinstance(entry,dict) or entry.get("project")!=project_id or entry.get("operator")!=operator_id:
+        return None
+    return pathlib.Path(entry["path"])
+
+def _authorized_root(path,selected):
+    return local_allowed(path) or (selected is not None and path.is_relative_to(selected))
+
+def _source(project,data,operator_id):
+    selected=_picked_root(project.pk,operator_id,data)
     if data.get("source_id"):
         source=ProjectCodeSource.objects.filter(project=project,pk=data["source_id"],enabled=True).first()
         if not source:raise ValueError("仓库源不存在或未启用")
+        if selected is None:
+            prior=cache.get(f"source-preview-picked:{project.pk}:{operator_id}:{source.pk}")
+            if isinstance(prior,str):selected=pathlib.Path(prior)
     else:
         typ=data.get("source_type")
         address=str(data.get("source_address") or "").strip()
@@ -35,7 +99,10 @@ def _source(project,data):
         if typ=="local":
             root,err=validate_local_path(address,sub)
             if err:raise ValueError(err)
-            if not local_allowed(root):raise ValueError("本地项目不在 PLATFORM_PREVIEW_ROOTS 所授权的目录内")
+            base,err=validate_local_path(address)
+            if err:raise ValueError(err)
+            if not local_allowed(root) and (selected is None or base!=selected or not root.is_relative_to(selected)):
+                raise ValueError("请点击本地目录输入框重新选择项目文件夹，或使用已授权的服务端目录")
             source,_=ProjectCodeSource.objects.get_or_create(project=project,source_type="local",
                 local_path=address,subpath=sub,role="frontend",defaults={"name":"浏览器预览源码"})
         elif typ=="github":
@@ -48,9 +115,18 @@ def _source(project,data):
         else:raise ValueError("选择本地目录或 GitHub 仓库")
     if source.source_type=="local":
         root,err=validate_local_path(source.local_path,source.subpath)
-        if err or not local_allowed(root):raise ValueError("本地项目目录未授权或不可访问")
+        base,base_err=validate_local_path(source.local_path)
+        if err or base_err or (not local_allowed(root) and (selected is None or base!=selected or not root.is_relative_to(selected))):
+            raise ValueError("本地项目目录未授权或不可访问，请重新选择文件夹")
     root,meta=materialize_source(source)
     if root is None:raise ValueError("源码无法读取: "+str(meta.get("error",""))[:180])
+    if source.source_type=="local":
+        if not _authorized_root(root,selected):
+            raise ValueError("本地目录已发生变化，请重新选择文件夹")
+        # The same project/operator can reattach or reopen the selected source
+        # through Master/CLI; never grant other projects or other directories.
+        if selected is not None and root.is_relative_to(selected):
+            cache.set(f"source-preview-picked:{project.pk}:{operator_id}:{source.pk}",str(selected),timeout=_DIRECTORY_GRANT_TTL)
     return root,source,meta
 
 def _static(root):
@@ -129,7 +205,7 @@ def source_preview_command(project_id,operator_id,command="open",runtime_id="",p
         if command=="list":result,status=_request("/runtime-previews/list",{"owner":owner})
         elif command=="close" and len(runtime_id)==36 and all(c in "0123456789abcdef-" for c in runtime_id):result,status=_request(f"/runtime-previews/{runtime_id}/close",{"owner":owner})
         elif command=="open":
-            root,source,meta=_source(project,payload)
+            root,source,meta=_source(project,payload,user.pk)
             with tempfile.TemporaryDirectory(prefix="platform-source-preview-") as temp:
                 static=_static(root)
                 mode="existing_static"
@@ -148,5 +224,25 @@ def source_preview_command(project_id,operator_id,command="open",runtime_id="",p
 @csrf_exempt
 def source_preview_view(request,project_id,command="open",runtime_id=""):
     if request.method!="POST":return JsonResponse({"ok":False,"error":"仅支持POST"},status=405)
-    result,status=source_preview_command(project_id,current_operator(request).pk,command,runtime_id,parse_body(request))
+    operator=current_operator(request)
+    if command=="pick-directory":
+        project=Project.objects.filter(pk=project_id).first()
+        if not project or not can_write_project(operator,project):
+            return JsonResponse({"ok":False,"error":"无项目操作权限"},status=403)
+        if not _local_picker_request(request):
+            return JsonResponse({"ok":False,"error":"只能在本机桌面运行的 Platform 中选择文件夹；远程部署请使用授权的服务端路径"},status=403)
+        if not _PICKER_LOCK.acquire(blocking=False):
+            return JsonResponse({"ok":False,"error":"已有文件夹选择窗口，请先完成或取消选择"},status=409)
+        try:
+            root=_choose_directory()
+            if root is None:
+                return JsonResponse({"ok":True,"cancelled":True})
+            token=secrets.token_urlsafe(32)
+            cache.set(_DIRECTORY_GRANT_PREFIX+token,{"project":project_id,"operator":operator.pk,"path":str(root)},timeout=_DIRECTORY_GRANT_TTL)
+            return JsonResponse({"ok":True,"path":str(root),"directory_grant":token})
+        except ValueError as exc:
+            return JsonResponse({"ok":False,"error":str(exc)},status=400)
+        finally:
+            _PICKER_LOCK.release()
+    result,status=source_preview_command(project_id,operator.pk,command,runtime_id,parse_body(request))
     return JsonResponse(result,status=status)

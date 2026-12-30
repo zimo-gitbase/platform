@@ -28,3 +28,72 @@ class SourcePreviewTest(SimpleTestCase):
                 with self.assertRaisesRegex(ValueError,"授权"):_build(root,d,False)
                 with self.assertRaisesRegex(ValueError,"Docker"):_build(root,d,True)
                 run.assert_not_called()
+
+import json
+import subprocess
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase, Client, override_settings
+from apps.projects.models import Project, ProjectMember
+from apps.elements.source_preview import _choose_directory, source_preview_command
+
+class NativeDirectoryPickerTest(SimpleTestCase):
+    def test_native_macos_selection_and_cancel(self):
+        with TemporaryDirectory(prefix="project with spaces ") as folder:
+            with patch("apps.elements.source_preview.sys.platform","darwin"),patch("apps.elements.source_preview.subprocess.run") as run:
+                run.return_value=subprocess.CompletedProcess([],0,folder+"/\n","")
+                self.assertEqual(_choose_directory(),Path(folder).resolve())
+                args,kwargs=run.call_args
+                self.assertEqual(args[0][:2],["/usr/bin/osascript","-e"])
+                self.assertIn("choose folder",args[0][2])
+                self.assertNotIn(folder,args[0][2])
+                self.assertNotIn("shell",kwargs)
+                run.return_value=subprocess.CompletedProcess([],1,"","User canceled. (-128)")
+                self.assertIsNone(_choose_directory())
+
+@override_settings(PLATFORM_AUTH_REQUIRED=False)
+class SourcePickerAuthorizationTest(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.owner=get_user_model().objects.create_user("picker-owner")
+        self.other=get_user_model().objects.create_user("picker-other")
+        self.project=Project.objects.create(name="Picker project",key="PICKER",owner=self.owner)
+        self.project2=Project.objects.create(name="Other project",key="PICKER2",owner=self.owner)
+        ProjectMember.objects.create(project=self.project,user=self.other,role="tester")
+        self.client=Client()
+        self.client.force_login(self.owner)
+        self.url=f"/api/projects/{self.project.pk}/source-previews/pick-directory"
+
+    def test_picker_is_local_and_user_selection_scopes_launch(self):
+        with TemporaryDirectory() as first,TemporaryDirectory() as second:
+            selected=Path(first).resolve();other=Path(second).resolve()
+            for root in (selected,other):(root/"index.html").write_text("<h1>preview</h1>")
+            payload={"source_type":"local","source_address":str(selected)}
+            with patch.dict("os.environ",{"PLATFORM_LOCAL_DIRECTORY_PICKER":"1","PLATFORM_PREVIEW_ROOTS":""}),patch("apps.elements.source_preview._choose_directory",return_value=selected) as picker,patch("apps.elements.source_preview._request",return_value=({"ok":True,"runtime_id":"preview"},200)) as runner:
+                self.assertEqual(self.client.post(self.url,HTTP_ORIGIN="https://evil.example").status_code,403)
+                self.assertEqual(self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173",REMOTE_ADDR="192.0.2.1").status_code,403)
+                self.assertEqual(self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173",HTTP_SEC_FETCH_SITE="cross-site").status_code,403)
+                picker.assert_not_called()
+                result=self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173",HTTP_SEC_FETCH_SITE="same-origin")
+                self.assertEqual(result.status_code,200,result.content)
+                self.assertEqual(result.json()["path"],str(selected))
+                grant=result.json()["directory_grant"]
+                self.assertEqual(source_preview_command(self.project.pk,self.owner.pk,payload=payload)[1],400)
+                runner.assert_not_called()
+                for pid,uid,path in ((self.project2.pk,self.owner.pk,selected),(self.project.pk,self.other.pk,selected),(self.project.pk,self.owner.pk,other)):
+                    self.assertEqual(source_preview_command(pid,uid,payload={**payload,"source_address":str(path),"directory_grant":grant})[1],400)
+                runner.assert_not_called()
+                accepted,status=source_preview_command(self.project.pk,self.owner.pk,payload={**payload,"directory_grant":grant})
+                self.assertEqual(status,200,accepted)
+                self.assertEqual(source_preview_command(self.project.pk,self.owner.pk,payload={"source_id":accepted["source_id"]})[1],200)
+                self.assertEqual(source_preview_command(self.project.pk,self.other.pk,payload={"source_id":accepted["source_id"]})[1],400)
+                cache.clear()
+                self.assertEqual(source_preview_command(self.project.pk,self.owner.pk,payload={**payload,"directory_grant":grant})[1],400)
+
+    def test_cancel_and_remote_deployment(self):
+        with patch.dict("os.environ",{"PLATFORM_LOCAL_DIRECTORY_PICKER":"0"}),patch("apps.elements.source_preview._choose_directory") as picker:
+            self.assertEqual(self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173").status_code,403)
+            picker.assert_not_called()
+        with patch.dict("os.environ",{"PLATFORM_LOCAL_DIRECTORY_PICKER":"1"}),patch("apps.elements.source_preview._choose_directory",return_value=None):
+            result=self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173")
+            self.assertEqual(result.json(),{"ok":True,"cancelled":True})

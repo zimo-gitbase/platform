@@ -55,4 +55,4 @@ if [ "$PORT" != "8000" ]; then
 fi
 echo "后端启动： http://127.0.0.1:$PORT （另开终端在 frontend/ 执行 npm install && npm run dev 打开 http://127.0.0.1:5173）"
 echo "提示：前端若已经开着，重启一次 npm run dev，它会按 .backend-port 把 /api 代理指向 $PORT"
-DB_ENGINE=sqlite "$VENV_PY" manage.py runserver 127.0.0.1:$PORT
+PLATFORM_LOCAL_DIRECTORY_PICKER="${PLATFORM_LOCAL_DIRECTORY_PICKER:-1}" DB_ENGINE=sqlite "$VENV_PY" manage.py runserver 127.0.0.1:$PORT

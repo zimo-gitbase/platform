@@ -178,6 +178,7 @@ urlpatterns = [
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/screenshot", element_views.page_screenshot),
     path("api/projects/<int:project_id>/requirement-discovery/<str:command>", discovery_view),
     path("api/projects/<int:project_id>/source-previews", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),
+    path("api/projects/<int:project_id>/source-previews/pick-directory", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view, {"command":"pick-directory"}),
     path("api/projects/<int:project_id>/source-previews/list", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view, {"command":"list"}),
     path("api/projects/<int:project_id>/source-previews/<str:runtime_id>/<str:command>", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),
     path("api/projects/<int:project_id>/product-modules", __import__("apps.projects.module_catalog", fromlist=["module_catalog_view"]).module_catalog_view),

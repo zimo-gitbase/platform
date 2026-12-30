@@ -46,7 +46,16 @@ export default defineConfig({
     {
       name: 'dynamic-backend-port',
       configureServer(server) {
-        server.middlewares.use((req, _res, next) => {
+        server.middlewares.use((req, res, next) => {
+          // This route opens a native dialog on the backend's desktop. The
+          // dev server listens on LAN too, so check the original socket before
+          // the proxy rewrites it to loopback.
+          if (/^\/api\/projects\/\d+\/source-previews\/pick-directory(?:\?|$)/.test(req.url||'') &&
+              !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'')) {
+            res.writeHead(403, {'Content-Type':'application/json; charset=utf-8'})
+            res.end(JSON.stringify({error:'请选择在本机 localhost 打开 Platform 后使用文件夹选择器'}))
+            return
+          }
           if (req.url?.startsWith('/api')) {
             const latestTarget = `http://127.0.0.1:${backendPort()}`
             if (apiProxyOptions.target !== latestTarget) {

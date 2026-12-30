@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import mimetypes
 import os
 import pathlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -35,9 +36,19 @@ def port():
         sock.bind(("127.0.0.1",0));return sock.getsockname()[1]
 def serve(db,p):
     setup(pathlib.Path(db))
+    # Only this isolated test server substitutes the OS dialog result. The
+    # real HTTP permission, scoped grant and Runner preview path still run.
+    os.environ["PLATFORM_LOCAL_DIRECTORY_PICKER"]="1"
+    picker_count=0
+    def fixture_picker():
+        nonlocal picker_count
+        picker_count+=1
+        return None if picker_count in (1,3) else (pathlib.Path(db).parent/"picked project").resolve()
     from django.core.wsgi import get_wsgi_application
     from django.core.management import call_command
     app=get_wsgi_application()
+    from apps.elements import source_preview
+    source_preview._choose_directory=fixture_picker
     call_command("migrate",interactive=False,verbosity=0)
     def dispatch(env,start):
         route=env["PATH_INFO"]
@@ -112,6 +123,8 @@ def main():
     assert (DIST/"index.html").exists()
     with TemporaryDirectory(prefix="browser-workflow-") as td:
         temp=pathlib.Path(td);db=temp/"test.sqlite";setup(db)
+        picked=temp/"picked project";picked.mkdir()
+        shutil.copytree(DIST,picked/"dist")
         assert os.environ.get("PW_CHROMIUM_PATH"),"set PW_CHROMIUM_PATH"
         pp,rp=port(),port();base=f"http://127.0.0.1:{pp}";runner=f"http://127.0.0.1:{rp}"
         os.environ["EXECUTOR_TS_URL"]=runner;os.environ["EXECUTOR_TS_TOKEN"]="isolated-acceptance"
@@ -151,9 +164,9 @@ def main():
                 dialog = assert_browser_dialog(page, expect)
                 expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).to_be_visible()
                 page.unroute(offline)
-                # The two independent entry points must not allow empty or
-                # whitespace-only submissions, including the Enter shortcut.
-                source = dialog.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first
+                # Native picker is substituted at the OS boundary only.
+                # The browser must go through the actual API and scoped grant.
+                picker = dialog.get_by_test_id("source-preview-address")
                 url = dialog.locator("[data-testid=browser-url] input,input[data-testid=browser-url]").first
                 launch = dialog.get_by_test_id("source-preview-launch")
                 open_browser = dialog.get_by_test_id("browser-open")
@@ -164,45 +177,57 @@ def main():
                 page.on("request", record_submit)
                 expect(launch).to_be_disabled()
                 expect(open_browser).to_be_disabled()
-                source.fill("  ")
+                expect(dialog.get_by_role("button",name="刷新会话")).to_be_enabled()
+                dialog.get_by_role("button",name="刷新会话").click()
+                expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).not_to_be_visible()
                 url.fill("   ")
-                expect(launch).to_be_disabled()
                 expect(open_browser).to_be_disabled()
                 url.press("Enter")
-                source.fill(str(ROOT / "frontend"))
+                # First chooser cancel leaves the source empty and disabled.
+                with page.expect_response("**/source-previews/pick-directory") as cancelled:
+                    picker.click()
+                assert cancelled.value.json()["cancelled"]
+                expect(launch).to_be_disabled()
+                with page.expect_response("**/source-previews/pick-directory") as chosen:
+                    picker.click()
+                assert chosen.value.json()["path"]==str(picked.resolve())
+                expect(picker).to_contain_text("picked project")
                 expect(launch).to_be_enabled()
                 expect(open_browser).to_be_disabled()
-                source.clear()
-                expect(launch).to_be_disabled()
+                # Cancel a second selection without discarding the valid one.
+                with page.expect_response("**/source-previews/pick-directory") as cancelled:
+                    picker.click()
+                assert cancelled.value.json()["cancelled"]
+                expect(picker).to_contain_text("picked project")
+                expect(launch).to_be_enabled()
                 url.fill("not-a-url")
                 expect(open_browser).to_be_disabled()
                 expect(dialog.get_by_test_id("browser-url-hint")).to_contain_text("有效")
                 url.press("Enter")
                 url.fill(entry)
                 expect(open_browser).to_be_enabled()
-                expect(launch).to_be_disabled()
                 url.clear()
                 expect(open_browser).to_be_disabled()
-                # Source selector/popup must also appear above the modal.
+                # GitHub and local source input are independent.
                 dialog.locator(".bw-source-type").click()
                 page.get_by_role("option",name="GitHub 仓库").click()
+                source=dialog.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first
                 expect(dialog.get_by_placeholder("分支（可选）")).to_be_visible()
                 expect(launch).to_be_disabled()
-                source.fill("github.com/owner/repo")
-                expect(launch).to_be_disabled()
+                for invalid in ("   ","github.com/owner/repo"):
+                    source.fill(invalid)
+                    expect(launch).to_be_disabled()
                 source.fill("https://github.com/owner/repo")
                 expect(launch).to_be_enabled()
                 source.clear()
                 expect(launch).to_be_disabled()
                 dialog.locator(".bw-source-type").click()
                 page.get_by_role("option",name="本地目录").click()
-                expect(launch).to_be_disabled()
-                expect(dialog.get_by_role("button",name="刷新会话")).to_be_enabled()
-                dialog.get_by_role("button",name="刷新会话").click()
-                expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).not_to_be_visible()
+                expect(picker).to_contain_text("picked project")
+                expect(launch).to_be_enabled()
                 assert not submitted, submitted
                 page.remove_listener("request",record_submit)
-                print("PASS required input state, independent entry points, whitespace, invalid URL, clearing, mode switch and refresh", flush=True)
+                print("PASS folder picker API, cancellation, selected path, independent GitHub field and invalid URL", flush=True)
                 dialog.locator(".el-dialog__headerbtn").click()
                 expect(dialog).not_to_be_visible()
                 # Verify light theme and a compact window with high app zoom.
@@ -302,7 +327,11 @@ def main():
                 assert not master("browser_list",{})["sessions"]
                 # Launch the actual built Platform frontend from its repository directory.
                 # Static preview does not pretend that it has the backend from the prior check.
-                page.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first.fill(str(ROOT/"frontend"))
+                # Pick a directory intentionally outside PLATFORM_PREVIEW_ROOTS.
+                with page.expect_response("**/source-previews/pick-directory") as chosen:
+                    page.get_by_test_id("source-preview-address").click()
+                assert chosen.value.json()["path"]==str(picked.resolve())
+                expect(page.get_by_test_id("source-preview-launch")).to_be_enabled()
                 page.get_by_test_id("source-preview-launch").click()
                 expect(screen).to_be_visible(timeout=45000)
                 sid2=page.get_by_test_id("browser-session-id").inner_text().strip()
@@ -316,13 +345,15 @@ def main():
                 page.get_by_test_id("browser-close").click()
                 expect(screen).not_to_be_visible(timeout=20000)
                 page.get_by_text("停止源码预览",exact=True).click()
-                second=master("source_preview_open",{"source_id":preview["source_snapshot"]["source_id"]})
+                # This acceptance helper runs Master in a separate Python
+                # process; verify the legacy explicitly allowed source path.
+                second=master("source_preview_open",{"source_type":"local","source_address":str(ROOT/"frontend")})
                 launched=master("browser_open",{"url":second["url"],"runtime_id":second["runtime_id"]})["state"]
                 assert launched["source_snapshot"]["runtime_id"]==second["runtime_id"]
                 assert "全自动智能测试平台" in launched["title"]
                 master("browser_close",{"session_id":launched["session_id"]})
                 master("source_preview_close",{"runtime_id":second["runtime_id"]})
-                print(json.dumps({"source_preview":"actual prebuilt Platform frontend","master_source_to_browser":True,"source_id":preview["source_snapshot"]["source_id"],"runtime_id":preview["source_snapshot"]["runtime_id"],"full_stack":False,"docker_build_verified":False},ensure_ascii=False),flush=True)
+                print(json.dumps({"source_preview":"actual picked prebuilt Platform frontend outside configured roots","native_dialog_stubbed":True,"master_source_to_browser":True,"source_id":preview["source_snapshot"]["source_id"],"runtime_id":preview["source_snapshot"]["runtime_id"],"full_stack":False,"docker_build_verified":False},ensure_ascii=False),flush=True)
             print(json.dumps({"ok":True,"real_target":"Platform test management","shared_session":True,
                 "master_clicked_testcases":True,"cli_same_revision":True,"UI_clicked_defects":True,
                 "page_errors":errors,"vision_called":False},ensure_ascii=False))
