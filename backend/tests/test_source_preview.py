@@ -97,3 +97,29 @@ class SourcePickerAuthorizationTest(TestCase):
         with patch.dict("os.environ",{"PLATFORM_LOCAL_DIRECTORY_PICKER":"1"}),patch("apps.elements.source_preview._choose_directory",return_value=None):
             result=self.client.post(self.url,HTTP_ORIGIN="http://localhost:5173")
             self.assertEqual(result.json(),{"ok":True,"cancelled":True})
+
+@override_settings(PLATFORM_AUTH_REQUIRED=False)
+class LocalRuntimeAuthorizationTest(TestCase):
+    def test_local_run_requires_native_selection_and_explicit_confirmation(self):
+        cache.clear()
+        owner=get_user_model().objects.create_user("runner-owner")
+        project=Project.objects.create(name="Runner project",key="RUNNERLOCAL",owner=owner)
+        client=Client();client.force_login(owner)
+        base=f"/api/projects/{project.pk}/source-previews"
+        with TemporaryDirectory() as folder:
+            root=Path(folder).resolve()
+            (root/"package.json").write_text('{"scripts":{"dev":"vite"}}')
+            params={"source_type":"local","source_address":str(root),"launch_mode":"local_runtime","allow_local_run":True}
+            with patch.dict("os.environ",{"PLATFORM_LOCAL_DIRECTORY_PICKER":"1","PLATFORM_PREVIEW_ROOTS":str(root)}),patch("apps.elements.source_preview._choose_directory",return_value=root),patch("apps.elements.source_preview._request",return_value=({"ok":True,"runtime_id":"runtime","status":"starting"},202)) as runner:
+                self.assertEqual(client.post(base,data=json.dumps(params),content_type="application/json",HTTP_ORIGIN="http://localhost:5173").status_code,403)
+                chosen=client.post(base+"/pick-directory",HTTP_ORIGIN="http://localhost:5173").json()
+                params["directory_grant"]=chosen["directory_grant"]
+                self.assertEqual(client.post(base,data=json.dumps(params),content_type="application/json",HTTP_ORIGIN="https://not-local.example").status_code,403)
+                self.assertEqual(client.post(base,data=json.dumps({**params,"allow_local_run":False}),content_type="application/json",HTTP_ORIGIN="http://localhost:5173").status_code,403)
+                runner.assert_not_called()
+                launched=client.post(base,data=json.dumps(params),content_type="application/json",HTTP_ORIGIN="http://localhost:5173")
+                self.assertEqual(launched.status_code,202,launched.content)
+                endpoint,data=runner.call_args.args
+                self.assertEqual(endpoint,"/runtime-previews/local")
+                self.assertEqual(data["root"],str(root))
+                self.assertTrue(data["confirm"])

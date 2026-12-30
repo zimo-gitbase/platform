@@ -13,6 +13,7 @@ import { spawn, spawnSync, ChildProcess } from 'child_process';
 import { MATRIX_DEVICES, PAD_PRESETS, PLATFORM_DEVICE, deviceForPlatform, renderProject } from './devices';
 import { handleBrowserSession } from './browser_sessions';
 import { handleRuntimePreview } from './runtime_preview';
+import { shutdownLocal } from './local_runtime';
 import { getPinnedPlaywrightVersion, getPlaywrightChromiumUseOptions } from './browser';
 
 const RUNNER_ROOT = path.resolve(__dirname, '..');
@@ -772,6 +773,7 @@ server.listen(PORT, () => {
 });
 
 function shutdownRunner(signal: NodeJS.Signals): void {
+  shutdownLocal();
   for (const job of jobs.values()) {
     if (job.proc?.pid) {
       try {

@@ -74,7 +74,7 @@ def browser_command(project_id, operator_id, command, *, session_id="", payload=
         if payload.get("runtime_id"):
             from apps.elements.source_preview import source_preview_command
             listing, status=source_preview_command(project_id,operator_id,"list")
-            matching=next((p for p in listing.get("previews",[]) if p.get("runtime_id")==payload["runtime_id"] and p.get("url")==url),None)
+            matching=next((p for p in listing.get("previews",[]) if p.get("runtime_id")==payload["runtime_id"] and p.get("url")==url and p.get("status","ready")=="ready"),None)
             if status!=200 or not matching:return _err("预览会话不属于此项目或已关闭",403)
             data["source_snapshot"]={k:matching.get(k) for k in ("runtime_id","source_id","commit")}
         path = "/browser-sessions"

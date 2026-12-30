@@ -4,7 +4,7 @@
     :close-on-click-modal="false" destroy-on-close data-testid="browser-workspace-dialog">
     <div class="bw-content">
     <details class="bw-source" open>
-      <summary>从源码启动前端预览</summary>
+      <summary>从源码启动被测项目</summary>
       <div class="bw-top">
         <el-select v-model="sourceType" class="bw-source-type" :disabled="sourceFormBusy"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
         <el-button v-if="sourceType==='local'&&!manualSource" class="bw-folder-input" data-testid="source-preview-address"
@@ -14,15 +14,21 @@
         <el-input v-else v-model="sourceAddress" :placeholder="sourceType==='local'?'服务端已授权的源码目录（必填）':'GitHub 仓库 URL（必填）'" :disabled="sourceFormBusy" data-testid="source-preview-address"/>
         <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" :disabled="sourceFormBusy" class="bw-source-subpath"/>
         <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" :disabled="sourceFormBusy" class="bw-source-branch"/>
-        <el-checkbox v-model="allowBuild" :disabled="sourceFormBusy">授权隔离 Docker 构建</el-checkbox>
-        <el-button :loading="sourceBusy" :disabled="sourceFormBusy||!!sourceInputError" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
-        <el-button v-if="runtimeId" :disabled="sourceFormBusy" @click="stopSource">停止源码预览</el-button>
+        <el-select v-if="sourceType==='local'&&!manualSource" v-model="localLaunchMode" class="bw-source-type" :disabled="sourceFormBusy" data-testid="source-launch-mode">
+          <el-option value="local_runtime" label="本机真实运行"/><el-option value="static" label="静态预览"/>
+        </el-select>
+        <el-checkbox v-if="!isLocalRuntimeMode" v-model="allowBuild" :disabled="sourceFormBusy">授权隔离 Docker 构建</el-checkbox>
+        <el-button :loading="sourceBusy" :disabled="sourceFormBusy||!!sourceInputError||!!runtimeId" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
+        <el-button v-if="runtimeId" :disabled="sourceStopping||busy" :loading="sourceStopping" @click="stopSource" data-testid="source-preview-stop">{{runtimeStage?'停止被测项目':'停止源码预览'}}</el-button>
+        <el-button v-if="runtimeStage==='ready'&&runtimeUrl&&!state" :disabled="sourceFormBusy" @click="reopenRuntime">接入运行中的项目</el-button>
       </div>
       <p v-if="sourceType==='local'&&pickerFallback" class="bw-form-hint">
         <el-button link :disabled="sourceFormBusy" @click="toggleManualSource">{{manualSource?'改用本机文件夹选择器':'改用已授权的服务端路径'}}</el-button>
       </p>
       <p v-if="sourceInputError" class="bw-form-hint" data-testid="source-preview-hint">{{sourceInputError}}</p>
-      <small>静态项目可直接运行；未构建 npm 项目需要服务端启用隔离 Docker 构建。需要独立后端的全栈项目仍需完整运行环境。绝不在平台宿主机运行未授权构建脚本。</small>
+      <p v-if="runtimeStage" class="bw-form-hint" data-testid="source-runtime-status">{{runtimeAdapter||'本机运行'}} · {{runtimeStages[runtimeStage]||runtimeStage}}<span v-if="runtimeStage==='ready'&&runtimeUrl"> · {{runtimeUrl}}</span></p>
+      <small v-if="isLocalRuntimeMode">选择目录后自动识别 Wrangler Pages 或 Vite，直接复用本机 Node/npm 和已有项目依赖，仅缺失时补装；无需 Docker 或复制项目。</small>
+      <small v-else>静态项目可直接运行；未构建 npm 项目需要服务端启用隔离 Docker 构建。静态预览不等同完整后端运行。</small>
     </details>
     <div class="bw-top">
       <el-input v-model="url" placeholder="输入已经启动的被测产品 URL（必填）" :disabled="sourceFormBusy" data-testid="browser-url" @keyup.enter="open()" />
@@ -171,7 +177,11 @@ const sourceType=ref<'local'|'github'>('local'),sourceSubpath=ref(''),sourceBran
 // clearing a field immediately updates the button, including keyboard use.
 const localAddress=ref(''),githubAddress=ref(''),directoryGrant=ref(''),sourcePickBusy=ref(false)
 const manualSource=ref(false),pickerFallback=ref(false)
-const sourceFormBusy=computed(()=>busy.value||sourceBusy.value||sourcePickBusy.value)
+const localLaunchMode=ref<'local_runtime'|'static'>('local_runtime'),sourceStopping=ref(false)
+const runtimeStage=ref(''),runtimeAdapter=ref(''),runtimeStages:Record<string,string>={checking:'检查本机环境',installing:'正在安装缺失依赖',starting:'正在启动并检查 HTTP 就绪',ready:'真实服务已就绪',error:'启动失败',stopping:'正在停止进程'}
+let runtimeEpoch=0
+const isLocalRuntimeMode=computed(()=>sourceType.value==='local'&&!manualSource.value&&localLaunchMode.value==='local_runtime')
+const sourceFormBusy=computed(()=>busy.value||sourceBusy.value||sourcePickBusy.value||sourceStopping.value)
 const sourceAddress=computed({
   get:()=>sourceType.value==='local'?localAddress.value:githubAddress.value,
   set:v=>{if(sourceType.value==='local'){localAddress.value=v;directoryGrant.value=''}else githubAddress.value=v},
@@ -230,16 +240,71 @@ async function open(fromSource=false){
 async function launchSource(){
   if(sourceFormBusy.value||sourceInputError.value)return
   sourceBusy.value=true;error.value=''
+  const project=props.projectId,local=isLocalRuntimeMode.value,n=++runtimeEpoch
+  const current=()=>n===runtimeEpoch&&project===props.projectId
   try{
-    const r=await api.sourcePreview(props.projectId,'',{source_type:sourceType.value,source_address:sourceAddress.value.trim(),subpath:sourceSubpath.value,branch:sourceBranch.value,allow_build:allowBuild.value,directory_grant:sourceType.value==='local'?directoryGrant.value:undefined})
-    runtimeId.value=r.runtime_id;runtimeUrl.value=r.url;url.value=r.url;allowBuild.value=false;allowWrites.value=false
+    if(local){
+      if(!directoryGrant.value)throw new Error('请重新选择本机项目文件夹')
+      try{await ElMessageBox.confirm('允许 Platform 使用你电脑上的 Node/npm 为所选项目安装缺失依赖并运行 npm dev？项目脚本会在本机执行，请确认该项目可信。','运行本机被测项目',{type:'warning',confirmButtonText:'启动项目',cancelButtonText:'取消'})}catch{return}
+    }
+    if(!current())return
+    const r=await api.sourcePreview(project,'',{source_type:sourceType.value,source_address:sourceAddress.value.trim(),subpath:sourceSubpath.value,branch:sourceBranch.value,allow_build:!local&&allowBuild.value,directory_grant:sourceType.value==='local'?directoryGrant.value:undefined,launch_mode:local?'local_runtime':'static',allow_local_run:local})
+    if(!current())return
+    runtimeId.value=r.runtime_id;runtimeUrl.value=r.url||'';allowBuild.value=false;allowWrites.value=false
+    runtimeStage.value=local?r.status:''
+    runtimeAdapter.value=r.adapter||''
+    if(local){
+      const deadline=Date.now()+9*60_000
+      while(current()&&runtimeStage.value!=='ready'){
+        if(runtimeStage.value==='error')throw new Error(r.error||'被测项目启动失败，请停止后重试')
+        if(Date.now()>deadline)throw new Error('等待本机项目超时，可停止后重新启动')
+        await new Promise(resolve=>setTimeout(resolve,900))
+        if(!current())return
+        const next=await api.sourcePreview(project,'/'+runtimeId.value+'/status')
+        if(!current())return
+        runtimeStage.value=next.status;runtimeUrl.value=next.url||'';runtimeAdapter.value=next.adapter||''
+        if(next.status==='error')throw new Error(next.error||'被测项目启动失败，请停止后重试')
+      }
+    }
+    if(!current())return
+    url.value=runtimeUrl.value
     await open(true)
-  }catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
+  }catch(e:any){if(current())error.value=e.message}finally{sourceBusy.value=false}
+}
+async function reopenRuntime(){
+  if(!runtimeUrl.value||sourceFormBusy.value)return
+  url.value=runtimeUrl.value;allowWrites.value=false;await open()
+}
+async function restoreRuntime(){
+  if(runtimeId.value||sourceBusy.value)return
+  const project=props.projectId,n=runtimeEpoch
+  try{
+    const r=await api.sourcePreview(project,'/list')
+    if(project!==props.projectId||n!==runtimeEpoch||runtimeId.value)return
+    const matches=(r.previews||[]).filter((x:any)=>x.mode==='local_runtime')
+    if(matches.length===1){const item=matches[0];runtimeId.value=item.runtime_id;runtimeUrl.value=item.url||'';runtimeStage.value=item.status;runtimeAdapter.value=item.adapter||''}
+  }catch{}
+}
+async function refreshRuntimeStatus(){
+  if(!runtimeId.value||!runtimeStage.value||sourceBusy.value||sourceStopping.value)return
+  const id=runtimeId.value,project=props.projectId,n=runtimeEpoch
+  try{
+    const r=await api.sourcePreview(project,'/'+id+'/status')
+    if(n!==runtimeEpoch||project!==props.projectId||id!==runtimeId.value)return
+    runtimeStage.value=r.status;runtimeUrl.value=r.url||'';runtimeAdapter.value=r.adapter||''
+    if(r.status==='error'&&r.error)error.value=r.error
+  }catch{}
 }
 async function stopSource(){
-  if(!runtimeId.value||busy.value||sourceBusy.value)return;sourceBusy.value=true
-  try{await api.sourcePreview(props.projectId,'/'+runtimeId.value+'/close');runtimeId.value='';runtimeUrl.value=''}
-  catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
+  if(!runtimeId.value||busy.value||sourceStopping.value)return
+  const project=props.projectId,id=runtimeId.value
+  sourceStopping.value=true;++runtimeEpoch
+  try{
+    await api.sourcePreview(project,'/'+id+'/close')
+    if(project===props.projectId&&runtimeId.value===id){runtimeId.value='';runtimeUrl.value='';runtimeStage.value='';runtimeAdapter.value='';url.value=''}
+    // Close only the browser session associated with this stopped runtime.
+    if(state.value?.source_snapshot?.runtime_id===id&&selected.value&&project===props.projectId)await close()
+  }catch(e:any){if(project===props.projectId)error.value=e.message}finally{sourceStopping.value=false}
 }
 async function action(name:string,extra:any={}){if(!state.value||busy.value)return;const id=selected.value,rev=state.value.revision,n=epoch
   busy.value=true;error.value='';vision.value='';discoveryNote.value=''
@@ -315,10 +380,10 @@ async function close(){if(!selected.value||busy.value)return;busy.value=true
   try{await api.browserSession(props.projectId,'/'+selected.value+'/close');selected.value='';state.value=null;vision.value='';clearValues();await list()}catch(e:any){error.value=e.message}finally{busy.value=false}}
 function stop(){stopExplore.value=true;if(timer!==undefined)window.clearInterval(timer);timer=undefined;epoch++}
 watch(visible, async(v)=>{stop();if(!v)return;await list();if(!visible.value)return
-  if(selected.value)await attach();timer=window.setInterval(async()=>{if(!visible.value||busy.value||!selected.value)return
+  if(selected.value)await attach();await restoreRuntime();timer=window.setInterval(async()=>{if(!visible.value)return;await refreshRuntimeStatus();if(busy.value||!selected.value)return
     const id=selected.value,n=epoch;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch&&!busy.value)setState(r.state)}catch{}},2500)
 })
-watch(()=>props.projectId,()=>{stop();selected.value='';state.value=null;runtimeId.value='';runtimeUrl.value='';localAddress.value='';directoryGrant.value='';githubAddress.value='';sourceSubpath.value='';sourceBranch.value='';manualSource.value=false;pickerFallback.value=false;clearValues()})
+watch(()=>props.projectId,()=>{stop();runtimeEpoch++;selected.value='';state.value=null;runtimeId.value='';runtimeUrl.value='';runtimeStage.value='';runtimeAdapter.value='';localLaunchMode.value='local_runtime';localAddress.value='';directoryGrant.value='';githubAddress.value='';sourceSubpath.value='';sourceBranch.value='';manualSource.value=false;pickerFallback.value=false;clearValues()})
 onBeforeUnmount(stop)
 </script>
 <style scoped>

@@ -3,6 +3,7 @@
  */
 import * as http from 'http';
 import * as crypto from 'crypto';
+import {authorizedLocal,startLocal,localList,localStatus,isLocalRuntime,closeLocal} from './local_runtime';
 type Preview={id:string;owner:string;server:http.Server;url:string;last:number;source_id:number|null;commit:string};
 const previews=new Map<string,Preview>();
 const MAX=16*1024*1024;
@@ -13,17 +14,31 @@ const timer=setInterval(()=>{for(const p of previews.values())if(Date.now()-p.la
 function send(res:http.ServerResponse,status:number,body:unknown){res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(body));}
 export async function handleRuntimePreview(req:http.IncomingMessage,res:http.ServerResponse,parts:string[],tokenConfigured:boolean){
   try{
+    if(req.headers.origin){send(res,403,{ok:false,error:'server-to-server request required'});return}
     if(!tokenConfigured&&!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress||'')){send(res,401,{ok:false,error:'configure runner token'});return}
     if(req.method!=='POST'){send(res,405,{ok:false,error:'POST required'});return}
     let size=0;const chunks:Buffer[]=[];
     for await(const v of req){const b=Buffer.from(v);size+=b.length;if(size>24*1024*1024){send(res,413,{ok:false,error:'preview package too large'});return}chunks.push(b)}
     const data=JSON.parse(Buffer.concat(chunks).toString()||'{}');
     if(typeof data.owner!=='string'||! /^[a-zA-Z0-9:_-]{1,90}$/.test(data.owner)){send(res,400,{ok:false,error:'owner required'});return}
+    if(parts.length===2&&parts[1]==='local'){
+      if(!authorizedLocal(req)){send(res,403,{ok:false,error:'本机运行服务尚未授权或未启动；请重新运行 start-runner.sh'});return}
+      try{send(res,202,{ok:true,...startLocal(data)})}catch(e:any){send(res,400,{ok:false,error:e instanceof Error?e.message:'本机运行启动失败'})}return;
+    }
+    if(parts.length===3&&parts[2]==='status'){
+      const status=localStatus(parts[1],data.owner);
+      if(!status){send(res,404,{ok:false,error:'本机运行会话不存在'});return}
+      send(res,200,{ok:true,...status});return;
+    }
     if(parts.length===3&&parts[2]==='close'){
+      if(isLocalRuntime(parts[1])){
+        try{if(!await closeLocal(parts[1],data.owner)){send(res,404,{ok:false,error:'preview not found'});return}send(res,200,{ok:true})}
+        catch(e:any){send(res,409,{ok:false,error:e instanceof Error?e.message:'停止进程失败'})}return;
+      }
       const p=previews.get(parts[1]);if(!p||p.owner!==data.owner){send(res,404,{ok:false,error:'preview not found'});return}
       close(p);send(res,200,{ok:true});return;
     }
-    if(parts.length===2&&parts[1]==='list'){send(res,200,{ok:true,previews:[...previews.values()].filter(p=>p.owner===data.owner).map(p=>({runtime_id:p.id,url:p.url,source_id:p.source_id,commit:p.commit}))});return}
+    if(parts.length===2&&parts[1]==='list'){send(res,200,{ok:true,previews:[...[...previews.values()].filter(p=>p.owner===data.owner).map(p=>({runtime_id:p.id,url:p.url,source_id:p.source_id,commit:p.commit})),...localList(data.owner)]});return}
     if(parts.length!==1||!Array.isArray(data.files)||!data.files.length||data.files.length>1500){send(res,400,{ok:false,error:'invalid preview files'});return}
     if(previews.size>=4){send(res,429,{ok:false,error:'preview capacity reached'});return}
     const files=new Map<string,Buffer>();let bytes=0;

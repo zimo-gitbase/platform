@@ -188,10 +188,33 @@ def _files(root):
     if not any(f["path"]=="index.html" for f in files):raise ValueError("没有可用 index.html")
     return files
 
+def _local_runner_key():
+    override=os.environ.get("PLATFORM_RUNNER_LOCAL_KEY","")
+    if override:return override
+    checkout=pathlib.Path(__file__).resolve().parents[3]
+    name=hashlib.sha256(str(checkout).encode()).hexdigest()[:24]+".key"
+    keypath=pathlib.Path.home()/".cache"/"platform-runtime"/name
+    try:
+        info=keypath.lstat()
+        if keypath.is_symlink() or not keypath.is_file() or info.st_mode&0o077 or info.st_uid!=os.getuid():
+            return ""
+        return keypath.read_text().strip()
+    except OSError:return ""
+
 def _request(path,data):
     token=os.environ.get("EXECUTOR_TS_TOKEN","")
+    headers={"Authorization":"Bearer "+token} if token else {}
+    if path=="/runtime-previews/local":
+        try:
+            if urlsplit(_runner_base()).hostname not in ("localhost","127.0.0.1","::1"):
+                return {"ok":False,"error":"本机运行要求 Runner 与 Platform 在同一台电脑"},403
+        except ValueError:return {"ok":False,"error":"Runner 地址无效"},400
+        key=_local_runner_key()
+        if len(key)!=64 or any(c not in "0123456789abcdef" for c in key):
+            return {"ok":False,"error":"本机运行服务未初始化，请重新运行 sh start-runner.sh"},400
+        headers["X-Platform-Local-Key"]=key
     try:
-        r=requests.post(_runner_base()+path,json=data,headers={"Authorization":"Bearer "+token} if token else {},timeout=(5,45),allow_redirects=False)
+        r=requests.post(_runner_base()+path,json=data,headers=headers,timeout=(5,45),allow_redirects=False)
         return r.json(),r.status_code
     except (requests.RequestException,ValueError):return {"ok":False,"error":"Runner 预览服务不可用"},502
 
@@ -203,9 +226,30 @@ def source_preview_command(project_id,operator_id,command="open",runtime_id="",p
     payload=payload if isinstance(payload,dict) else {};owner=f"p{project_id}:u{user.pk}"
     try:
         if command=="list":result,status=_request("/runtime-previews/list",{"owner":owner})
-        elif command=="close" and len(runtime_id)==36 and all(c in "0123456789abcdef-" for c in runtime_id):result,status=_request(f"/runtime-previews/{runtime_id}/close",{"owner":owner})
+        elif command in ("close","status") and len(runtime_id)==36 and all(c in "0123456789abcdef-" for c in runtime_id):
+            result,status=_request(f"/runtime-previews/{runtime_id}/{command}",{"owner":owner})
         elif command=="open":
+            local_run=payload.get("launch_mode")=="local_runtime"
+            if local_run:
+                if (payload.get("allow_local_run") is not True or payload.get("source_type")!="local" or
+                    payload.get("source_id") or _picked_root(project_id,user.pk,payload) is None):
+                    return {"ok":False,"error":"请在本机选择项目文件夹并确认授权运行项目代码"},403
             root,source,meta=_source(project,payload,user.pk)
+            if local_run:
+                selected=_picked_root(project_id,user.pk,payload)
+                if selected is None or not root.is_relative_to(selected):
+                    return {"ok":False,"error":"本机项目目录选择已失效，请重新选择"},403
+                # Detect the actual npm frontend subdir when the root is not an npm project.
+                target=root
+                if not (target/"package.json").is_file() and (root/"frontend"/"package.json").is_file():
+                    target=(root/"frontend").resolve()
+                if not target.is_relative_to(selected):
+                    return {"ok":False,"error":"前端目录超出已选项目范围"},403
+                result,status=_request("/runtime-previews/local",{"owner":owner,"root":str(target),"confirm":True,
+                    "source_id":source.pk,"commit":meta.get("commit_sha") or ""})
+                if result.get("ok"):
+                    result.update(launch_mode="local_runtime",note="正在使用本机 Node/npm 运行被测项目；就绪仅代表服务已响应，不代表业务验收通过。")
+                return result,status
             with tempfile.TemporaryDirectory(prefix="platform-source-preview-") as temp:
                 static=_static(root)
                 mode="existing_static"
@@ -244,5 +288,8 @@ def source_preview_view(request,project_id,command="open",runtime_id=""):
             return JsonResponse({"ok":False,"error":str(exc)},status=400)
         finally:
             _PICKER_LOCK.release()
-    result,status=source_preview_command(project_id,operator.pk,command,runtime_id,parse_body(request))
+    payload=parse_body(request)
+    if command=="open" and payload.get("launch_mode")=="local_runtime" and not _local_picker_request(request):
+        return JsonResponse({"ok":False,"error":"本机运行必须从本机 Platform 界面确认"},status=403)
+    result,status=source_preview_command(project_id,operator.pk,command,runtime_id,payload)
     return JsonResponse(result,status=status)

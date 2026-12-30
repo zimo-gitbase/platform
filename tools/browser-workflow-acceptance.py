@@ -125,9 +125,12 @@ def main():
         temp=pathlib.Path(td);db=temp/"test.sqlite";setup(db)
         picked=temp/"picked project";picked.mkdir()
         shutil.copytree(DIST,picked/"dist")
+        (picked/"package.json").write_text(json.dumps({"name":"platform-managed-runtime-fixture","private":True,"scripts":{"dev":"vite"},"devDependencies":{"vite":"*"}}))
+        (picked/"index.html").write_text("<title>Managed local runtime</title><h1>Managed local runtime</h1>")
+        (picked/"node_modules").symlink_to(ROOT/"frontend"/"node_modules",target_is_directory=True)
         assert os.environ.get("PW_CHROMIUM_PATH"),"set PW_CHROMIUM_PATH"
         pp,rp=port(),port();base=f"http://127.0.0.1:{pp}";runner=f"http://127.0.0.1:{rp}"
-        os.environ["EXECUTOR_TS_URL"]=runner;os.environ["EXECUTOR_TS_TOKEN"]="isolated-acceptance"
+        os.environ["EXECUTOR_TS_URL"]=runner;os.environ["EXECUTOR_TS_TOKEN"]="isolated-acceptance";os.environ["PLATFORM_RUNNER_LOCAL_KEY"]="a"*64
         env={**os.environ,"PORT":str(rp),"RUNNER_TOKEN":"isolated-acceptance"}
         # Existing provider config is not loaded by the acceptance run. No visual API calls.
         procs=[]
@@ -209,7 +212,7 @@ def main():
                 url.clear()
                 expect(open_browser).to_be_disabled()
                 # GitHub and local source input are independent.
-                dialog.locator(".bw-source-type").click()
+                dialog.locator(".bw-source-type").first.click()
                 page.get_by_role("option",name="GitHub 仓库").click()
                 source=dialog.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first
                 expect(dialog.get_by_placeholder("分支（可选）")).to_be_visible()
@@ -221,7 +224,7 @@ def main():
                 expect(launch).to_be_enabled()
                 source.clear()
                 expect(launch).to_be_disabled()
-                dialog.locator(".bw-source-type").click()
+                dialog.locator(".bw-source-type").first.click()
                 page.get_by_role("option",name="本地目录").click()
                 expect(picker).to_contain_text("picked project")
                 expect(launch).to_be_enabled()
@@ -332,6 +335,8 @@ def main():
                     page.get_by_test_id("source-preview-address").click()
                 assert chosen.value.json()["path"]==str(picked.resolve())
                 expect(page.get_by_test_id("source-preview-launch")).to_be_enabled()
+                page.get_by_test_id("source-launch-mode").click()
+                page.get_by_role("option",name="静态预览",exact=True).click()
                 page.get_by_test_id("source-preview-launch").click()
                 expect(screen).to_be_visible(timeout=45000)
                 sid2=page.get_by_test_id("browser-session-id").inner_text().strip()
@@ -344,7 +349,7 @@ def main():
 
                 page.get_by_test_id("browser-close").click()
                 expect(screen).not_to_be_visible(timeout=20000)
-                page.get_by_text("停止源码预览",exact=True).click()
+                page.get_by_test_id("source-preview-stop").click()
                 # This acceptance helper runs Master in a separate Python
                 # process; verify the legacy explicitly allowed source path.
                 second=master("source_preview_open",{"source_type":"local","source_address":str(ROOT/"frontend")})
@@ -354,6 +359,33 @@ def main():
                 master("browser_close",{"session_id":launched["session_id"]})
                 master("source_preview_close",{"runtime_id":second["runtime_id"]})
                 print(json.dumps({"source_preview":"actual picked prebuilt Platform frontend outside configured roots","native_dialog_stubbed":True,"master_source_to_browser":True,"source_id":preview["source_snapshot"]["source_id"],"runtime_id":preview["source_snapshot"]["runtime_id"],"full_stack":False,"docker_build_verified":False},ensure_ascii=False),flush=True)
+                # True startup from the selected source with the actual Vite
+                # dev command, not the static dist served by Runner.
+                page.get_by_test_id("source-launch-mode").click()
+                page.get_by_role("option",name="本机真实运行").click()
+                page.get_by_test_id("source-preview-launch").click()
+                expect(page.get_by_text("运行本机被测项目",exact=True)).to_be_visible()
+                page.get_by_role("button",name="启动项目",exact=True).click()
+                expect(page.get_by_test_id("source-runtime-status")).to_contain_text("真实服务已就绪",timeout=55000)
+                expect(screen).to_be_visible(timeout=45000)
+                real_sid=page.get_by_test_id("browser-session-id").inner_text().strip()
+                real_state=master("browser_latest",{"session_id":real_sid})["state"]
+                assert real_state["title"]=="Managed local runtime",real_state
+                real_url=real_state["url"]
+                assert real_state["source_snapshot"]["source_id"] and real_state["source_snapshot"]["runtime_id"]
+                assert "Managed local runtime" in requests.get(real_url,timeout=5).text
+                # Scoped stop must terminate the actual server, not simply hide the entry.
+                page.get_by_test_id("source-preview-stop").click()
+                expect(screen).not_to_be_visible(timeout=20000)
+                expect(page.get_by_test_id("source-preview-stop")).not_to_be_visible(timeout=20000)
+                assert not any(x["runtime_id"]==real_state["source_snapshot"]["runtime_id"] for x in master("source_preview_list",{})["previews"])
+                try:
+                    requests.get(real_url,timeout=2)
+                except requests.ConnectionError:pass
+                else:raise AssertionError("stopped dev server still responds")
+                assert (picked/"node_modules").is_symlink() and (picked/"node_modules").resolve()==(ROOT/"frontend"/"node_modules").resolve()
+                assert not (picked/"package-lock.json").exists(), "existing dependency environment was modified"
+                print(json.dumps({"real_local_runtime":"Vite npm dev","ready_http":True,"chromium_title":real_state["title"],"source_snapshot":True,"stopped_port":True,"existing_dependencies_reused":True},ensure_ascii=False),flush=True)
             print(json.dumps({"ok":True,"real_target":"Platform test management","shared_session":True,
                 "master_clicked_testcases":True,"cli_same_revision":True,"UI_clicked_defects":True,
                 "page_errors":errors,"vision_called":False},ensure_ascii=False))
