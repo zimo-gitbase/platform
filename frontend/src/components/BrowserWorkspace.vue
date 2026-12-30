@@ -6,25 +6,27 @@
     <details class="bw-source" open>
       <summary>从源码启动前端预览</summary>
       <div class="bw-top">
-        <el-select v-model="sourceType" class="bw-source-type"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
-        <el-input v-model="sourceAddress" placeholder="源码目录（服务端可访问）或 GitHub URL" data-testid="source-preview-address"/>
-        <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" class="bw-source-subpath"/>
-        <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" class="bw-source-branch"/>
-        <el-checkbox v-model="allowBuild">授权隔离 Docker 构建</el-checkbox>
-        <el-button :loading="sourceBusy" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
-        <el-button v-if="runtimeId" :disabled="sourceBusy" @click="stopSource">停止源码预览</el-button>
+        <el-select v-model="sourceType" class="bw-source-type" :disabled="busy||sourceBusy"><el-option value="local" label="本地目录"/><el-option value="github" label="GitHub 仓库"/></el-select>
+        <el-input v-model="sourceAddress" :placeholder="sourceType==='local'?'源码目录（服务端可访问，必填）':'GitHub 仓库 URL（必填）'" :disabled="busy||sourceBusy" data-testid="source-preview-address"/>
+        <el-input v-model="sourceSubpath" placeholder="前端子目录（可选）" :disabled="busy||sourceBusy" class="bw-source-subpath"/>
+        <el-input v-if="sourceType==='github'" v-model="sourceBranch" placeholder="分支（可选）" :disabled="busy||sourceBusy" class="bw-source-branch"/>
+        <el-checkbox v-model="allowBuild" :disabled="busy||sourceBusy">授权隔离 Docker 构建</el-checkbox>
+        <el-button :loading="sourceBusy" :disabled="busy||sourceBusy||!!sourceInputError" type="primary" data-testid="source-preview-launch" @click="launchSource">启动并打开</el-button>
+        <el-button v-if="runtimeId" :disabled="busy||sourceBusy" @click="stopSource">停止源码预览</el-button>
       </div>
+      <p v-if="sourceInputError" class="bw-form-hint" data-testid="source-preview-hint">{{sourceInputError}}</p>
       <small>静态项目可直接运行；未构建 npm 项目需要服务端启用隔离 Docker 构建。需要独立后端的全栈项目仍需完整运行环境。绝不在平台宿主机运行未授权构建脚本。</small>
     </details>
     <div class="bw-top">
-      <el-input v-model="url" placeholder="输入已经启动的被测产品 URL" data-testid="browser-url" @keyup.enter="open" />
-      <el-button type="primary" :loading="busy" data-testid="browser-open" @click="open">打开浏览器</el-button>
-      <el-select v-model="selected" placeholder="接入 Master / CLI 的会话" clearable data-testid="browser-session-select" @change="attach">
+      <el-input v-model="url" placeholder="输入已经启动的被测产品 URL（必填）" :disabled="busy||sourceBusy" data-testid="browser-url" @keyup.enter="open()" />
+      <el-button type="primary" :loading="busy" :disabled="busy||sourceBusy||!!urlInputError" data-testid="browser-open" @click="open()">打开浏览器</el-button>
+      <el-select v-model="selected" placeholder="接入 Master / CLI 的会话" :disabled="busy||sourceBusy||(!sessions.length&&!selected)" clearable data-testid="browser-session-select" @change="attach">
         <el-option v-for="item in sessions" :key="item.session_id" :value="item.session_id" :label="(item.title || item.url)+' · '+item.session_id.slice(0,8)" />
       </el-select>
-      <el-button :disabled="busy" @click="list">刷新会话</el-button>
+      <el-button :disabled="busy||sourceBusy" @click="refreshSessions">刷新会话</el-button>
     </div>
-    <el-checkbox v-model="allowWrites" class="bw-write-check">仅在已授权的隔离测试环境中允许写请求（默认只读）。</el-checkbox>
+    <p v-if="urlInputError" class="bw-form-hint" data-testid="browser-url-hint">{{urlInputError}}；已有会话可直接从右侧选择。</p>
+    <el-checkbox v-model="allowWrites" :disabled="busy||sourceBusy" class="bw-write-check">仅在已授权的隔离测试环境中允许写请求（默认只读）。</el-checkbox>
     <p class="bw-note">此面板显示 Runner 中同一持久 Chromium 的实际截图。Master、CLI 与面板按会话 ID 共用浏览器；收起面板不会关闭会话。只读模式拦截写请求，不将点击或 HTTP 状态当成业务验收通过。</p>
     <el-alert v-if="error" :title="error" type="warning" :closable="false" />
     <template v-if="state">
@@ -158,28 +160,55 @@ const coverageReason:Record<string,string>={safe_candidate:'有导航依据',not
 const discoveryStatus:Record<string,string>={observed:'已观察一次实际交互（非全站覆盖）',revisited:'已沿已观察路径回访页面',revisit_mismatch:'回访结果与原观察不一致，需复核',render_unsettled:'页面尚未稳定，请等待并重新截图。',budget_reached:'本会话达到探索预算，未证实完整覆盖。',coverage_budget_reached:'覆盖账本达到预算或扫描上限，需进一步复核。',panel_requires_review:'面板无可安全探索的导航组，需人工或视觉确认。',observed_frontier_exhausted:'已无可自动到达的待探索入口；检查账本中的未探索与待复核项目。',no_safe_candidate_on_current_page:'当前页无未探索的安全链接；仍需检查其他页面和交互。',action_failed:'实际动作失败，需复核。'}
 
 const sourceType=ref<'local'|'github'>('local'),sourceAddress=ref(''),sourceSubpath=ref(''),sourceBranch=ref(''),allowBuild=ref(false),sourceBusy=ref(false),runtimeId=ref(''),runtimeUrl=ref('')
+// Required inputs are computed from their trimmed values so deleting or
+// clearing a field immediately updates the button, including keyboard use.
+const sourceInputError=computed(()=>{
+  const address=sourceAddress.value.trim()
+  if(!address)return sourceType.value==='local'?'请填写服务端可访问的源码目录。':'请填写 GitHub 仓库地址。'
+  if(sourceType.value==='github'){
+    if(/^git@github\.com:[^/\s]+\/[^/\s]+$/.test(address))return ''
+    try{
+      const parsed=new URL(address)
+      if(parsed.protocol==='https:'&&parsed.hostname&&parsed.pathname.split('/').filter(Boolean).length>=2)return ''
+    }catch{}
+    return '请输入有效的 HTTPS 仓库地址，例如 https://github.com/owner/repo。'
+  }
+  return ''
+})
+const urlInputError=computed(()=>{
+  const address=url.value.trim()
+  if(!address)return '请填写已启动的被测产品 URL'
+  try{
+    const parsed=new URL(address)
+    if(/^https?:\/\//i.test(address)&&parsed.hostname&&!parsed.username&&!parsed.password&&!/\s/.test(address))return ''
+  }catch{}
+  return '请输入有效的 HTTP 或 HTTPS 运行地址'
+})
 const validImage=computed(()=>typeof state.value?.screenshot==='string'&&state.value.screenshot.startsWith('data:image/jpeg;base64,'))
 let timer:number|undefined, epoch=0
 const clearValues=()=>{for(const k of Object.keys(values))delete values[k]}
 function setState(s:any){ if(!s||s.session_id!==selected.value)return; if(state.value?.revision!==s.revision){clearValues();modulePreview.value=null;}state.value=s; }
 async function list(){try{const r=await api.browserSession(props.projectId,'/list');sessions.value=r.sessions||[]}catch(e:any){error.value=e.message}}
+async function refreshSessions(){error.value='';await list()}
 async function attach(){const id=selected.value;const n=++epoch;state.value=null;coveragePage.value='';vision.value='';clearValues();if(!id)return;try{const r=await api.browserSession(props.projectId,'/'+id+'/latest');if(n===epoch)setState(r.state)}catch(e:any){if(n===epoch)error.value=e.message}}
-async function open(){if(busy.value||!url.value.trim())return
-  if(allowWrites.value){try{await ElMessageBox.confirm('确认这是允许写入和恢复测试数据的隔离环境？','授权写请求',{type:'warning'})}catch{return}}
+async function open(fromSource=false){
+  if(busy.value||(!fromSource&&sourceBusy.value)||urlInputError.value)return
   busy.value=true;error.value='';const n=++epoch
-  try{const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value,runtime_id:url.value.trim()===runtimeUrl.value?runtimeId.value:undefined});if(n!==epoch)return;selected.value=r.state.session_id;coveragePage.value='';setState(r.state);vision.value='';allowWrites.value=false;await list()}
+  try{
+    if(allowWrites.value){try{await ElMessageBox.confirm('确认这是允许写入和恢复测试数据的隔离环境？','授权写请求',{type:'warning'})}catch{return}}
+    const r=await api.browserSession(props.projectId,'',{url:url.value.trim(),allow_writes:allowWrites.value,runtime_id:url.value.trim()===runtimeUrl.value?runtimeId.value:undefined});if(n!==epoch)return;selected.value=r.state.session_id;coveragePage.value='';setState(r.state);vision.value='';allowWrites.value=false;await list()}
   catch(e:any){error.value=e.message}finally{busy.value=false}}
 async function launchSource(){
-  if(sourceBusy.value||!sourceAddress.value.trim())return
+  if(busy.value||sourceBusy.value||sourceInputError.value)return
   sourceBusy.value=true;error.value=''
   try{
     const r=await api.sourcePreview(props.projectId,'',{source_type:sourceType.value,source_address:sourceAddress.value.trim(),subpath:sourceSubpath.value,branch:sourceBranch.value,allow_build:allowBuild.value})
     runtimeId.value=r.runtime_id;runtimeUrl.value=r.url;url.value=r.url;allowBuild.value=false;allowWrites.value=false
-    await open()
+    await open(true)
   }catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
 }
 async function stopSource(){
-  if(!runtimeId.value||sourceBusy.value)return;sourceBusy.value=true
+  if(!runtimeId.value||busy.value||sourceBusy.value)return;sourceBusy.value=true
   try{await api.sourcePreview(props.projectId,'/'+runtimeId.value+'/close');runtimeId.value='';runtimeUrl.value=''}
   catch(e:any){error.value=e.message}finally{sourceBusy.value=false}
 }
@@ -306,6 +335,7 @@ onBeforeUnmount(stop)
 .bw-write-check { height: auto; max-width: 100%; align-items: flex-start; white-space: normal; }
 .bw-write-check :deep(.el-checkbox__label) { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; min-width: 0; }
 .bw-write-check :deep(.el-checkbox__input) { flex-shrink: 0; margin-top: 2px; }
+.bw-form-hint { margin: -4px 0 10px; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .bw-note { color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
 .bw-bar { margin-top: 12px; }
 .bw-bar span { font-size: 12px; overflow-wrap: anywhere; min-width: 0; }

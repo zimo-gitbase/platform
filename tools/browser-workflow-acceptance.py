@@ -151,12 +151,58 @@ def main():
                 dialog = assert_browser_dialog(page, expect)
                 expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).to_be_visible()
                 page.unroute(offline)
+                # The two independent entry points must not allow empty or
+                # whitespace-only submissions, including the Enter shortcut.
+                source = dialog.locator("[data-testid=source-preview-address] input,input[data-testid=source-preview-address]").first
+                url = dialog.locator("[data-testid=browser-url] input,input[data-testid=browser-url]").first
+                launch = dialog.get_by_test_id("source-preview-launch")
+                open_browser = dialog.get_by_test_id("browser-open")
+                submitted = []
+                def record_submit(request):
+                    if request.method == "POST" and request.url.rstrip("/").endswith(("/browser-sessions", "/source-previews")):
+                        submitted.append(request.url)
+                page.on("request", record_submit)
+                expect(launch).to_be_disabled()
+                expect(open_browser).to_be_disabled()
+                source.fill("  ")
+                url.fill("   ")
+                expect(launch).to_be_disabled()
+                expect(open_browser).to_be_disabled()
+                url.press("Enter")
+                source.fill(str(ROOT / "frontend"))
+                expect(launch).to_be_enabled()
+                expect(open_browser).to_be_disabled()
+                source.clear()
+                expect(launch).to_be_disabled()
+                url.fill("not-a-url")
+                expect(open_browser).to_be_disabled()
+                expect(dialog.get_by_test_id("browser-url-hint")).to_contain_text("有效")
+                url.press("Enter")
+                url.fill(entry)
+                expect(open_browser).to_be_enabled()
+                expect(launch).to_be_disabled()
+                url.clear()
+                expect(open_browser).to_be_disabled()
                 # Source selector/popup must also appear above the modal.
                 dialog.locator(".bw-source-type").click()
                 page.get_by_role("option",name="GitHub 仓库").click()
                 expect(dialog.get_by_placeholder("分支（可选）")).to_be_visible()
+                expect(launch).to_be_disabled()
+                source.fill("github.com/owner/repo")
+                expect(launch).to_be_disabled()
+                source.fill("https://github.com/owner/repo")
+                expect(launch).to_be_enabled()
+                source.clear()
+                expect(launch).to_be_disabled()
                 dialog.locator(".bw-source-type").click()
                 page.get_by_role("option",name="本地目录").click()
+                expect(launch).to_be_disabled()
+                expect(dialog.get_by_role("button",name="刷新会话")).to_be_enabled()
+                dialog.get_by_role("button",name="刷新会话").click()
+                expect(dialog.get_by_text("Runner 不可用或响应超时",exact=True)).not_to_be_visible()
+                assert not submitted, submitted
+                page.remove_listener("request",record_submit)
+                print("PASS required input state, independent entry points, whitespace, invalid URL, clearing, mode switch and refresh", flush=True)
                 dialog.locator(".el-dialog__headerbtn").click()
                 expect(dialog).not_to_be_visible()
                 # Verify light theme and a compact window with high app zoom.
