@@ -1,5 +1,7 @@
 import json
 from django.http import JsonResponse, StreamingHttpResponse
+from apps.core.api import current_operator, can_write_project
+from apps.projects.models import Project
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
@@ -24,7 +26,14 @@ def create_session_view(request):
         body = json.loads(request.body.decode("utf-8") or "{}")
     except Exception:
         body = {}
-    project_id = int(body.get("project_id") or 1)
+    try:
+        project_id = int(body.get("project_id") or 1)
+    except (TypeError, ValueError):
+        return JsonResponse({"ok":False,"error":"无效项目"},status=400)
+    project=Project.objects.filter(pk=project_id).first()
+    operator=current_operator(request)
+    if not project or not can_write_project(operator,project):
+        return JsonResponse({"ok":False,"error":"无项目操作权限"},status=403)
     goal = str(body.get("goal") or "你好，我想测试一个项目")
     auth_mode = str(body.get("auth_mode") or "step")
     chat_mode = bool(body.get("chat_mode", True))
@@ -35,14 +44,26 @@ def create_session_view(request):
         auth_mode=auth_mode,
         chat_mode=chat_mode,
         current_route=current_route,
+        operator_id=operator.pk,
     )
     ticket = issue_stream_ticket(sess.session_id)
     return JsonResponse({"ok": True, "session_id": sess.session_id, "stream_ticket": ticket})
 
 
+def _session_allowed(request, session_id):
+    sess=get_session(session_id)
+    if not sess:
+        return False
+    user=current_operator(request)
+    project=Project.objects.filter(pk=sess.project_id).first()
+    return bool(project and sess.operator_id == user.pk and can_write_project(user,project))
+
+
 @csrf_exempt
 @require_http_methods(["POST"])
 def post_message_view(request, session_id: str):
+    if not _session_allowed(request,session_id):
+        return JsonResponse({"ok":False,"error":"无会话操作权限"},status=403)
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
     except Exception:
@@ -57,6 +78,9 @@ def post_message_view(request, session_id: str):
 
 @require_http_methods(["GET"])
 def stream_session_view(request, session_id: str):
+    sess=get_session(session_id)
+    if not sess or not Project.objects.filter(pk=sess.project_id).exists():
+        return JsonResponse({"ok":False,"error":"项目已删除或会话不存在"},status=404)
     ticket = str(request.GET.get("ticket") or "").strip()
     is_authed = bool(getattr(getattr(request, "user", None), "is_authenticated", False))
     if ticket:
@@ -64,6 +88,8 @@ def stream_session_view(request, session_id: str):
             return JsonResponse({"ok": False, "error": "SSE ticket 无效或已过期"}, status=403)
     elif not is_authed:
         return JsonResponse({"ok": False, "error": "缺少 SSE ticket 或登录态"}, status=401)
+    elif not _session_allowed(request,session_id):
+        return JsonResponse({"ok":False,"error":"无会话操作权限"}, status=403)
     try:
         since = int(request.GET.get("since") or 0)
     except Exception:
@@ -80,6 +106,8 @@ def stream_session_view(request, session_id: str):
 @csrf_exempt
 @require_http_methods(["POST"])
 def authorize_session_view(request, session_id: str):
+    if not _session_allowed(request,session_id):
+        return JsonResponse({"ok":False,"error":"无会话操作权限"},status=403)
     try:
         body = json.loads(request.body.decode("utf-8") or "{}")
     except Exception:
@@ -91,7 +119,9 @@ def authorize_session_view(request, session_id: str):
 
 @csrf_exempt
 @require_http_methods(["POST"])
-def cancel_session_view(_request, session_id: str):
+def cancel_session_view(request, session_id: str):
+    if not _session_allowed(request,session_id):
+        return JsonResponse({"ok":False,"error":"无会话操作权限"},status=403)
     ok = cancel_session(session_id)
     return JsonResponse({"ok": ok}, status=200 if ok else 404)
 

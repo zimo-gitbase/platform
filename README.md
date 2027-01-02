@@ -346,6 +346,17 @@ cd /Users/mac/项目/platform/frontend && npm run dev
 sh start-scheduler.sh
 ```
 
+已有本地虚拟环境升级到新分支后，也要安装新增依赖并运行迁移（不要删除 SQLite 数据库）。推荐重新执行 `sh start-dev.sh`；手动启动时，在 backend 目录执行：
+
+```bash
+.venv/bin/python -m pip install -r requirements.txt
+DB_ENGINE=sqlite .venv/bin/python manage.py migrate --noinput
+```
+
+如果缺少 `tree_sitter_javascript`、`tree_sitter_typescript` 等源码分析依赖，普通项目与测试管理仍可启动；源码证据分析会返回可操作的依赖错误，而不是伪造分析结果。安装后重启后端即可恢复。
+
+**软删除测试项目**：工作台 → 全部项目 → 对应行「删除」。项目所有者或系统超级管理员先预览隐藏范围；若有运行任务，点击「终止任务」，在独立确认框选择「同意终止」，平台执行受支持任务的终止及浏览器/预览关闭，重新检查。Fuzz 新执行器必须确认子进程退出；旧无执行器的残留运行记录可直接取消。其他协作式工作在安全检查点退出，不能自动停止的任务会明确阻止删除；Runner 不可达时不会伪造终止确认。然后用户另行输入项目标识确认软删除。项目及所属需求、用例、缺陷、版本、关联、执行数据和调度从正常查询中移除，原始记录、审计及项目标识仍保留于数据库；允许使用原项目标识创建全新项目。不删除源码、仓库或被测数据库。
+
 启动后的使用流程（2026-11-20 补，只列与环境准备 / 断言 / 探索式 / 效果基准相关的最小步骤；`<id>` 换成实际项目 id）：
 
 1. **环境准备**：打开 `/environment/<id>` → 选择执行机 OS（自动/Windows/macOS/Linux，只是指导视角，不改实际执行机）→ Appium 地址填 `http://<host>:4723` 点「测连通」→ 按提示装完点「重新检测」。命令行等价：`curl "http://127.0.0.1:8000/api/projects/<id>/environment-check?os=windows&appium_url=http://127.0.0.1:4723"`。缺环境时执行请求 409，先修环境再跑，不会出假结果。
@@ -353,7 +364,7 @@ sh start-scheduler.sh
 3. **探索式测试**：同页「探索式测试（真实请求）」选接口/策略 → 预览场景 → 执行；目标必须在项目白名单内，5xx/超时自动建单。
 4. **效果基准**：跑过一批执行后打开 `/effectiveness/<id>` 看历史缺陷代理召回（按来源分组，口径写在页面上——是代理指标，不是故障注入的真实召回）。
 
-TS 新后端（迁移第三步已完成；与 Django 并行运行，前端改指与数据迁移都可按下面的步骤随时执行、随时回滚）：
+历史 TS 新后端说明（仅适用于仍包含 `api/` 与 `start-api.sh` 的旧开发分支；today 使用 Django，默认不会连接旧后端）：
 
 ```bash
 # 前置：需要一个 PostgreSQL（Docker Desktop 起来后用 docker run -d --name platform-pg -e POSTGRES_USER=platform -e POSTGRES_PASSWORD=platform -e POSTGRES_DB=platform -p 5432:5432 postgres:16；或本机安装的 PG 均可）
@@ -369,9 +380,9 @@ sh start-scheduler-api.sh         # 每 60 秒调用一次 api/dist/run-due-plan
 **前端切换到新后端**（覆盖审计已确认前端 59 条调用路径在新后端 100% 覆盖）：
 
 ```bash
-# 1) 按上面启动新后端（.api-port 出现即具备切换条件；vite 代理优先读 .api-port，其次 .backend-port）
-# 2) 重启前端：cd frontend && npm run dev —— 此后页面请求全部走新后端
-# 回滚：停掉新后端、删掉项目根的 .api-port、重启前端，即回到 Django 后端；Django 与其数据全程未动
+# 1) 仅在包含旧 TS 后端的分支按上面启动（.api-port 由旧启动脚本写入）
+# 2) 显式切换：cd frontend && PLATFORM_DEV_BACKEND=go npm run dev
+# 回滚：停止旧前端进程，取消 PLATFORM_DEV_BACKEND，正常 npm run dev 即恢复 Django；残留 .api-port 会被忽略。
 ```
 
 **存量数据迁移**（把 Django 现行库的数据搬到新后端的 PostgreSQL，保留全部 id 与密码哈希、免重置密码；已用真实数据做过往返验证：导出 → 装入 → 用迁过去的账号在新后端登录成功）：

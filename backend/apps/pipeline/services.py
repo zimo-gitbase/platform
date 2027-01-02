@@ -337,7 +337,12 @@ def start_pipeline(project, config: dict | None, user=None, name: str = "") -> P
 
 def run_pipeline(run_id: int) -> PipelineRun:
     """同步执行一轮全流程（线程入口，也是测试的直接调用点）。"""
-    run = PipelineRun.objects.get(id=run_id)
+    run = PipelineRun.all_objects.get(id=run_id)
+    def stopped():
+        return not PipelineRun.objects.filter(pk=run_id,status="running").exists()
+    if stopped():
+        run.refresh_from_db()
+        return run
     try:
         project = run.project
         config = run.config or {}
@@ -349,6 +354,8 @@ def run_pipeline(run_id: int) -> PipelineRun:
         run.stages = stages
         run.save(update_fields=["status", "started_at", "stages", "updated_at"])
         for stage in stages:
+            if stopped():
+                run.refresh_from_db();return run
             key = stage["key"]
             if not _stage_enabled(key, config):
                 stage["status"] = "skipped"
@@ -375,6 +382,8 @@ def run_pipeline(run_id: int) -> PipelineRun:
             run.save(update_fields=["stages", "updated_at"])
             try:
                 stage_summary = _STAGE_FUNCS[key](project, config, user)
+                if stopped():
+                    run.refresh_from_db();return run
                 # Fuzz 跑完立刻再探活一次：Fuzz/Nuclei 可能把被测系统打挂，
                 # 后续阶段的门禁靠这次结果标注，问题可追溯到 Fuzz
                 if key == "fuzz":
@@ -385,6 +394,8 @@ def run_pipeline(run_id: int) -> PipelineRun:
                 stage["status"] = "done"
                 summary[key] = stage_summary
             except Exception as exc:  # 单阶段失败不中断后续阶段
+                if stopped():
+                    run.refresh_from_db();return run
                 stage["status"] = "failed"
                 stage["note"] = str(exc)[:500]
                 summary[key] = {"error": str(exc)[:500]}
@@ -392,6 +403,8 @@ def run_pipeline(run_id: int) -> PipelineRun:
             run.stages = stages
             run.summary = summary
             run.save(update_fields=["stages", "summary", "updated_at"])
+        if stopped():
+            run.refresh_from_db();return run
         summary["failed_stages"] = [s["key"] for s in stages if s["status"] == "failed"]
         verdict, reasons = compute_verdict(summary)
         summary["verdict_reasons"] = reasons
@@ -400,7 +413,10 @@ def run_pipeline(run_id: int) -> PipelineRun:
         run.verdict = verdict
         run.status = "done"
         run.finished_at = timezone.now()
-        run.save(update_fields=["summary", "stages", "verdict", "status", "finished_at", "updated_at"])
+        if not PipelineRun.objects.filter(pk=run_id,status="running").update(
+                summary=run.summary,stages=run.stages,verdict=run.verdict,status=run.status,
+                finished_at=run.finished_at,updated_at=timezone.now()):
+            run.refresh_from_db();return run
         try:
             from apps.core.realtime import publish_task_log
             from apps.core.notifications import send_alert
@@ -429,9 +445,8 @@ def run_pipeline(run_id: int) -> PipelineRun:
             pass
     except Exception:
         try:
-            run.status = "failed"
-            run.finished_at = timezone.now()
-            run.save(update_fields=["status", "finished_at", "updated_at"])
+            PipelineRun.objects.filter(pk=run_id,status="running").update(
+                status="failed",finished_at=timezone.now(),updated_at=timezone.now())
         except Exception:
             pass
     finally:

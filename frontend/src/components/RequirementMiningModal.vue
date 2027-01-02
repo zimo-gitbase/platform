@@ -2,8 +2,8 @@
   <el-dialog
     v-model="visible"
     title="双源深度需求挖掘 & PRD 逆向工作台"
-    width="1040px"
-    top="4vh"
+    width="min(1040px, calc(100% - 40px))"
+    append-to-body align-center
     :close-on-click-modal="false"
     data-testid="mining-modal"
     class="mining-dialog"
@@ -612,6 +612,10 @@ onBeforeUnmount(stopPolling)
 </script>
 
 <style scoped>
+:global(.mining-dialog) { display:flex; flex-direction:column; max-height:calc(var(--app-vh, 100vh) - 40px); }
+:global(.mining-dialog > .el-dialog__header), :global(.mining-dialog > .el-dialog__footer) { flex:none; }
+:global(.mining-dialog > .el-dialog__body) { min-height:0; overflow:auto; overscroll-behavior:contain; }
+
 .m-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .m-sub { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
 .m-dim { color: var(--ink-3); font-size: 12px; }

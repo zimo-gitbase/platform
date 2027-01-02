@@ -28,8 +28,8 @@ def _resolve_project_id(kw: dict) -> int | None:
         from apps.defects.models import Defect
         return Defect.objects.filter(id=kw["defect_id"]).values_list("project_id", flat=True).first()
     if kw.get("artifact_id"):
-        from apps.codegen.models import CodeArtifact
-        return CodeArtifact.objects.filter(id=kw["artifact_id"]).values_list(
+        from apps.codegen.models import TestCodeArtifact
+        return TestCodeArtifact.objects.filter(id=kw["artifact_id"]).values_list(
             "testcase__project_id", flat=True).first()
     if kw.get("result_id"):
         from apps.executions.models import ExecutionResult
@@ -85,7 +85,17 @@ class ProjectIsolationMiddleware:
         return self.get_response(request)
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        if not _flag() or not request.path.startswith("/api/"):
+        if not request.path.startswith("/api/"):
+            return None
+        # Soft-deleted projects are not accessible even in local development,
+        # with project isolation disabled, or as a system superuser. Direct
+        # asset detail queries use the same visible default managers.
+        explicit = (view_kwargs or {}).get("project_id")
+        if explicit is not None:
+            from apps.projects.models import Project
+            if Project.all_objects.filter(pk=explicit, deleted_at__isnull=False).exists():
+                return JsonResponse({"error": "项目已删除或不存在"}, status=404)
+        if not _flag():
             return None
         user = getattr(request, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):

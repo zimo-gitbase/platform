@@ -20,10 +20,19 @@ def create_plan(project, name: str, testcase_ids: list[int]) -> TestPlan:
 
 def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None = None) -> dict:
     from .flaky import flaky_case_ids
-    flaky_ids = flaky_case_ids(plan.project)  # 以本次计划执行之前的历史判定
-    run = ExecutionRun.objects.create(plan=plan, status="running", environment="plan")
+    from django.db import transaction
+    from apps.projects.models import Project
+    # Serialize scheduler admission with project soft deletion.
+    with transaction.atomic():
+        project=Project.objects.select_for_update().filter(pk=plan.project_id).first()
+        if project is None:
+            return {"run_id":None,"total":0,"passed":0,"failed":0,"skipped":0,"details":[],"cancelled":True}
+        run = ExecutionRun.objects.create(plan=plan, status="running", environment="plan")
+    flaky_ids = flaky_case_ids(project)  # 以本次计划执行之前的历史判定
     summary = {"run_id": run.id, "total": 0, "passed": 0, "failed": 0, "skipped": 0, "details": []}
     for item in plan.snapshot.get("cases", []):
+        if not ExecutionRun.objects.filter(pk=run.pk,status="running").exists():
+            summary["cancelled"]=True;return summary
         case = TestCase.objects.get(id=item["testcase_id"])
         artifact = case.code_artifacts.first()
         summary["total"] += 1
@@ -37,6 +46,8 @@ def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None 
             continue
         current = artifact.versions.get(version_no=artifact.current_version)
         outcome = run_artifact_code(artifact, current.content, base_url=base_url, matrix=matrix)
+        if not ExecutionRun.objects.filter(pk=run.pk,status="running").exists():
+            summary["cancelled"]=True;return summary
         status = "skipped" if outcome.get("skipped") else ("passed" if outcome["passed"] else "failed")
         req_refs = [{"code": l.requirement.code, "version": l.requirement_version}
                     for l in case.requirement_links.select_related("requirement").all()]
@@ -79,8 +90,8 @@ def run_plan(plan: TestPlan, base_url: str = "", user=None, matrix: dict | None 
                 description=outcome["output"][:2000], user=user)
             detail["defect"] = {"id": defect.id, "code": defect.code, "created": created}
         summary["details"].append(detail)
-    run.status = "finished"
-    run.save(update_fields=["status"])
+    if not ExecutionRun.objects.filter(pk=run.pk,status="running").update(status="finished"):
+        summary["cancelled"]=True
     return summary
 # ---------- 定时回归调度 ----------
 from datetime import timedelta
@@ -144,6 +155,8 @@ def run_due_plans(now=None) -> list[dict]:
     ran = []
     for plan in TestPlan.objects.filter(schedule_enabled=True, next_run_at__lte=now):
         summary = run_plan(plan, base_url=plan.schedule_base_url)
+        if not summary.get("run_id") or summary.get("cancelled"):
+            continue
         plan.last_run_at = now
         plan.next_run_at = compute_next_run(plan, from_dt=now)
         plan.save(update_fields=["last_run_at", "next_run_at"])

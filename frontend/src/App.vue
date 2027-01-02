@@ -29,11 +29,13 @@
           <div class="plabel">{{ t('app.currentProject') }}</div>
           <el-select
             v-model="currentIdModel"
-            :placeholder="t('app.selectProject')"
+            :placeholder="store.projectsLoading ? '正在加载项目…' : store.projectsError ? '项目列表加载失败' : t('app.selectProject')"
             class="pswitch"
+            data-testid="project-switcher"
+            :loading="store.projectsLoading"
             @change="onSwitch"
             @visible-change="onProjectSelectVisibleChange"
-            :disabled="!store.projects.length"
+            :disabled="store.projectsLoading || !store.projects.length"
           >
             <el-option v-for="p in store.projects" :key="p.id" :label="p.key + ' · ' + p.name" :value="p.id">
               <div class="optrow"><span class="optkey">{{ p.key }}</span><span>{{ p.name }}</span></div>
@@ -48,7 +50,11 @@
             <el-icon><Promotion /></el-icon>
             <span>AI Master 指挥官</span>
           </button>
-          <div v-if="!store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
+          <div v-if="store.projectsError" class="project-error" data-testid="project-load-error" role="alert">
+            <span>项目加载失败：{{ store.projectsError }}</span>
+            <button type="button" class="newproj" data-testid="project-retry" :disabled="store.projectsLoading" @click="retryProjects">重试加载项目</button>
+          </div>
+          <div v-else-if="store.projectsLoaded && !store.projects.length" class="newproj hint">{{ t('app.noProjects') }}</div>
         </div>
         <el-tooltip :content="projectLabel || t('app.noProject')" placement="right" :disabled="!collapsed">
           <div class="raildot" :class="{ on: !!store.currentId }">{{ (store.currentProject?.key || '·').slice(0, 1) }}</div>
@@ -146,6 +152,12 @@
             <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
           </el-select>
         </el-form-item>
+        <el-form-item label="视觉模型">
+          <el-select v-model="llmForm.vision_model" filterable allow-create clearable default-first-option
+            placeholder="支持图片输入的模型；留空复用主模型" style="width:100%">
+            <el-option v-for="m in llmModelOptions" :key="m" :label="m" :value="m" />
+          </el-select>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="llmSettingsOpen = false">取消</el-button>
@@ -230,7 +242,7 @@
         </div>
       </div>
 
-      <main class="main" :key="route.fullPath">
+      <main class="main" :key="route.fullPath + ':' + projectViewEpoch">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
             <component :is="Component" />
@@ -274,8 +286,13 @@ const route = useRoute(); const router = useRouter()
 const cid = computed(() => store.currentId)
 const assistantOpen = ref(false)
 const aiMasterOpen = ref(false)
+watch(()=>store.archivedProjectEpoch,()=>{
+  aiMasterOpen.value=false
+  assistantOpen.value=false
+  commandPaletteOpen.value=false
+})
 const llmSettingsOpen = ref(false)
-const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '' })
+const llmForm = ref({ api_base: 'http://127.0.0.1:3425/v1', api_key: '', model: 'deepseek-v4.1-flash', strong_model: '', vision_model: '' })
 const llmModelOptions = ref<string[]>(['deepseek-v4.1-flash', 'gpt-4o-mini', 'gpt-4o', 'deepseek-chat', 'deepseek-reasoner'])
 const llmModelsLoading = ref(false)
 const canFetchLlmModels = computed(() => Boolean(llmForm.value.api_base.trim() && llmForm.value.api_key.trim()))
@@ -296,6 +313,8 @@ async function openLlmSettings() {
       llmForm.value.api_base = d.config.api_base || llmForm.value.api_base
       llmForm.value.model = d.config.model || llmForm.value.model
       llmForm.value.strong_model = d.config.strong_model || ''
+      llmForm.value.vision_model = d.config.vision_model || ''
+      llmForm.value.api_key = ''
       if (llmForm.value.model && !llmModelOptions.value.includes(llmForm.value.model)) {
         llmModelOptions.value = [llmForm.value.model, ...llmModelOptions.value]
       }
@@ -342,7 +361,7 @@ async function saveLlmSettings() {
     const r = await fetch('/api/settings/llm/', {
       method: 'POST',
       headers: llmHeaders(),
-      body: JSON.stringify(llmForm.value),
+      body: JSON.stringify({...llmForm.value,api_key:llmForm.value.api_key.trim()||undefined}),
     })
     if (!r.ok) {
       ElMessage.error(`保存失败（HTTP ${r.status}）`)
@@ -359,7 +378,8 @@ const pointerInsideSide = ref(false)
 const navExpanded = ref(false)
 const projectSelectOpen = ref(false)
 let navLeaveTimer: number | undefined
-const collapsed = computed(() => !navExpanded.value && !projectSelectOpen.value)
+// Keep a failed project selector visible and clickable until the operator can retry.
+const collapsed = computed(() => !navExpanded.value && !projectSelectOpen.value && !store.projectsError)
 
 function clearNavLeaveTimer() {
   if (navLeaveTimer !== undefined) {
@@ -401,9 +421,10 @@ const currentProjectLabel = computed(() => {
 })
 const projectLabel = currentProjectLabel
 const currentIdModel = computed({
-  get: () => store.currentId,
-  set: (v: number) => store.select(v),
+  get: () => store.currentProject?.id ?? null,
+  set: (v: number | null) => { if (v !== null) store.select(v) },
 })
+const projectViewEpoch = ref(0)
 
 const PID = computed(() => store.currentId || 0)
 // 导航项 label 全部走 t()：navGroups 是 computed，切换语言后自动重算（无需刷新）
@@ -548,23 +569,41 @@ function isActive(path: string) {
   const head = '/' + (route.path.split('/')[1] || '')
   return head === '/' + (path.split('/')[1] || '')
 }
+const projectScopedHeads = new Set([
+  'matrix', 'report', 'discovery', 'elements', 'testdata', 'test-mgmt', 'plans',
+  'security', 'perf', 'chaos', 'pipeline', 'knowledge', 'environment',
+  'capability', 'effectiveness', 'benchmark', 'members', 'iso', 'maintenance',
+])
+function projectRoute(targetId: number) {
+  const segs = route.path.split('/').filter(Boolean)
+  if (segs.length < 2 || !projectScopedHeads.has(segs[0])) return null
+  const tail = segs.slice(2).join('/')
+  return `/${segs[0]}/${targetId}${tail ? `/${tail}` : ''}`
+}
 function onSwitch(newProjectId?: number) {
   const targetId = newProjectId || store.currentId
-  if (!targetId || route.path === '/') return
-  const segs = route.path.split('/').filter(Boolean)
-  // 若当前在项目级模块页（如 /report/1, /plans/1），切换项目时保留在当前模块并替换为新项目 ID
-  const projectScopedHeads = new Set([
-    'matrix', 'report', 'discovery', 'elements', 'testdata', 'plans',
-    'security', 'perf', 'chaos', 'pipeline', 'knowledge', 'environment',
-    'capability', 'effectiveness', 'benchmark', 'members', 'iso', 'maintenance',
-  ])
-  if (segs.length >= 2 && projectScopedHeads.has(segs[0])) {
-    const tail = segs.slice(2).join('/')
-    router.push(`/${segs[0]}/${targetId}${tail ? `/${tail}` : ''}`)
-    return
+  if (!targetId || !store.projects.some(p => p.id === targetId) || route.path === '/') return
+  router.push(projectRoute(targetId) || '/')
+}
+function reconcileProjectRoute() {
+  if (!store.projectsLoaded || !store.projects.length || route.path === '/login' || route.path === '/onboarding') return
+  const routeId = Number(route.params.projectId)
+  if (!routeId) return
+  if (store.projects.some(p => p.id === routeId)) {
+    if (routeId !== store.currentId) store.select(routeId, false)
+  } else if (store.currentId) {
+    const destination = projectRoute(store.currentId)
+    if (destination && destination !== route.path) router.replace(destination)
   }
-  // 若当前在单实体详情页（/requirement/:id, /testcase/:id, /defect/:id, /code/:id），切换项目必须回新项目工作台避免作用域错位
-  router.push('/')
+}
+async function retryProjects() {
+  try {
+    await store.loadProjects()
+    await store.checkHealth()
+    reconcileProjectRoute()
+    if (!store.projects.length) router.replace('/onboarding')
+    else projectViewEpoch.value++
+  } catch { /* visible store error, do not pretend there are zero projects */ }
 }
 function onUserCommand(cmd: string) { if (cmd === 'logout') logout() }
 watch(() => route.path, () => { username.value = localStorage.getItem('platform_username') || '' })
@@ -586,6 +625,7 @@ watch(
       }
     }
     if (store.projectsLoaded) {
+      reconcileProjectRoute()
       if (store.projects.length === 0 && p !== '/onboarding') {
         router.replace('/onboarding')
       } else if (store.projects.length > 0 && p === '/onboarding') {
@@ -598,7 +638,7 @@ watch(
 
 onMounted(async () => {
   await store.checkHealth()
-  try { await store.loadProjects() } catch { /* 后端未连接时保持空列表 */ }
+  try { await store.loadProjects(); reconcileProjectRoute() } catch { /* store keeps the visible retry state */ }
   // 首次进入、项目数 > 0 时给一次轻提示，告诉新手从哪开始
   if (store.projects.length && !sessionStorage.getItem('platform_hint_seen')) {
     sessionStorage.setItem('platform_hint_seen', '1')
@@ -771,6 +811,8 @@ onBeforeUnmount(() => {
   margin-top: 8px; width: 100%; border: none; background: var(--brand-soft); color: var(--brand-ink);
   border-radius: 8px; padding: 7px; font-size: 12px; cursor: pointer; transition: background .15s var(--ease);
 }
+.project-error { margin-top: 8px; font-size: 11px; line-height: 1.4; color: #ffb3b3; overflow-wrap: anywhere; }
+.project-error .newproj { margin-top: 4px; }
 .newproj.hint { cursor: default; text-align: center; font-size: 11.5px; color: var(--ink-3); background: var(--fill-2); }
 .raildot {
   margin: 0 auto; max-height: 0; height: 34px; width: 34px; border-radius: 10px; display: grid; place-items: center;

@@ -39,6 +39,11 @@
   --ink-4: #b3c0ba;
   --ink-sub: #46564f;
 
+  /* 深色浮层在两套主题中始终使用明确的前景/背景配对。 */
+  --tooltip-ink: #eef7f2;
+  --tooltip-bg: #17251e;
+  --tooltip-line: #3b6756;
+
   --bg: #f1f4f0;
   --surface: rgba(255, 255, 255, .68);
   --surface-2: rgba(255, 255, 255, .44);
@@ -153,6 +158,11 @@
   --ink-4: #4b5e55;
   --ink-sub: #b3c7bd;
 
+  /* 禁用态降低饱和度，而非降低整个控件透明度。 */
+  --disabled-ink: #a4b7ad;
+  --disabled-bg: #202c26;
+  --disabled-line: #46594f;
+
   --bg: #070b09;
   --surface: rgba(19, 28, 24, .62);
   --surface-2: rgba(26, 38, 32, .46);
@@ -197,7 +207,11 @@
   --el-text-color-primary: #eef7f2;
   --el-text-color-regular: #b3c7bd;
   --el-text-color-secondary: #7e9389;
-  --el-text-color-placeholder: #4b5e55;
+  --el-text-color-placeholder: #a4b7ad;
+  --el-text-color-disabled: var(--disabled-ink);
+  --el-disabled-text-color: var(--disabled-ink);
+  --el-disabled-bg-color: var(--disabled-bg);
+  --el-disabled-border-color: var(--disabled-line);
   --el-bg-color: #0b1210;
   --el-bg-color-overlay: #141e19;
   --el-border-color: rgba(255, 255, 255, .11);
@@ -855,12 +869,14 @@ pre.out .bad, .out-block .bad { color: #fb7185; }
 .el-dropdown-menu { padding: 5px; }
 .el-dropdown-menu__item { border-radius: 8px; font-size: 13.5px; height: 32px; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .el-tooltip__popper.is-dark, .el-popper.is-dark {
-  background: rgba(8, 14, 11, .94) !important; border: 1px solid rgba(52, 211, 153, .18) !important;
+  color: var(--tooltip-ink) !important;
+  --el-popover-title-text-color: var(--tooltip-ink);
+  background: var(--tooltip-bg) !important; border: 1px solid var(--tooltip-line) !important;
   border-radius: 9px !important; font-size: 12px; padding: 6px 10px !important;
   backdrop-filter: blur(10px);
 }
 .el-tooltip__popper.is-dark .el-popper__arrow::before, .el-popper.is-dark .el-popper__arrow::before {
-  background: rgba(8, 14, 11, .94) !important; border: 1px solid rgba(52, 211, 153, .18) !important;
+  background: var(--tooltip-bg) !important; border: 1px solid var(--tooltip-line) !important;
 }
 .el-pagination { --el-pagination-button-bg-color: var(--surface-2); --el-pagination-hover-color: var(--brand); }
 .el-pagination.is-background .el-pager li { border-radius: 8px; }
@@ -923,6 +939,45 @@ body.is-readonly-role .main .on-act:disabled {
   opacity: .42 !important;
   cursor: not-allowed !important;
   filter: grayscale(.65);
+}
+
+/* 暗色操作区：禁用仍然清晰可读，与可操作的绿色/红色区分。
+   覆盖组件的 hover 样式以及只读角色原本的整体透明度。 */
+[data-theme="dark"] .el-button.is-disabled,
+[data-theme="dark"] .el-button.is-disabled:hover,
+[data-theme="dark"] .el-button.is-disabled:active,
+[data-theme="dark"] body.is-readonly-role .main .el-button--primary:not(.allow-readonly),
+[data-theme="dark"] body.is-readonly-role .main .el-button--success:not(.allow-readonly),
+[data-theme="dark"] body.is-readonly-role .main .el-button--warning:not(.allow-readonly),
+[data-theme="dark"] body.is-readonly-role .main .on-act:disabled {
+  color: var(--disabled-ink) !important;
+  background: var(--disabled-bg) !important;
+  border: 1px solid var(--disabled-line) !important;
+  opacity: 1 !important;
+  filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none;
+  transform: none !important;
+  cursor: not-allowed !important;
+}
+[data-theme="dark"] .el-button.is-disabled.is-link,
+[data-theme="dark"] .el-button.is-disabled.is-link:hover {
+  background: transparent !important;
+  border-color: transparent !important;
+  text-decoration: none;
+}
+[data-theme="dark"] .el-select__wrapper.is-disabled,
+[data-theme="dark"] .el-input.is-disabled .el-input__wrapper,
+[data-theme="dark"] .el-textarea.is-disabled .el-textarea__inner {
+  color: var(--disabled-ink) !important;
+  box-shadow: inset 0 0 0 1px var(--disabled-line) !important;
+}
+[data-theme="dark"] .el-input.is-disabled .el-input__inner {
+  -webkit-text-fill-color: var(--disabled-ink);
+}
+[data-theme="dark"] .el-checkbox.is-disabled .el-checkbox__label,
+[data-theme="dark"] .el-radio.is-disabled .el-radio__label {
+  color: var(--disabled-ink) !important;
 }
 
 /* ============================================================================

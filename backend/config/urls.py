@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path
 from apps.projects import views as project_views
 from apps.requirements_mgmt import views as req_views
+from apps.requirements_mgmt.discovery.views import discovery_view
 from apps.testcases import views as case_views
 from apps.traceability import views as trace_views
 from apps.codegen import views as code_views
@@ -21,6 +22,9 @@ from apps.core import metrics_view as core_metrics
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/projects/", project_views.projects),
+    path("api/projects/<int:project_id>/delete-preview", __import__("apps.projects.project_deletion", fromlist=["delete_preview"]).delete_preview),
+    path("api/projects/<int:project_id>/delete-stop-tasks", __import__("apps.projects.project_deletion", fromlist=["stop_project_tasks"]).stop_project_tasks),
+    path("api/projects/<int:project_id>/delete", __import__("apps.projects.project_deletion", fromlist=["delete_project"]).delete_project),
     path("api/health/", project_views.health),
     path("api/metrics", core_metrics.metrics_view),
     path("api/metrics/", core_metrics.metrics_view),
@@ -172,6 +176,16 @@ urlpatterns = [
     path("api/projects/<int:project_id>/elements/generate-case", element_views.generate_case_from_elements),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/delete", element_views.delete_page_view),
     path("api/projects/<int:project_id>/elements/pages/<int:page_id>/screenshot", element_views.page_screenshot),
+    path("api/projects/<int:project_id>/requirement-discovery/<str:command>", discovery_view),
+    path("api/projects/<int:project_id>/source-previews", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),
+    path("api/projects/<int:project_id>/source-previews/pick-directory", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view, {"command":"pick-directory"}),
+    path("api/projects/<int:project_id>/source-previews/list", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view, {"command":"list"}),
+    path("api/projects/<int:project_id>/source-previews/<str:runtime_id>/<str:command>", __import__("apps.elements.source_preview", fromlist=["source_preview_view"]).source_preview_view),
+    path("api/projects/<int:project_id>/product-modules", __import__("apps.projects.module_catalog", fromlist=["module_catalog_view"]).module_catalog_view),
+    path("api/projects/<int:project_id>/browser-sessions", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view),
+    path("api/projects/<int:project_id>/browser-sessions/list", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view, {"command": "list"}),
+    path("api/projects/<int:project_id>/browser-sessions/<str:session_id>/<str:command>", __import__("apps.elements.browser_sessions", fromlist=["browser_session_view"]).browser_session_view),
+
     path("api/projects/<int:project_id>/elements/navigation/delete-all", element_views.delete_navigation_elements),
     path("api/projects/<int:project_id>/elements/delete-all", element_views.delete_all_elements),
     path("api/projects/<int:project_id>/elements/mobile", element_views.mobile_elements_view),

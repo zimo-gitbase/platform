@@ -13,14 +13,14 @@ SEED_CODES = ["BUG-108", "BUG-109", "BUG-112"]
 
 
 def seed(apps, schema_editor):
-    # 用真实模型：派生逻辑要读 project.discovered_apis 反向关系，历史模型没有该描述符
-    from apps.projects import benchmarks
-    from apps.projects.models import Project
-
-    project = Project.objects.filter(key="BMUSIC").first()
+    # Always query the migration-era schema. Live Project fields/managers may
+    # require columns introduced by migrations that have not run yet.
+    Project = apps.get_model("projects", "Project")
+    project = Project.objects.using(schema_editor.connection.alias).filter(key="BMUSIC").first()
     if project is None:
         return
     try:
+        from apps.projects import benchmarks
         benchmarks.seed_reproduction_cases(project, defect_codes=SEED_CODES)
     except Exception:  # 种子失败不阻断迁移；页面会提示“需人工补充复现步骤”
         pass

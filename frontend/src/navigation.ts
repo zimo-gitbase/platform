@@ -9,6 +9,7 @@ export interface NavStackItem {
   title: string
   scrollY: number
   timestamp: number
+  projectId?: number
 }
 
 export interface CrumbItem {
@@ -91,6 +92,17 @@ function persistFootprints() {
 }
 
 /** 维护独立足迹队列：按打开顺序从左往右排列，最多保留 10 个，第 11 个加入时自动移除第 1 个。 */
+const entityHeads = new Set(['requirement','testcase','defect','code'])
+function routeScope(to: RouteLocationNormalizedLoaded): number | undefined {
+  const direct=Number(to.params.projectId)
+  if(direct>0)return direct
+  if(entityHeads.has(to.path.split('/')[1])){
+    const current=Number(localStorage.getItem('platform_current_project')||0)
+    return current>0?current:undefined
+  }
+  return undefined
+}
+
 function recordFootprint(to: RouteLocationNormalizedLoaded) {
   if (to.path === '/login' || to.path === '/onboarding') return
   const key = canonicalFootprintKey(to.path)
@@ -100,6 +112,7 @@ function recordFootprint(to: RouteLocationNormalizedLoaded) {
     target.fullPath = to.fullPath
     target.path = to.path
     target.timestamp = Date.now()
+    target.projectId=routeScope(to)
     persistFootprints()
     return
   }
@@ -109,6 +122,7 @@ function recordFootprint(to: RouteLocationNormalizedLoaded) {
       key,
       fullPath: to.fullPath,
       path: to.path,
+      projectId:routeScope(to),
       title: getRouteReadableTitle(to.path),
       scrollY: 0,
       timestamp: Date.now(),
@@ -228,6 +242,7 @@ export function recordRouteTransition(to: RouteLocationNormalizedLoaded, from?: 
     const target = navStack.value[existingIdx]
     target.fullPath = to.fullPath
     target.timestamp = Date.now()
+    target.projectId=routeScope(to)
     navStack.value = navStack.value.slice(0, existingIdx + 1)
     persistStack()
     if (target.scrollY > 0) {
@@ -256,6 +271,7 @@ export function recordRouteTransition(to: RouteLocationNormalizedLoaded, from?: 
     key,
     fullPath: to.fullPath,
     path: to.path,
+    projectId:routeScope(to),
     title: getRouteReadableTitle(to.path),
     scrollY: 0,
     timestamp: Date.now(),
@@ -456,4 +472,34 @@ export function entityRouteUrl(entity: DrawerEntity): string {
 }
 
 // ================= 全局命令搜索面板开关 =================
+/** After soft deletion, remove route and drawer titles from the old scope.
+ * Legacy entity tabs do not carry a reliably validated project ID. Drop those
+ * tabs conservatively instead of displaying a deleted requirement/case title. */
+export function forgetDeletedProjectNavigation(projectId: number) {
+  const belongs = (item: NavStackItem) => {
+    const segs=item.path.split('/').filter(Boolean)
+    if (['requirement','testcase','defect','code'].includes(segs[0])) return true
+    return segs.length>=2 && Number(segs[1])===projectId
+  }
+  navStack.value=navStack.value.filter(item=>!belongs(item))
+  footprintTabs.value=footprintTabs.value.filter(item=>!belongs(item))
+  activePageEntityTitle.value=''
+  drawerState.open=false
+  drawerState.stack=[]
+  persistStack();persistFootprints()
+}
+
+export function pruneInvisibleProjectNavigation(validIds: number[]) {
+  const ids=new Set(validIds)
+  const visible=(item:NavStackItem)=>{
+    const parts=item.path.split('/').filter(Boolean)
+    if(entityHeads.has(parts[0]))return !!item.projectId && ids.has(item.projectId)
+    if(parts.length>=2 && Number(parts[1])>0)return ids.has(Number(parts[1]))
+    return true
+  }
+  navStack.value=navStack.value.filter(visible)
+  footprintTabs.value=footprintTabs.value.filter(visible)
+  persistStack();persistFootprints()
+}
+
 export const commandPaletteOpen = ref(false)

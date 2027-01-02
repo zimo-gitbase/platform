@@ -318,7 +318,7 @@ def create_requirements_batch(
             project=project,
             code=code,
             title=full_title[:300],
-            module=module,
+            module=module, module_node=__import__("apps.projects.module_catalog",fromlist=["node_for_path"]).node_for_path(project.pk,module),
             current_version=1,
             status="active",
         )
@@ -400,7 +400,7 @@ def create_testcases_batch(project_id: int, cases: list[dict[str, Any]]) -> dict
             code=code,
             title=title[:300],
             kind=kind,
-            module=resolved_module,
+            module=resolved_module,module_node=__import__("apps.projects.module_catalog",fromlist=["node_for_path"]).node_for_path(project.pk,resolved_module),
             current_version=1,
             status="active",
             priority=prio,
@@ -610,6 +610,9 @@ def create_linked_defect(
     linked_reqs: list[str] = []
     tc = TestCase.objects.filter(project=project, code=testcase_code.strip()).first() if testcase_code else None
     if tc:
+        if created_flag and tc.module_node_id:
+            defect.module=tc.module;defect.module_node_id=tc.module_node_id
+            defect.save(update_fields=["module","module_node","updated_at"])
         CaseDefectLink.objects.get_or_create(
             testcase=tc,
             testcase_version=tc.current_version,

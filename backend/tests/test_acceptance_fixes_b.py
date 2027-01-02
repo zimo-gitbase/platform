@@ -81,7 +81,7 @@ class RunFuzzErrorTest(DjangoTestCase):
     def test_unexpected_exception_marks_error_then_reraises(self):
         """未预料的异常：先把僵尸置 error 写 note，再往上抛（视图仍返回 500）。"""
         with mock.patch.object(fuzz, "find_schemathesis", return_value="/bin/true"):
-            with mock.patch.object(fuzz.subprocess, "run", side_effect=RuntimeError("boom")):
+            with mock.patch.object(fuzz, "_run_process", side_effect=RuntimeError("boom")):
                 with self.assertRaises(RuntimeError):
                     fuzz.run_fuzz(self.project, base_url="http://127.0.0.1:9000",
                                   user=self.owner)

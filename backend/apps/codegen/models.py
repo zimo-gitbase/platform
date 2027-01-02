@@ -1,9 +1,12 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from django.conf import settings
 from apps.core.models import TimeStampedModel
 
 class TestCodeArtifact(TimeStampedModel):
     """一份测试代码 ↔ 一条用例（经用例可达需求与 BUG）。"""
+    objects = VisibleProjectManager('testcase__project')
+    all_objects = models.Manager()
     testcase = models.ForeignKey("testcases.TestCase", on_delete=models.CASCADE, related_name="code_artifacts")
     kind = models.CharField(max_length=10, choices=[("api","接口 pytest+requests"),("ui","UI PO+Playwright"),("app","App Appium")])
     language = models.CharField(max_length=5, choices=[("py","Python/pytest"),("ts","TypeScript/Playwright Test")], default="py")
@@ -13,6 +16,8 @@ class TestCodeArtifact(TimeStampedModel):
 
 class CodeVersion(models.Model):
     """代码版本：生成/编辑/恢复都只新增版本，恢复=复制旧版为新版。"""
+    objects = VisibleProjectManager('artifact__testcase__project')
+    all_objects = models.Manager()
     artifact = models.ForeignKey(TestCodeArtifact, on_delete=models.CASCADE, related_name="versions")
     version_no = models.PositiveIntegerField()
     content = models.TextField()
@@ -26,6 +31,8 @@ class CodeVersion(models.Model):
         unique_together = ("artifact", "version_no")
 
 class DebugRun(TimeStampedModel):
+    objects = VisibleProjectManager('artifact__testcase__project')
+    all_objects = models.Manager()
     artifact = models.ForeignKey(TestCodeArtifact, on_delete=models.CASCADE, related_name="debug_runs")
     code_version = models.PositiveIntegerField()
     environment = models.CharField(max_length=100, default="test")

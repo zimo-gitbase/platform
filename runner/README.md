@@ -75,3 +75,13 @@ EXECUTOR_TS_URL=http://127.0.0.1:8931
 
 后端生成用例代码后，调用 `POST /jobs` 提交、轮询 `GET /jobs/:id` 取结果，
 执行报告里的 trace 链接指向 `GET /jobs/:id/artifacts/trace`。
+
+## 本机被测项目真实运行
+
+在自己的电脑上通过 `sh start-runner.sh` 和 `sh start-dev.sh` 启动 Platform。
+被测产品浏览器中选择本机项目文件夹，保持「本机真实运行」，点击「启动并打开」并确认执行可信项目代码。
+
+- 支持明确的 Wrangler Pages（例如 `npx -y wrangler pages dev .`）及 Vite 的 `npm run dev` 脚本。复用本机 Node/npm、项目已有（含工作区提升的）依赖及 npm 缓存；仅在缺少依赖时在原项目目录补装，不复制项目或创建另一套依赖。其他技术栈及复合启动命令不自动猜测。
+- Runner 分配本机端口、等待项目服务输出及 HTTP 响应，再让内置 Chromium 接入；HTTP 就绪不代表业务验收通过。独立数据库、外部服务、环境变量和业务依赖仍以项目自身配置为准。
+- 「停止被测项目」终止 Platform 管理的进程组；终止后不再显示该运行会话。普通关闭弹窗不会停止项目。若机器没有 Node/npm，请先安装适合项目的版本。
+- 本机运行只用于明确选中且可信的本地项目。未知 GitHub 项目仍走隔离静态预览方案。Runner 本机运行凭据由启动脚本自动管理，未启动新版 Runner 时不会执行项目脚本。

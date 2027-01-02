@@ -23,6 +23,15 @@ def _can_write_project(request, project_id: int) -> bool:
     ).exists()
 
 
+
+def can_delete_project(user, project) -> bool:
+    """Permanent project deletion is reserved for its actual owner or an
+    existing Django superuser, not a normal project admin/member or staff
+    account. Both listing and destructive endpoints use this exact rule."""
+    return bool(user and getattr(user, "pk", None) and getattr(user, "is_active", False) and
+                (project.owner_id == user.pk or getattr(user, "is_superuser", False)))
+
+
 def require_write_permission(project_param: str = "project_id"):
     """装饰器：检查当前用户对项目的写权限，失败返回 403。
 

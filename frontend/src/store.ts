@@ -1,7 +1,10 @@
 import { defineStore } from 'pinia'
 import { api, getToken } from './api'
+import { pruneInvisibleProjectNavigation } from './navigation'
 
 const LAST_PROJ_KEY = 'platform_current_project'
+let pendingProjects: Promise<void> | null = null
+let projectSessionEpoch = 0
 
 async function fetchDbLastProject(): Promise<number | null> {
   try {
@@ -37,8 +40,12 @@ export const usePlatformStore = defineStore('platform', {
   state: () => ({
     projects: [] as any[],
     projectsLoaded: false,
-    currentId: Number(localStorage.getItem(LAST_PROJ_KEY) || 0) || (null as number | null),
+    projectsLoading: false,
+    projectsError: '',
+    // A cached ID is only a preference, not proof of an accessible project.
+    currentId: null as number | null,
     healthOk: false,
+    archivedProjectEpoch: 0,
   }),
   getters: {
     currentProject(state): any {
@@ -61,46 +68,90 @@ export const usePlatformStore = defineStore('platform', {
       }
     },
     resetSessionState() {
+      projectSessionEpoch++
+      pendingProjects = null
       this.projects = []
       this.projectsLoaded = false
+      this.projectsLoading = false
+      this.projectsError = ''
       this.currentId = null
     },
     async loadProjects() {
-      const r = await api.projects()
-      this.projects = Array.isArray(r?.projects) ? r.projects : []
-      this.projectsLoaded = true
+      if (pendingProjects) return pendingProjects
+      const epoch = projectSessionEpoch
+      this.projectsLoading = true
+      this.projectsError = ''
+      const task = (async () => {
+        const r = await api.projects()
+        if (epoch !== projectSessionEpoch) return
+        if (!Array.isArray(r?.projects)) throw new Error('项目列表返回格式不正确')
+        this.projects = r.projects
+        this.projectsLoaded = true
+        pruneInvisibleProjectNavigation(this.projects.map(p=>p.id))
 
-      if (!this.projects.length) {
-        this.currentId = null
-        localStorage.removeItem(LAST_PROJ_KEY)
-        this.syncReadonlyBodyClass()
-        return
+        if (!this.projects.length) {
+          this.currentId = null
+          localStorage.removeItem(LAST_PROJ_KEY)
+          this.syncReadonlyBodyClass()
+          return
+        }
+
+        const validIds = new Set(this.projects.map((p: any) => p.id))
+        const cachedId = Number(localStorage.getItem(LAST_PROJ_KEY) || 0)
+        if (cachedId && validIds.has(cachedId)) {
+          this.currentId = cachedId
+          this.syncReadonlyBodyClass()
+          return
+        }
+
+        const dbId = await fetchDbLastProject()
+        if (epoch !== projectSessionEpoch) return
+        if (this.currentId && validIds.has(this.currentId)) return
+        if (dbId && validIds.has(dbId)) {
+          this.select(dbId, false)
+          return
+        }
+        this.select(this.projects[0].id, true)
+      })()
+      pendingProjects = task
+      try {
+        await task
+      } catch (e: any) {
+        if (epoch === projectSessionEpoch) {
+          this.projectsLoaded = false
+          this.projectsError = e?.message || '无法加载项目列表'
+          if (!this.currentProject) this.currentId = null
+        }
+        throw e
+      } finally {
+        if (pendingProjects === task) pendingProjects = null
+        if (epoch === projectSessionEpoch) this.projectsLoading = false
       }
-
-      const validIds = new Set(this.projects.map((p: any) => p.id))
-      // 1. 优先查本地缓存
-      const cachedId = Number(localStorage.getItem(LAST_PROJ_KEY) || 0)
-      if (cachedId && validIds.has(cachedId)) {
-        this.currentId = cachedId
-        this.syncReadonlyBodyClass()
-        return
-      }
-
-      // 2. 本地缓存没有或已失效，查数据库记录
-      const dbId = await fetchDbLastProject()
-      if (dbId && validIds.has(dbId)) {
-        this.select(dbId, false)
-        return
-      }
-
-      // 3. 都没有则默认选中创建的第一个项目，并写入本地缓存与数据库
-      this.select(this.projects[0].id, true)
     },
     select(id: number, syncDb = true) {
+      if (!this.projects.some(p => p.id === id)) return false
       this.currentId = id
       localStorage.setItem(LAST_PROJ_KEY, String(id))
       if (syncDb) saveDbLastProject(id)
       this.syncReadonlyBodyClass()
+      return true
+    },
+    removeDeletedProject(id: number) {
+      this.archivedProjectEpoch++
+      // Server-confirmed result only. Remove old ID immediately even if the
+      // subsequent list refresh fails; never leave a deleted project selected.
+      projectSessionEpoch++
+      pendingProjects = null
+      this.projectsLoading = false
+      this.projects = this.projects.filter(p => p.id !== id)
+      if (this.currentId === id || !this.currentProject) {
+        if (this.projects.length) this.select(this.projects[0].id)
+        else {
+          this.currentId = null
+          localStorage.removeItem(LAST_PROJ_KEY)
+          this.syncReadonlyBodyClass()
+        }
+      }
     },
     async checkHealth() {
       try {

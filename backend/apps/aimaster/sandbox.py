@@ -11,6 +11,27 @@ _HIGH_RISK_CMD_PATTERNS = re.compile(
 )
 
 HIGH_RISK_TOOLS = {
+    "browser_requirements_capture": {"impact":"保存经审核选中的原子需求候选及证据，保留历史版本，不代表业务验收。","consequence_if_denied":"保留候选预览，不写入需求库。"},
+    "browser_modules_capture": {
+        "impact": "保存本次真实观察的共享业务模块目录，不归档或删除已有需求。",
+        "consequence_if_denied": "仅保留模块候选预览。",
+    },
+    "source_preview_open": {
+        "impact": "读取已授权源码并启动隔离的前端预览；明确允许构建时可能执行仓库构建脚本并下载依赖。",
+        "consequence_if_denied": "不会拉取或运行目标源码。",
+    },
+    "browser_vision_probe": {
+        "impact": "向配置的模型服务发起一次随机像素能力测试（不发送被测产品页面或业务数据，可能消耗模型额度）。",
+        "consequence_if_denied": "不调用模型，视觉能力维持未验证。",
+    },
+    "browser_visual_next": {
+        "impact": "将当前真实截图发送至配置的视觉模型；如授权安全执行，仅点击 Runner 对同一快照验证通过的导航控件。",
+        "consequence_if_denied": "不发送截图，也不执行视觉建议。",
+    },
+    "browser_visual": {
+        "impact": "将当前浏览器真实截图发送至平台配置的视觉模型服务，截图可能包含业务数据。",
+        "consequence_if_denied": "仅保留浏览器结构化快照，不调用外部视觉模型。",
+    },
     "run_steady_state_chaos": {
         "impact": "将向目标服务注入网络延迟或故障，可能短暂影响被测环境可用性。",
         "consequence_if_denied": "跳过故障演练阶段，无法验证系统在异常下的稳态回归能力。",

@@ -21,6 +21,7 @@ from .commands.execution_cmd import pipeline_group, plan_group, run_group
 from .commands.project_cmd import project_group, status_cmd
 from .commands.quality_cmd import quality_group
 from .commands.raw_cmd import api_group
+from .commands.browser_cmd import browser_group
 from .core.client import PlatformClient
 from .core.config import resolve
 
@@ -107,6 +108,7 @@ for group in (
     asset_group,
     admin_group,
     api_group,
+    browser_group,
 ):
     cli.add_command(group)
 cli.add_command(status_cmd)

@@ -19,6 +19,7 @@ def get_global_llm_config() -> dict[str, str]:
                 "api_key": str(data.get("api_key") or ""),
                 "model": str(data.get("model") or "deepseek-v4.1-flash"),
                 "strong_model": str(data.get("strong_model") or ""),
+                "vision_model": str(data.get("vision_model") or ""),
             }
         except Exception:
             pass
@@ -27,6 +28,7 @@ def get_global_llm_config() -> dict[str, str]:
         "api_key": "",
         "model": "deepseek-v4.1-flash",
         "strong_model": "",
+        "vision_model": "",
     }
 
 
@@ -37,6 +39,7 @@ def save_global_llm_config(cfg: dict[str, Any]) -> dict[str, str]:
         "api_key": str(cfg.get("api_key") if cfg.get("api_key") is not None else cur["api_key"]).strip(),
         "model": str(cfg.get("model") or cur["model"]).strip(),
         "strong_model": str(cfg.get("strong_model") if cfg.get("strong_model") is not None else cur.get("strong_model", "")).strip(),
+        "vision_model": str(cfg.get("vision_model") if cfg.get("vision_model") is not None else cur.get("vision_model", "")).strip(),
     }
     _CONFIG_PATH.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
     return updated

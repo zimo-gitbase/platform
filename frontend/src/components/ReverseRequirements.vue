@@ -1,24 +1,27 @@
 <template>
-  <div class="rr">
+  <div v-if="job || error" class="rr" data-testid="tm-reverse-status">
     <div class="rr-head">
-      <div>
-        <b>从被测对象生成需求</b>
-        <span class="dim">没有需求文档时，通读源码并打开运行地址，逐项写出需求。</span>
-      </div>
+      <b v-if="running">正在从源码生成需求</b>
+      <span v-else-if="job?.status === 'cancelled'" class="dim">上次源码生成已取消，未写入需求。</span>
+      <span v-else-if="job?.status === 'done'" class="dim">上次源码生成已完成，新增 {{ result.created || 0 }} 条</span>
+      <span v-else>从源码生成需求</span>
       <span class="rr-spacer"></span>
       <el-button v-if="job?.document_id" size="small" @click="downloadDocument">下载规格书</el-button>
-      <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
-      <el-button v-else size="small" type="primary" @click="openDialog">{{ job ? '重新生成' : '开始生成' }}</el-button>
+      <template v-if="canWrite && statusKnown">
+        <el-button v-if="running" size="small" :loading="cancelling" @click="cancel">取消</el-button>
+        <el-button v-else-if="job" size="small" link @click="openDialog">重新生成</el-button>
+      </template>
     </div>
 
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
+    <el-button v-if="!statusKnown && error" size="small" :loading="checking" @click="refresh">重新检查生成状态</el-button>
     <div v-if="running" class="rr-progress">
       <span>{{ job.stage }}<template v-if="job.total">（{{ job.processed }}/{{ job.total }}）</template></span>
       <el-progress :percentage="percent" :indeterminate="!job.total" :show-text="!!job.total" />
     </div>
     <el-alert v-else-if="job?.status === 'failed'" type="error" :closable="false" show-icon title="生成失败" :description="job.error" />
-    <div v-else-if="job?.status === 'cancelled'" class="dim">上次任务已取消，未写入需求。</div>
-    <template v-else-if="coverage">
+    <details v-else-if="coverage">
+      <summary>查看上次生成明细</summary>
       <div class="rr-stats">
         <span>新增 <b>{{ result.created }}</b> 条</span>
         <span v-if="result.upgraded">升级 <b>{{ result.upgraded }}</b> 条</span>
@@ -39,39 +42,39 @@
           <div v-for="item in result.unread" :key="item" class="mono">{{ item }}</div>
         </el-collapse-item>
       </el-collapse>
-    </template>
-
-    <el-dialog v-model="visible" title="从被测对象生成需求" width="560px">
-      <el-form label-position="top">
-        <el-form-item label="源码目录" required>
-          <el-input v-model="form.code_path" placeholder="后端服务器上的绝对路径，如 /srv/projects/shop" />
-        </el-form-item>
-        <el-form-item label="运行地址">
-          <el-input v-model="form.base_url" placeholder="http://localhost:3000（不填则只分析源码）" />
-        </el-form-item>
-        <el-form-item v-if="form.base_url" label="登录账号（可选，不会保存）">
-          <div class="rr-login">
-            <el-input v-model="form.username" placeholder="账号" autocomplete="off" />
-            <el-input v-model="form.password" type="password" placeholder="密码" autocomplete="new-password" />
-          </div>
-        </el-form-item>
-        <el-checkbox v-model="form.upgrade_existing">同名需求升级为新版本（保留历史版本；不勾选则跳过）</el-checkbox>
-        <p class="dim">源码内容会发送给平台配置的大模型。</p>
-      </el-form>
-      <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" />
-      <template #footer>
-        <el-button @click="visible = false">取消</el-button>
-        <el-button type="primary" :loading="starting" :disabled="!form.code_path.trim()" @click="start">开始生成</el-button>
-      </template>
-    </el-dialog>
+    </details>
   </div>
+
+  <el-dialog v-model="visible" title="从源码生成需求" width="min(560px, calc(100% - 40px))" append-to-body align-center class="tm-form-dialog">
+    <el-form label-position="top">
+      <el-form-item label="源码目录" required>
+        <el-input v-model="form.code_path" placeholder="后端服务器上的绝对路径，如 /srv/projects/shop" />
+      </el-form-item>
+      <el-form-item label="运行地址">
+        <el-input v-model="form.base_url" placeholder="http://localhost:3000（不填则只分析源码）" />
+      </el-form-item>
+      <el-form-item v-if="form.base_url" label="登录账号（可选，不会保存）">
+        <div class="rr-login">
+          <el-input v-model="form.username" placeholder="账号" autocomplete="off" />
+          <el-input v-model="form.password" type="password" placeholder="密码" autocomplete="new-password" />
+        </div>
+      </el-form-item>
+      <el-checkbox v-model="form.upgrade_existing">同名需求升级为新版本（保留历史版本；不勾选则跳过）</el-checkbox>
+      <p class="dim">源码内容会发送给平台配置的大模型。生成完成后，需求会直接写入当前项目。</p>
+    </el-form>
+    <el-alert v-if="formError" type="error" :closable="false" show-icon :title="formError" />
+    <template #footer>
+      <el-button @click="visible = false">取消</el-button>
+      <el-button type="primary" :loading="starting"  :disabled="!statusKnown || running || !canWrite || !form.code_path.trim()" @click="start">开始生成</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 
-const props = defineProps<{ projectId: number }>()
+const props = defineProps<{ projectId: number; canWrite: boolean }>()
 const emit = defineEmits<{ (e: 'done'): void }>()
 
 const job = ref<any>(null)
@@ -83,6 +86,11 @@ const starting = ref(false)
 const cancelling = ref(false)
 const form = reactive({ code_path: '', base_url: '', username: '', password: '', upgrade_existing: false })
 let timer: number | undefined
+let epoch = 0
+let disposed = false
+const checking = ref(false)
+const statusKnown = ref(false)
+const current = (n: number, pid: number) => !disposed && n === epoch && pid === props.projectId
 
 const running = computed(() => job.value?.status === 'running')
 const result = computed(() => job.value?.result || {})
@@ -92,24 +100,40 @@ const kindLabel = (kind: string) =>
   ({ api: '接口', table: '数据表', page: '页面', view: '运行视图', behavior: '业务行为' } as Record<string, string>)[kind] || kind
 
 async function refresh() {
+  if (disposed || starting.value || cancelling.value) return
   window.clearTimeout(timer)
-  const pid = props.projectId
+  const pid = props.projectId, n = ++epoch
+  if (!pid) return
   const wasRunning = running.value
+  checking.value = true
   try {
     const res: any = await api.reverseRequirements(pid)
-    if (pid !== props.projectId) return
+    if (!current(n, pid)) return
+    if (!res || !Object.prototype.hasOwnProperty.call(res, 'job') ||
+        (res.job !== null && !['running', 'done', 'failed', 'cancelled'].includes(res.job?.status))) {
+      throw new Error('任务状态返回不完整')
+    }
     job.value = res.job
     defaults.value = res.defaults || {}
+    statusKnown.value = true
     error.value = ''
-    if (wasRunning && job.value?.status === 'done') emit('done')
+    if (wasRunning && !running.value) emit('done')
   } catch (e: any) {
-    if (pid !== props.projectId) return
+    if (!current(n, pid)) return
+    statusKnown.value = false
     error.value = '读取生成进度失败：' + (e?.message || e)
+  } finally {
+    if (current(n, pid)) {
+      checking.value = false
+      if (running.value) timer = window.setTimeout(refresh, 3000)
+    }
   }
-  if (running.value) timer = window.setTimeout(refresh, 3000)
 }
 
+defineExpose({ openDialog, running, statusKnown, checking, refresh })
+
 function openDialog() {
+  if (!props.canWrite || !statusKnown.value || running.value || starting.value || cancelling.value) return
   Object.assign(form, {
     code_path: defaults.value.code_path || '', base_url: defaults.value.base_url || '',
     username: '', password: '', upgrade_existing: false,
@@ -119,29 +143,47 @@ function openDialog() {
 }
 
 async function start() {
+  if (!props.canWrite || !statusKnown.value || running.value || starting.value || !form.code_path.trim()) return
+  const pid = props.projectId, n = ++epoch
+  window.clearTimeout(timer)
   starting.value = true
+  checking.value = false
   formError.value = ''
   try {
-    job.value = await api.startReverseRequirements(props.projectId, { ...form })
-    form.password = ''
+    const res = await api.startReverseRequirements(pid, { ...form })
+    if (!current(n, pid)) return
+    if (!res || !['running','done','failed','cancelled'].includes(res.status)) throw new Error('生成任务状态未确认，请重新检查')
+    job.value = res
+    statusKnown.value = true
     visible.value = false
-    timer = window.setTimeout(refresh, 1500)
   } catch (e: any) {
+    if (!current(n, pid)) return
     formError.value = e?.message || String(e)
+    statusKnown.value = false // ambiguous admission: verify before another start
   } finally {
-    starting.value = false
+    if (current(n, pid)) {
+      form.password = ''
+      starting.value = false
+      timer = window.setTimeout(refresh, 1500)
+    }
   }
 }
 
 async function cancel() {
+  if (!props.canWrite || !statusKnown.value || !running.value || cancelling.value) return
+  const pid = props.projectId, n = ++epoch, id = job.value.id
+  window.clearTimeout(timer)
   cancelling.value = true
+  checking.value = false
   try {
-    await api.cancelReverseRequirements(props.projectId, job.value.id)
-    await refresh()
+    await api.cancelReverseRequirements(pid, id)
   } catch (e: any) {
-    error.value = '取消失败：' + (e?.message || e)
+    if (current(n, pid)) error.value = '取消失败：' + (e?.message || e)
   } finally {
-    cancelling.value = false
+    if (current(n, pid)) {
+      cancelling.value = false
+      await refresh()
+    }
   }
 }
 
@@ -158,16 +200,23 @@ async function downloadDocument() {
   }
 }
 
-watch(() => props.projectId, () => { job.value = null; refresh() }, { immediate: true })
-onBeforeUnmount(() => window.clearTimeout(timer))
+watch(() => props.projectId, () => {
+  ++epoch
+  window.clearTimeout(timer)
+  job.value = null; defaults.value = {}; statusKnown.value = false; checking.value = false
+  starting.value = false; cancelling.value = false; error.value = ''; formError.value = ''
+  visible.value = false; form.password = ''
+  void refresh()
+}, { immediate: true })
+onBeforeUnmount(() => { disposed = true; ++epoch; window.clearTimeout(timer); form.password = '' })
 </script>
 
 <style scoped>
-.rr { padding: 14px 0; border-bottom: 1px solid var(--line-soft); display: grid; gap: 10px; font-size: 13px; }
+.rr { padding: 8px 0 14px; margin-bottom: 12px; border-bottom: 1px solid var(--line-soft); display: grid; gap: 10px; font-size: 13px; }
 .rr-head { display: flex; align-items: center; gap: 8px; }
-.rr-head .dim { margin-left: 10px; }
 .rr-spacer { flex: 1; }
-.rr-stats { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.rr summary { cursor: pointer; color: var(--ink-2); }
+.rr-stats { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .rr-login { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
 @media (max-width: 760px) { .rr-head { flex-wrap: wrap; } }
 </style>

@@ -6,18 +6,23 @@ from . import discovery, security_scan
 
 @csrf_exempt
 def projects(request):
-    from apps.core.api import can_write_project
+    from apps.core.permissions import can_delete_project
     operator = current_operator(request)
     if request.method == "POST":
         data = parse_body(request)
         if not data.get("name") or not data.get("key"):
             return fail("name 与 key 必填")
-        project = Project.objects.create(name=data["name"], key=data["key"],
-                                         description=data.get("description", ""), owner=operator,
-                                         allowed_hosts=data.get("allowed_hosts", []))
-        ProjectMember.objects.create(project=project, user=operator, role="owner")
+        from django.db import IntegrityError, transaction
+        try:
+            with transaction.atomic():
+                project = Project.objects.create(name=data["name"], key=data["key"],
+                                                 description=data.get("description", ""), owner=operator,
+                                                 allowed_hosts=data.get("allowed_hosts", []))
+                ProjectMember.objects.create(project=project, user=operator, role="owner")
+        except IntegrityError:
+            return fail("项目标识已被当前项目使用", status=409)
         return ok({"id": project.id, "name": project.name, "key": project.key,
-                   "role": "owner", "can_write": True}, status=201)
+                   "role": "owner", "can_write": True, "can_delete": True}, status=201)
     from django.db.models import Q
     qs = Project.objects.all()
     is_super = getattr(operator, "is_superuser", False)
@@ -38,6 +43,7 @@ def projects(request):
             "key": p.key,
             "role": role,
             "can_write": can_write,
+            "can_delete": can_delete_project(operator, p),
         })
     return ok({"projects": rows})
 

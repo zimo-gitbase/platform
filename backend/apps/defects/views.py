@@ -112,11 +112,13 @@ def list_project_defects(request, project_id: int):
         if severity not in ("blocker", "critical", "major", "minor"):
             severity = "major"
         operator = current_operator(request)
+        from apps.projects.module_catalog import node_for_path
+        resolved=normalize_module(data.get("module",""))
         defect = Defect.objects.create(
             project=project,
             code=_next_code(project),
             title=title,
-            module=normalize_module(data.get("module", "")),
+            module=resolved,module_node=node_for_path(project.pk,resolved),
             severity=severity,
             source="manual",
             status="new",
@@ -148,7 +150,7 @@ def list_project_defects(request, project_id: int):
         "id": d.id,
         "code": d.code,
         "title": d.title,
-        "module": d.module or "",
+        "module": d.module or "", "module_id": d.module_node_id,
         "status": d.status,
         "severity": d.severity,
         "source": d.source,

@@ -5,6 +5,22 @@
       <span class="chip">{{ t('req.currentVersion', { v: r.current_version }) }}</span>
     </PageHeader>
 
+    <section v-if="reviewFirst" class="review-first" data-testid="tm-review">
+      <div class="panel">
+        <div class="panel-head">
+          <span class="panel-title">核对当前需求 · v{{ r.current_version }}</span>
+          <el-button @click="router.push(`/test-mgmt/${r.project_id}/requirements`)">返回需求管理</el-button>
+        </div>
+        <details v-if="currentVersion" open>
+          <summary>需求正文与验收标准</summary>
+          <pre>{{ currentVersion.content || '暂无正文' }}</pre>
+          <b>验收标准</b>
+          <pre>{{ currentVersion.acceptance_criteria || '尚未填写，需人工核对补充' }}</pre>
+        </details>
+      </div>
+      <RequirementQualityPanel :requirement-id="r.id" />
+    </section>
+
     <div class="cols">
       <div class="side">
         <div class="panel">
@@ -108,15 +124,15 @@
       </div>
     </div>
 
-    <div class="quality-row">
+    <div v-if="!reviewFirst" class="quality-row">
       <RequirementQualityPanel :requirement-id="r.id" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { statusType, statusLabel } from '../status'
 import { t } from '../i18n'
@@ -129,6 +145,9 @@ const r = ref<any>(null); const content = ref(''); const note = ref('')
 const caseTitle = ref(''); const caseKind = ref('api'); const caseMsg = ref(''); const genMsg = ref('')
 const genBusy = ref(false); const aiBusy = ref(false); const caseBusy = ref(false); const upBusy = ref(false); const regenBusy = ref(false); const upMsg = ref('')
 const route = useRoute()
+const router = useRouter()
+const reviewFirst = computed(() => route.hash === '#review')
+const currentVersion = computed(() => r.value?.versions?.find((v: any) => v.version_no === r.value.current_version))
 async function load() { r.value = await api.requirement(Number(route.params.id)) }
 async function createCase() {
   if (!caseTitle.value.trim()) { caseMsg.value = '先填一个用例标题'; return }
@@ -179,6 +198,10 @@ onMounted(load)
 
 <style scoped>
 .cols { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.review-first { margin-bottom: 18px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.review-first summary { cursor: pointer; font-size: 13px; color: var(--ink-2); }
+.review-first pre { font: inherit; font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 920px) { .review-first { grid-template-columns: minmax(0, 1fr); } }
 .quality-row { margin-top: 18px; }
 .side { display: flex; flex-direction: column; gap: 18px; }
 .linklist { display: flex; flex-direction: column; gap: 2px; max-height: 322px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }

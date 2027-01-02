@@ -40,8 +40,10 @@ def _next_code(project) -> str:
 def create_requirement(project, title: str, content: str, user=None, source: str = "manual",
                        acceptance: str = "", iteration=None, module: str = "") -> Requirement:
     from apps.core.module_views import normalize_module
+    from apps.projects.module_catalog import node_for_path
+    resolved=normalize_module(module)
     req = Requirement.objects.create(project=project, code=_next_code(project), title=title,
-                                     module=normalize_module(module),
+                                     module=resolved,module_node=node_for_path(project.pk,resolved),
                                      owner=user, iteration=iteration, current_version=1)
     RequirementVersion.objects.create(requirement=req, version_no=1, content=content,
                                       acceptance_criteria=acceptance, source=source, created_by=user)

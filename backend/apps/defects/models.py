@@ -1,13 +1,17 @@
 from django.db import models
+from apps.core.project_visibility import VisibleProjectManager
 from django.conf import settings
 from apps.core.models import TimeStampedModel
 
 class Defect(TimeStampedModel):
     """BUG 本体。提交外部缺陷系统按决策免审批，提交即同步并回写 external_id。"""
+    objects = VisibleProjectManager('project')
+    all_objects = models.Manager()
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="defects")
     code = models.CharField(max_length=32)  # BUG-301
     title = models.CharField(max_length=300)
     module = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    module_node = models.ForeignKey("projects.ProductModule",null=True,blank=True,on_delete=models.SET_NULL,related_name="defect_assets")
     severity = models.CharField(max_length=20, default="major")
     # 缺陷来源结构化：execution/fuzz/exploratory/security/perf/taskcheck/manual
     source = models.CharField(max_length=20, default="manual")
@@ -28,6 +32,8 @@ class Defect(TimeStampedModel):
         unique_together = ("project", "code")
 
 class DefectVersion(models.Model):
+    objects = VisibleProjectManager('defect__project')
+    all_objects = models.Manager()
     defect = models.ForeignKey(Defect, on_delete=models.CASCADE, related_name="versions")
     version_no = models.PositiveIntegerField()
     description = models.TextField()
@@ -40,6 +46,8 @@ class DefectVersion(models.Model):
         unique_together = ("defect", "version_no")
 
 class AssignmentHistory(models.Model):
+    objects = VisibleProjectManager('defect__project')
+    all_objects = models.Manager()
     defect = models.ForeignKey(Defect, on_delete=models.CASCADE, related_name="assignment_history")
     from_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     to_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
